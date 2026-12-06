@@ -173,6 +173,17 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_reset_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # v2.0.10 mapper0→Rust P2 — init/power phase lock. A battery entry must
+    # land in CartInfo::SaveGame (the only container the battery writer reads),
+    # never in Cart::save_games(); see plan §1.4.
+    fceux11_add_test_executable(fceux11_mapper0_phase_test
+        f11qa/boards/mapper0_phase_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper0_phase_test
+             COMMAND fceux11_mapper0_phase_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # ROM regression test (v0.2.15 / v0.3.0) — migrated to Rust
     # (f11qa_rom_regression_runner, Task 1 / C-2). The C++ harness
     # rom_regression_test.cpp was deleted after Rust parity: 12 shared

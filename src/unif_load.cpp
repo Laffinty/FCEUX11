@@ -32,6 +32,7 @@
 #include "net_api.h"
 #include "diag_api.h"
 #include "rust/fceux11_rust.h"
+#include "mapper0_rust.h"   // v2.0.10 P2: mapper_init_failed()
 
 #include <cstdio>
 #include <cstdlib>
@@ -115,6 +116,13 @@ int InitializeBoard(void) {
 			if (flags & BMCFLAG_FORCE4) mirrortodo = 4;
 			MooMirroring();
 			bmap[x].init(&UNIFCart);
+			// v2.0.10 mapper0→Rust P2: same contract as ines_init.cpp — a board
+			// init that reported failure must fail the load.
+			if (fceu11::mapper_init_failed()) {
+				FCEU_PrintError("UNIF board \"%s\" failed to initialise.",
+				                reinterpret_cast<const char*>(sboardname));
+				return 1;
+			}
 			return 0;
 		}
 		x++;

@@ -1,6 +1,6 @@
 # FCEUX11 — mapper 0（NROM）全量移植 Rust · 构建计划
 
-> **STATUS: 在途**（2026-12-06 立项 r1；**P0、P1 已于同日完成**，实测表见 §3 各阶段）。
+> **STATUS: 在途**（2026-12-06 立项 r1；**P0 / P1 / P2 已于同日完成**，实测表见 §3 各阶段）。
 > 立项期在 `docs/plans/`，收口后移入 `docs/history/plans/`。
 > **业主裁决（2026-12-06）**：① mapper 0 **全面移植**到 Rust（状态机 + WRAM 所有权 +
 > 生命周期 + 状态快照，不止"决策层"）；② 过渡期 **C++ 与 Rust 并存**，装载时按后端选择；
@@ -107,18 +107,32 @@
   共享的 C++ `CartBR`，只有约 15 个装自定义读函数（实测）。NROM 属于前者。
 - 因此本计划的 Rust 只出现在**装载期与写路径**（NROM 甚至没有写路径）。
 
-### 1.4 注册契约与相位陷阱（本计划的高危项）
+### 1.4 注册契约与相位陷阱（**r4 更正：后果比 r1 写的小**）
 
 - `CartInfo::addSaveGameBuf` 在 **`cart_obj` 非空时会转投 `Cart` 对象**
   （`src/cart.h:74-83`）。
-- 而 `FCEU_SaveGameSave` **只读 `CartInfo.SaveGame`**（`src/cart.cpp:430-446`）。
+- 而 `Cart::addSaveGameBuf` **会双写回 `currCartInfo->SaveGame`**
+  （`src/cart_class.cpp:229-238`，注释明说"让旧的 FCEU_SaveGameSave /
+  FCEU_LoadGameSave / FCEU_ClearGameSave 继续工作"）。
 - 而 factory 是在板级 init **之后**才装 `cart_obj` 的（`src/ines.cpp:97`）。
 
-⇒ **电池登记必须留在 init 相位（`cart_obj == nullptr` 时）**。若为了"结构好看"把
-`addSaveGameBuf` 挪进 `on_power`，条目会落进 `Cart::save_games_`，然后电池存档**永远
-不写、且不报错**——正是本仓历史上那类静默缺陷。
+⇒ **登记相位决定的是"落进哪些容器"，不是"电池会不会丢"**：
 
-**本计划把它写成硬约束 + 一条专测（§3 P1 的 `mapper0_phase_test`）。**
+| 登记时机 | `CartInfo::SaveGame` | `Cart::save_games_` | 电池文件 |
+|---|---|---|---|
+| init（`cart_obj == null`，legacy 与本批 Rust 都是这一档） | 1 条 | 0 条 | 正常写 |
+| power（`cart_obj != null`） | 1 条（双写） | 1 条 | **仍然正常写** |
+
+**r1 的原判「挪到 power ⇒ 电池存档永远不写、且不报错」是错的**——`FCEU_SaveGameSave`
+读的 `CartInfo::SaveGame` 在两种相位下都有条目。真实差异是：
+① 与 legacy 的容器状态不再一致（parity 破了）；
+② `Cart::save_battery` / `clear_battery` 会看到一个 legacy 从未有过的缓冲区。
+**严重度因此从「高」降为「中」**，但**约束不变**：登记仍留在 init 相位，锁也仍然是
+`mapper0_phase_test`（它断言的是两个容器的**条数**，不是"文件写没写"）。
+
+**这条更正是 M4 变异腿实跑逼出来的**（2026-12-06）：把登记挪进 `Mapper0RustPower`
+后，相位锁 **13 passed / 1 failed**，红的是「`Cart::save_games()` 应为空」，
+而 `CartInfo::SaveGame` 那条**照旧通过**——正是双写导致的。
 
 ### 1.5 释放顺序（安全，但必须保持）
 
@@ -410,6 +424,38 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 **出口判据**：`backend=0`（默认）下，P0.1 的基线**逐项零漂移**——这是"并存本身没有副作用"
 的证明；且默认值必须是 0（一条配置断言锁住）。
 
+**P2 出口判据实测（2026-12-06）**：
+
+| 判据 | 结果 |
+|---|---|
+| 默认后端 = 0 | ✅ `mapper0_phase_test` leg6 断言 |
+| `backend=0` 基线零漂移 | ✅ `ctest -LE perf` **56/56**（55 基线 + 新增 1 项），26.36 s |
+| 新测试 `mapper0_phase_test` | ✅ **14 项断言全绿**（0.11 s） |
+| 变异腿 **M4**（登记挪到 power） | ✅ **红**（13 passed / 1 failed），还原后复绿 |
+| 变异腿 M1/M2（P1） | 已在 P1 闭合 |
+
+**M4 的一个副产品**：它逼出了 §1.4 的更正——`Cart::addSaveGameBuf` 双写，所以
+"电池丢失"并不成立，真实差异是容器状态。**这正是变异腿的价值**：如果只跑绿测，
+这条错误结论会一直留在计划里。
+
+**P2 实施时的四处偏离（r4，均已落地并说明理由）**：
+
+| # | 计划原写 | 实际做法 | 理由 |
+|---|---|---|---|
+| D-1 | legacy 函数体**搬进** `mapper0_rust.cpp` 的 `#if` | legacy 体**留在** `datalatch.cpp`（改名 `NromInitLegacy` / `NromPowerLegacy`，同样包在 `#if FCEUX11_MAPPER0_LEGACY`） | 它们用 `datalatch.cpp` 的 `WRAM` / `WRAM_owner` / `WRAMSIZE` 文件级静态，而 UNROM/CNROM/ANROM/CPROM 也用；搬走要么复制状态、要么改共享面，风险远大于收益。效果等价：两套实现同时在二进制里，P4 一并删 |
+| D-2 | §1.5「在 `on_close` 里释放 Rust 持有的 WRAM」 | `Mapper0RustClose` / `RustNromCart::on_close` **不释放**，改由下一次 `NROM_Init` 释放上一个 ctx | ① 有 cart 对象时 forwarder 覆盖 `info->Close`，legacy 的 `LatchClose` **本来就不跑**（WRAM 活到下次 init）；② `FCEU_CheatAddRAM` 把裸指针交给了 cheat 表，close 时释放会留下悬空指针。**与 legacy 逐字等价的生命周期**优先 |
+| D-3 | spec 的 bank 数取 `ROM_size` / `VROM_size` | 取 `g_bus.prg_size()[0]` / `chr_size()[0]`，并**向上取整**到 16K/8K | UNIF 装载器从不设 `ROM_size`（`unif_load.cpp:148` 直接 `SetupCartPRGMapping(i,…)`），且 PRG 芯片可能小于 16K（`:142-143` 夹到 2048）。用 iNES 全局会让 UNIF NROM 因 `prg_banks_16k == 0` 被判非法——那是**回归** |
+| D-4 | 「Rust 出错 ⇒ 装载失败」 | `ines_init.cpp:94` 与 `unif_load.cpp:117` 各加一行 `if (fceu11::mapper_init_failed()) return 1;` | 板级 init 返回 `void`，不加这两行就无法把失败传出去；否则只能静默降级（§2.6 明令禁止） |
+
+**另有一处收紧**：环境变量 `FCEUX11_MAPPER_BACKEND` **优先于** `SDL.MapperBackend`
+（`set_mapper_backend` 里再解析一次 env）。理由：无头测试必须能强制后端，而驱动的配置在
+测试里不加载。
+
+**P2 新增/改动的文件**：`src/mapper0_rust.{h,cpp}`（新，唯一 C ABI 调用点）、
+`src/boards/datalatch.cpp`、`src/ines_init.cpp`、`src/unif_load.cpp`、
+`src/CMakeLists.txt`、`src/f11qa_bridge.{h,cpp}`、`src/drivers/Qt/{config,fceuWrapper}.cpp`、
+`tests/f11qa/boards/mapper0_phase_test.cpp`（新）、`tests/CMakeLists.txt`。
+
 ### P3 · 双载 A/B 验收
 
 - 新增 ctest `mapper0_backend_ab_test`：同进程内先 `backend=0` 装载 → 跑 N 帧 →
@@ -480,7 +526,7 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 | # | 风险 | 等级 | 控制 |
 |---|---|---|---|
 | R1 | 存档/状态字节不等价 | 中低 | G-5/G-6 + 旧 `.fcx` 读回一条 |
-| R2 | init/power 相位错位 ⇒ 电池静默失效 | **高** | §1.4 硬约束 + `mapper0_phase_test` + M4 |
+| R2 | init/power 相位错位 ⇒ 容器状态与 legacy 不一致 | **中**（r4 更正，原判「高」） | §1.4 + `mapper0_phase_test` + M4；**不会丢电池**（`Cart::addSaveGameBuf` 双写） |
 | R3 | Rust 持有 WRAM、C++ 注册裸指针 | 中 | 一次分配、地址稳定、close 释放、禁 realloc |
 | R4 | 有人按 NES 2.0 "修正"恒 8K | 中 | §1.8 + §五.6；金标即判据 |
 | R5 | 新 crate 触发 LTO/链接问题（R14 先例） | **已排除**（P0 实测） | 无依赖叶子 crate 能把 6 个 `#[no_mangle]` 带进 staticlib |
@@ -561,3 +607,10 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
   两处计划修订：`Mapper0Spec` 增加 `mapper_number`（§2.2）、`Plan.ops` 改字面量 16（§7.5.4）。
   两项新发现入册：**WRAM 初值取决于 `RAMInitOption`**（§1.2 末、R8，初始化图案留在 C++）、
   **合并头丢掉 137 个 `#define`**（§7.5.4、R9，根治另立）。
+- **r4（2026-12-06）P2 完成**：`src/mapper0_rust.{h,cpp}`（唯一 C ABI 调用点：trampoline +
+  计划执行器 + `RustNromCart`）、`SDL.MapperBackend` 开关、两条 bridge 函数、
+  `mapper0_phase_test`（14 项断言）。`ctest -LE perf` **56/56**；变异腿 **M4 红后还原复绿**。
+  **本轮最重要的事是 M4 逼出的一处更正**：`Cart::addSaveGameBuf` 会双写回
+  `CartInfo::SaveGame`（`cart_class.cpp:229-238`）⇒ r1 写的「登记挪到 power ⇒ 电池存档
+  永远不写」**不成立**，真实差异只是容器状态与 legacy 不一致 ⇒ **R2 从「高」降为「中」**
+  （§1.4 已整节重写）。另记四处实施偏离（D-1…D-4）与一条收紧（env 优先于配置）。

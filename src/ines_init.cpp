@@ -14,7 +14,7 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
-// iNES mapper initialization â€?extracted from ines.cpp for v1.10 Cryptex Phase A.3.
+// iNES mapper initialization ï¿½?extracted from ines.cpp for v1.10 Cryptex Phase A.3.
 
 #include "types.h"
 #include "utils/memory.h"
@@ -29,6 +29,7 @@
 #include "diag_api.h"
 
 #include "rust/fceux11_rust.h"
+#include "mapper0_rust.h"   // v2.0.10 P2: mapper_init_failed()
 
 #include <cstdlib>
 #include <cstring>
@@ -92,6 +93,13 @@ int iNES_Init(int num) {
 				}
 			}
 			tmp->init(&iNESCart);
+			// v2.0.10 mapper0â†’Rust P2: a board init that failed (currently only
+			// the rust backend can report it) must fail the load, not leave a
+			// half-initialised cartridge running.
+			if (fceu11::mapper_init_failed()) {
+				FCEU_PrintError("iNES mapper #%d failed to initialise.", num);
+				return 1;
+			}
 			return 0;
 		}
 		tmp++;

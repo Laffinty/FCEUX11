@@ -30,6 +30,7 @@
 #include "state.h"
 #include "cart.h"
 #include "cart_class.h"        // fceu11::g_cart, Cart::save_mapper_state
+#include "mapper0_rust.h"       // v2.0.10 P2: backend switch
 #include "sound.h"
 #include "ppu.h"
 #include "video.h"               // for XBuf
@@ -365,4 +366,67 @@ int kagami_bridge_save_mapper_state(uint8_t *dst, uint32_t cap,
         std::memcpy(dst, body.data(), to_copy);
     }
     return 0;
+}
+
+// ---------------------------------------------------------------------------
+// v2.0.10 mapper0→Rust P2 — backend switch + mapping signature
+// ---------------------------------------------------------------------------
+
+void kagami_bridge_set_mapper_backend(int backend) {
+    fceu11::set_mapper_backend(backend);
+}
+
+int kagami_bridge_get_mapper_backend(void) {
+    return fceu11::mapper_backend();
+}
+
+// A stable description of the current CPU/PPU page tables, so two loads can be
+// compared without diffing raw pointers (which differ per allocation).
+//
+// Each of the 32 CPU pages and 8 PPU pages becomes one u32:
+//   bits 31..28  kind   0 = null, 1 = PRG-ROM chip 0, 2 = WRAM chip 0x10,
+//                        3 = CHR chip 0, 4 = something else
+//   bits 27..0   offset within that chip, in 2 KiB units
+// `cap` is the number of u32 slots in `dst`; 40 covers the whole signature.
+// Returns the number of slots written, or a negative code.
+int kagami_bridge_mapping_signature(uint32_t* dst, uint32_t cap) {
+    if (!dst) return -2;
+    const uint32_t want = 40;
+    if (cap < want) return -2;
+
+    const uint32_t prg_size0 = fceu11::g_bus.prg_size()[0];
+    const uint32_t chr_size0 = fceu11::g_bus.chr_size()[0];
+    const uint8_t* prg0 = fceu11::g_bus.prg_ptr()[0];
+    const uint8_t* chr0 = fceu11::g_bus.chr_ptr()[0];
+    const uint8_t* wram = fceu11::g_bus.prg_ptr()[0x10];
+    const uint32_t wram_size = fceu11::g_bus.prg_size()[0x10];
+
+    uint32_t out = 0;
+    for (int i = 0; i < 32; ++i) {
+        const uint8_t* p = Page[i];
+        uint32_t v = 0;  // null
+        if (p) {
+            if (prg0 && p >= prg0 && p < prg0 + prg_size0) {
+                v = (1u << 28) | static_cast<uint32_t>((p - prg0) >> 11);
+            } else if (wram && p >= wram && p < wram + wram_size) {
+                v = (2u << 28) | static_cast<uint32_t>((p - wram) >> 11);
+            } else {
+                v = (4u << 28);
+            }
+        }
+        dst[out++] = v;
+    }
+    for (int i = 0; i < 8; ++i) {
+        const uint8_t* p = VPage[i];
+        uint32_t v = 0;
+        if (p) {
+            if (chr0 && p >= chr0 && p < chr0 + chr_size0) {
+                v = (3u << 28) | static_cast<uint32_t>((p - chr0) >> 11);
+            } else {
+                v = (4u << 28);
+            }
+        }
+        dst[out++] = v;
+    }
+    return static_cast<int>(out);
 }

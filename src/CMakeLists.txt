@@ -188,6 +188,7 @@ set(SRC_CORE
   	${CMAKE_CURRENT_SOURCE_DIR}/ines_save.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/input.cpp
  	${CMAKE_CURRENT_SOURCE_DIR}/f11qa_bridge.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/mapper0_rust.cpp   # v2.0.10 P2: mapper 0 rust backend (only C ABI call site)
   	${CMAKE_CURRENT_SOURCE_DIR}/movie.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/movie_fm2.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/movie_playback.cpp

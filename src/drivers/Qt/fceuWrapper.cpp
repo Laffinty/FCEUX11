@@ -45,6 +45,7 @@
 #include "Qt/log_sink.h"
 #include "io_api.h"
 #include "gba_load.h"
+#include "mapper0_rust.h"   // v2.0.10 P2: set_mapper_backend
 #include "Qt/input.h"
 #include "input/input_manager.h"
 #include "Qt/sdl.h"
@@ -784,6 +785,16 @@ int  fceuWrapperInit( int argc, char *argv[] )
 		int logToFile = 1;
 		g_config->getOption("SDL.LogToFile", &logToFile);
 		fceux11::LogSink::instance().set_enabled(logToFile != 0);
+	}
+
+	// v2.0.10 mapper0→Rust P2: hand the configured mapper backend to the core
+	// before anything can load a ROM. The core still lets
+	// FCEUX11_MAPPER_BACKEND override this, so a headless test can force a
+	// backend without touching the config.
+	{
+		int mapperBackend = 0;
+		g_config->getOption("SDL.MapperBackend", &mapperBackend);
+		fceu11::set_mapper_backend(mapperBackend);
 	}
 
 	// initialize the infrastructure
