@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FCEUX11 · mapper 0 移植前后架构</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#fff; --line:#e9e3d6;
+    --ink:#14171e; --ink2:#3a4256; --muted:#7c7a72;
+    --rust:#2f6f5e; --rust-soft:#eaf2ee; --rust-line:#a9c8bd;
+    --cpp:#8a7b63; --cpp-soft:#f7f3ea; --cpp-line:#d3c6ac;
+    --warn:#a9585c; --warn-soft:#f8ecea;
+    --mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink2);
+    font-family:Outfit,-apple-system,'Segoe UI',sans-serif;
+    font-size:14.5px;line-height:1.62;
+    background-image:
+      radial-gradient(60rem 30rem at 12% -8%, rgba(47,111,94,.06), transparent 60%),
+      radial-gradient(50rem 26rem at 92% 0%, rgba(176,99,103,.05), transparent 60%);
+    background-repeat:no-repeat;
+  }
+  .wrap{max-width:62rem;margin:0 auto;padding:2.6rem 1.5rem 4rem}
+  .kicker{font-family:var(--mono);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--rust);margin:0 0 .55rem}
+  h1{font-family:'DM Serif Display',Georgia,serif;font-weight:400;font-size:clamp(1.75rem,3.4vw,2.35rem);line-height:1.16;color:var(--ink);margin:0 0 .7rem;letter-spacing:-.01em}
+  .lead{font-size:15px;color:var(--ink2);max-width:44rem;margin:0}
+  .lead b{color:var(--ink);font-weight:600}
+  .legend{display:flex;gap:1.15rem;flex-wrap:wrap;margin-top:1.1rem;font-size:.78rem;color:var(--muted);font-family:var(--mono)}
+  .legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;margin-right:.4rem;vertical-align:-2px}
+  .sw-rust{background:#cfe4dc;border:1px solid var(--rust)}
+  .sw-cpp{background:#eadfc8;border:1px solid var(--cpp)}
+  section{margin-top:3.4rem}
+  h2{font-family:'DM Serif Display',Georgia,serif;font-weight:400;font-size:1.5rem;color:var(--ink);margin:0 0 .35rem;letter-spacing:-.005em}
+  h2 .n{font-family:var(--mono);font-size:.72rem;color:var(--rust);vertical-align:.28em;margin-right:.5rem;letter-spacing:.08em}
+  .sub{color:var(--muted);font-size:.92rem;margin:0 0 1.15rem;max-width:46rem}
+  .diagrams{display:grid;grid-template-columns:1fr 1fr;gap:1.15rem;align-items:start}
+  @media(max-width:880px){.diagrams{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 8px rgba(20,23,30,.04);padding:1.05rem 1.05rem .85rem}
+  .card h3{margin:0 0 .15rem;font-size:.98rem;font-weight:600;color:var(--ink)}
+  .card .cap{margin:.6rem 0 0;font-size:.82rem;color:var(--muted);line-height:1.55}
+  .cap b{color:var(--ink2);font-weight:500}
+  svg{display:block;width:100%;height:auto}
+  svg text{font-family:var(--mono)}
+  .bx rect{stroke-width:1}
+  .bx.cpp rect{fill:var(--cpp-soft);stroke:var(--cpp-line)}
+  .bx.rust rect{fill:var(--rust-soft);stroke:var(--rust-line)}
+  .bx text{font-size:11.5px;fill:#3a4256}
+  .bx text.s{font-size:10px;fill:#8c8474}
+  .bx.rust text{fill:#255e4f}
+  .bx.rust text.s{fill:#5f8a7d}
+  .note{font-size:10px;fill:#8c8474;font-family:var(--mono)}
+  .callout{margin-top:1.1rem;border:1px solid #e6cfcb;background:var(--warn-soft);border-radius:14px;padding:.9rem 1rem;font-size:.88rem;color:#5f3538}
+  .callout b{color:var(--warn)}
+  .tl{list-style:none;margin:.4rem 0 0;padding:0;position:relative}
+  .tl::before{content:"";position:absolute;left:7px;top:8px;bottom:10px;width:2px;background:var(--rust);opacity:.22}
+  .tl li{position:relative;padding:0 0 1.05rem 2rem}
+  .tl li::before{content:"";position:absolute;left:0;top:4px;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid var(--rust)}
+  .tl li.gap::before{border-color:var(--warn)}
+  .tl strong{display:block;color:var(--ink);font-weight:600;font-size:.94rem;margin-bottom:.1rem}
+  .tl p{margin:0;font-size:.86rem;color:var(--ink2)}
+  .chip{display:inline-block;font-family:var(--mono);font-size:.68rem;padding:.1rem .42rem;border-radius:5px;margin-left:.35rem;vertical-align:.08em}
+  .chip.r{background:var(--rust-soft);color:var(--rust);border:1px solid var(--rust-line)}
+  .chip.c{background:var(--cpp-soft);color:var(--cpp);border:1px solid var(--cpp-line)}
+  .chip.w{background:var(--warn-soft);color:var(--warn);border:1px solid #e6cfcb}
+  .own{display:grid;grid-template-columns:1fr 1fr;gap:1.15rem}
+  @media(max-width:880px){.own{grid-template-columns:1fr}}
+  .own ul{margin:.55rem 0 0;padding-left:1.05rem}
+  .own li{margin:.3rem 0;font-size:.87rem}
+  .own li code{font-family:var(--mono);font-size:.8rem;background:#f3efe6;border-radius:4px;padding:.05rem .3rem;color:#4b4436}
+  .own .foot{margin:.75rem 0 0;padding-top:.65rem;border-top:1px dashed var(--line);font-size:.8rem;color:var(--muted)}
+  .verdict{background:var(--card);border:1px solid var(--line);border-left:0;border-radius:16px;padding:1.1rem 1.2rem;box-shadow:0 2px 8px rgba(20,23,30,.04);margin-bottom:1.15rem}
+  .verdict .q{font-size:.78rem;color:var(--muted);font-family:var(--mono);margin:0 0 .3rem}
+  .verdict .a{margin:0;font-size:1rem;color:var(--ink);font-weight:500}
+  .verdict .a em{font-style:normal;color:var(--rust)}
+  .seams{list-style:none;margin:0;padding:0;display:grid;gap:.7rem}
+  .seams li{display:grid;grid-template-columns:2.1rem 1fr;gap:.85rem;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.8rem .95rem}
+  .seams .idx{font-family:var(--mono);font-size:.8rem;color:var(--rust);background:var(--rust-soft);border:1px solid var(--rust-line);border-radius:8px;text-align:center;line-height:1.75rem;height:1.75rem}
+  .seams h4{margin:0 0 .12rem;font-size:.93rem;color:var(--ink);font-weight:600}
+  .seams p{margin:0;font-size:.85rem}
+  .seams code{font-family:var(--mono);font-size:.79rem;background:#f3efe6;border-radius:4px;padding:.04rem .28rem;color:#4b4436}
+  table{width:100%;border-collapse:collapse;font-size:.85rem;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  thead th{text-align:left;font-weight:500;font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-family:var(--mono);padding:.62rem .8rem;background:#fbf9f4;border-bottom:1px solid var(--line)}
+  tbody td{padding:.62rem .8rem;border-bottom:1px solid #f2ede2;vertical-align:top;color:var(--ink2)}
+  tbody tr:last-child td{border-bottom:0}
+  tbody td:first-child{color:var(--ink);font-weight:500}
+  .tag{display:inline-block;font-family:var(--mono);font-size:.68rem;padding:.08rem .4rem;border-radius:5px;white-space:nowrap}
+  .tag.ok{background:#dfeee7;color:#1f5a49;border:1px solid #8fb9aa}
+  .tag.no{background:#f7e2e0;color:#8b4145;border:1px solid #d9aeaa}
+  .tag.none{background:#ece7dc;color:#675f52;border:1px solid #d5ccb9}
+  .ladder{list-style:none;margin:.5rem 0 0;padding:0;position:relative}
+  .ladder::before{content:"";position:absolute;left:9px;top:10px;bottom:12px;width:2px;background:var(--cpp-line)}
+  .ladder li{position:relative;padding:0 0 1.15rem 2.35rem}
+  .ladder li::before{content:"";position:absolute;left:2px;top:5px;width:16px;height:16px;border-radius:5px;background:#fff;border:2px solid var(--cpp)}
+  .ladder li.here::before{border-color:var(--rust);background:var(--rust-soft)}
+  .ladder .top{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap}
+  .ladder .no{font-family:var(--mono);font-size:.75rem;color:var(--muted)}
+  .ladder strong{color:var(--ink);font-weight:600;font-size:.95rem}
+  .ladder p{margin:.12rem 0 0;font-size:.85rem}
+  .ladder .cost{font-family:var(--mono);font-size:.72rem;color:var(--rust)}
+  footer{margin-top:3.4rem;padding-top:1.1rem;border-top:1px solid var(--line);font-size:.8rem;color:var(--muted)}
+  footer code{font-family:var(--mono);font-size:.75rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="kicker">FCEUX11 · mapper 0 → Rust</p>
+    <h1>同一张卡带，两条代码路径</h1>
+    <p class="lead">
+      移植不是把 C++ 逐行翻译成 Rust，而是把 <b>“决定怎么映射”</b> 和 <b>“把映射落到总线上”</b> 拆开：
+      Rust 只产出效果计划，C++ 只负责执行。下面这组图说明改动前后的形状、谁拥有什么，
+      以及这套结构能撑到第几号 mapper。
+    </p>
+    <div class="legend">
+      <span><i class="sw-cpp"></i>C++ 侧</span>
+      <span><i class="sw-rust"></i>Rust 侧</span>
+      <span>读热路径：零改动</span>
+    </div>
+  </header>
+
+  <section>
+    <h2><span class="n">01</span>改动前后</h2>
+    <p class="sub">左边是今天：策略、状态、执行全在 C++，Cart 对象只是转发壳。右边是之后：C++ 保留装载与注册，Rust 拿全部决策与状态，执行仍只发生在 C++ 的执行器里。</p>
+    <div class="diagrams">
+
+      <div class="card">
+        <h3>今天 · mapper 0</h3>
+        <svg viewBox="0 0 440 500" role="img" aria-label="今天的 mapper 0 调用路径">
+          <defs><marker id="ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b3aa96"/></marker></defs>
+
+          <g class="bx cpp"><rect x="16" y="8" width="280" height="46" rx="9"/>
+            <text x="30" y="27">iNES_Init(MapperNo)</text><text x="30" y="43" class="s">ines_init.cpp:46</text></g>
+
+          <g class="bx cpp"><rect x="16" y="88" width="280" height="46" rx="9"/>
+            <text x="30" y="107">NROM_Init</text><text x="30" y="123" class="s">datalatch.cpp:157 · init 相位</text></g>
+
+          <g class="bx cpp"><rect x="16" y="168" width="280" height="46" rx="9"/>
+            <text x="30" y="187">create_cart_for_mapper(0)</text><text x="30" y="203" class="s">ines.cpp:97 · 装 cart_obj 与 forwarder</text></g>
+
+          <g class="bx cpp"><rect x="16" y="248" width="280" height="46" rx="9"/>
+            <text x="30" y="267">NromCart</text><text x="30" y="283" class="s">datalatch.cpp:627 · 只做转发</text></g>
+
+          <g class="bx cpp"><rect x="16" y="328" width="280" height="46" rx="9"/>
+            <text x="30" y="347">NROMPower()</text><text x="30" y="363" class="s">datalatch.cpp:140 · power 相位</text></g>
+
+          <g class="bx cpp"><rect x="16" y="408" width="280" height="46" rx="9"/>
+            <text x="30" y="427">Bus</text><text x="30" y="443" class="s">Page / VPage / ARead / BWrite</text></g>
+
+          <line x1="156" y1="54" x2="156" y2="82" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar1)"/>
+          <line x1="156" y1="134" x2="156" y2="162" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar1)"/>
+          <line x1="156" y1="214" x2="156" y2="242" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar1)"/>
+          <line x1="156" y1="294" x2="156" y2="322" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar1)"/>
+          <line x1="156" y1="374" x2="156" y2="402" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar1)"/>
+
+          <text class="note" x="308" y="104">分配 WRAM 8192</text>
+          <text class="note" x="308" y="118">SFORMAT / 电池</text>
+          <text class="note" x="308" y="344">直接写 Bus</text>
+          <text class="note" x="308" y="358">setprg8r / setprg16</text>
+          <text class="note" x="308" y="372">setchr8 / handlers</text>
+        </svg>
+        <p class="cap"><b>一条路径，两种职责混在一起。</b>NROM_Init 既分配内存又登记存档；NROMPower 直接调总线写入函数。策略与执行没有边界。</p>
+      </div>
+
+      <div class="card">
+        <h3>之后 · mapper 0（backend = rust）</h3>
+        <svg viewBox="0 0 440 500" role="img" aria-label="移植后的 mapper 0 调用路径">
+          <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b3aa96"/></marker></defs>
+
+          <g class="bx cpp"><rect x="16" y="8" width="360" height="46" rx="9"/>
+            <text x="30" y="27">NROM_Init（trampoline）</text><text x="30" y="43" class="s">符号名不变 → bmap / unif_bmap / registry 零改动</text></g>
+
+          <g class="bx cpp"><rect x="16" y="88" width="360" height="46" rx="9"/>
+            <text x="30" y="107">装载期后端快照</text><text x="30" y="123" class="s">0 = cxx → legacy（P4 删） ｜ 1 = rust ↓</text></g>
+
+          <g class="bx rust"><rect x="16" y="168" width="360" height="46" rx="9"/>
+            <text x="30" y="187">fceux11_mapper0_create(spec)</text><text x="30" y="203" class="s">→ ctx（不透明）+ WRAM 8192 所有权</text></g>
+
+          <g class="bx cpp"><rect x="16" y="248" width="360" height="46" rx="9"/>
+            <text x="30" y="267">C++ 引擎注册</text><text x="30" y="283" class="s">PRG 映射 / AddExState("WRAM") / 电池</text></g>
+
+          <g class="bx rust"><rect x="16" y="328" width="360" height="46" rx="9"/>
+            <text x="30" y="347">fceux11_mapper0_power(ctx)</text><text x="30" y="363" class="s">→ Plan：8 条效果（纯数据）</text></g>
+
+          <g class="bx cpp"><rect x="16" y="408" width="360" height="46" rx="9"/>
+            <text x="30" y="427">apply_plan()</text><text x="30" y="443" class="s">唯一能写 Bus 的地方</text></g>
+
+          <g class="bx cpp"><rect x="16" y="468" width="360" height="26" rx="8"/>
+            <text x="30" y="485">Bus</text></g>
+
+          <line x1="196" y1="54" x2="196" y2="82" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar2)"/>
+          <line x1="196" y1="134" x2="196" y2="162" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar2)"/>
+          <line x1="196" y1="214" x2="196" y2="242" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar2)"/>
+          <line x1="196" y1="294" x2="196" y2="322" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar2)"/>
+          <line x1="196" y1="374" x2="196" y2="402" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar2)"/>
+          <line x1="196" y1="454" x2="196" y2="462" stroke="#b3aa96" stroke-width="1.4" marker-end="url(#ar2)"/>
+        </svg>
+        <p class="cap"><b>颜色交替就是答案：</b>绿 = Rust 算（create / power），米 = C++ 执行（注册 / 落总线）。Rust 不回调、不持有函数指针、看不到 Page 指针。</p>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="n">02</span>三个相位，一个不能挪的登记</h2>
+    <p class="sub">装载顺序决定电池存档是否真的会写盘。这一条是本轮读码查出来的，方案里用一条专测锁住。</p>
+    <div class="card">
+      <ol class="tl">
+        <li><strong>iNES_Init → NROM_Init <span class="chip r">Rust 决策</span><span class="chip c">C++ 注册</span></strong>
+          <p>Rust 交出 spec 与 WRAM 指针；C++ 调 <code>SetupCartPRGMapping(0x10, WRAM, 8192, 1)</code>。</p></li>
+        <li><strong>addSaveGameBuf(WRAM, 8192) <span class="chip c">C++</span></strong>
+          <p>此刻 <code>cart_obj</code> 仍为 null ⇒ 条目落进 <code>CartInfo.SaveGame</code>，而存档只读这一个容器。</p></li>
+        <li class="gap"><strong>create_cart_for_mapper → 装 cart_obj <span class="chip w">分界线</span></strong>
+          <p>此后 <code>addSaveGameBuf</code> 会转投 Cart 对象里的另一个容器 —— 存档读不到。把登记挪到 power 相位，电池就<b>永远不写、且不报错</b>。</p></li>
+        <li><strong>Power → 计划 → Bus <span class="chip r">Rust 算</span><span class="chip c">C++ 执行</span></strong>
+          <p>8 条效果：setprg8r、两条 setprg16、setchr8、两个读窗、一个写窗、cheat RAM。</p></li>
+        <li><strong>Close：先存档，后释放 <span class="chip c">C++</span><span class="chip r">Rust</span></strong>
+          <p><code>GI_CLOSE</code> 先 <code>FCEU_SaveGameSave</code> 再 <code>Close</code>，所以 Rust 在 on_close 释放 WRAM 是安全的。</p></li>
+      </ol>
+    </div>
+    <div class="callout"><b>硬约束：</b>init 相位（<code>cart_obj == nullptr</code>）必须完成 WRAM 分配、PRG 映射登记、电池登记与 <code>AddExState("WRAM")</code>。方案配了 <code>mapper0_phase_test</code> 与变异腿 M4 来守这条线。</div>
+  </section>
+
+  <section>
+    <h2><span class="n">03</span>谁拥有什么</h2>
+    <p class="sub">这次移植的判据不是“代码在哪个文件”，而是“状态归谁、执行归谁”。</p>
+    <div class="own">
+      <div class="card">
+        <h3 style="color:var(--rust)">Rust 拥有</h3>
+        <ul>
+          <li>映射决策：产出一条条效果，而不是直接写内存</li>
+          <li>WRAM 8192 的所有权：分配、保持地址稳定、close 时释放</li>
+          <li>全部 mapper 状态，放在不透明 <code>ctx</code> 里 —— 不再是文件级 static</li>
+          <li>16 字节状态快照（逐字段对齐今天的金标）</li>
+        </ul>
+        <p class="foot">可以直接 <code>cargo test</code>，不需要启动引擎。</p>
+      </div>
+      <div class="card">
+        <h3 style="color:var(--cpp)">C++ 保留</h3>
+        <ul>
+          <li>引擎注册七件套：PRG/CHR 映射、<code>AddExState</code>、<code>addSaveGameBuf</code>、<code>FCEU_CheatAddRAM</code>、<code>SetRead/WriteHandler</code></li>
+          <li>计划执行器 —— 唯一碰 <code>Bus</code> 的地方</li>
+          <li>装载期后端决议、错误处理（失败就装载失败，不静默降级）</li>
+          <li>读热路径原样不动：113 / 175 个板子走共享的 <code>CartBR</code></li>
+        </ul>
+        <p class="foot">理由：SFORMAT / 存档 / cheat 是引擎契约，不是 mapper 逻辑。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="n">04</span>有没有为后续 mapper 做前瞻设计</h2>
+    <div class="verdict">
+      <p class="q">你的问题</p>
+      <p class="a">有 —— 但只前瞻到 <em>“装得下”</em>，不提前 <em>“建好”</em>。三个接缝现在就有，四个能力等第一个需要它的 mapper 族再设计。</p>
+    </div>
+
+    <ul class="seams">
+      <li><span class="idx">01</span><div>
+        <h4>ctx 是每实例的，不是全局静态</h4>
+        <p>今天 160 个注册里有大量共享的 <code>latche</code> / <code>WRAM</code> 文件级变量；换成不透明 <code>ctx</code> 后，同一进程里存在两个实例在结构上是允许的 —— 过渡期的“影子对比”（同一次运行里 C++ 执行、Rust 也算）靠的就是这一点；顺序双载 A/B 不依赖它。</p>
+      </div></li>
+      <li><span class="idx">02</span><div>
+        <h4>Plan 是唯一扩展点</h4>
+        <p>新增一种能力 = 新增一个 op，ABI 的形状不变。<code>write(ctx, addr, val, plan)</code> 对所有寄存器型 mapper 都一样，NROM 只是恒返回 0 条。</p>
+      </div></li>
+      <li><span class="idx">03</span><div>
+        <h4>快照是变长的，不是写死 16 字节</h4>
+        <p><code>snapshot(ctx, dst, cap)</code> 让有寄存器的 mapper 自己决定长度；NROM 用其中 16 字节，正好对齐今天的金标。</p>
+      </div></li>
+    </ul>
+
+    <div style="margin-top:1.15rem;overflow-x:auto">
+      <table>
+        <thead><tr><th>能力</th><th>本批（mapper 0）</th><th>第一个需要的族</th><th>要加什么</th></tr></thead>
+        <tbody>
+          <tr><td>PRG / CHR bank + mirror</td><td><span class="tag ok">现成</span></td><td>2 / 3 / 7 / 13 / 11 / 66</td><td>0 个新 op</td></tr>
+          <tr><td>寄存器组 + 5bit 移位</td><td><span class="tag ok">现成</span></td><td>MMC1（1）</td><td>0 个新 op，纯状态机</td></tr>
+          <tr><td>扫描线 IRQ</td><td><span class="tag no">未建</span></td><td>MMC3 族（4）</td><td>+1 个 op + 每周期回调</td></tr>
+          <tr><td>bus conflict（值依赖数据总线）</td><td><span class="tag no">未建</span></td><td>UNROM submapper 2</td><td>write 加 open_bus 入参</td></tr>
+          <tr><td>读时改状态（bank-on-read）</td><td><span class="tag no">未建</span></td><td>少数板子</td><td>+read 入口，返回“归不归我”</td></tr>
+          <tr><td>多字段存档布局</td><td><span class="tag no">未建</span></td><td>所有带寄存器的族</td><td>state_chunks 描述表（保持旧 tag）</td></tr>
+          <tr><td>扩展音源（VRC6 / VRC7 / FDS）</td><td><span class="tag none">不在范围</span></td><td>24 / 26 / 85</td><td>音源对象所有权，另立项</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap" style="margin-top:.7rem">刻意不提前建的四项：IRQ、扩展音源、读时改状态、多字段存档。它们各自有明确的落点与触发条件；在没有第一个真实需求前先抽象，只会得到一层没人用的壳。</p>
+  </section>
+
+  <section>
+    <h2><span class="n">05</span>移植阶梯</h2>
+    <p class="sub">mapper 0 是打通管道，真正的分水岭是第一个“有状态”的族。</p>
+    <ol class="ladder">
+      <li class="here">
+        <div class="top"><span class="no">P0–P4</span><strong>mapper 0 · NROM</strong><span class="cost">4–5.5 人日</span></div>
+        <p>零状态、零写路径。证明的是：ABI、双载 A/B、存档字节、后端开关、删除 C++ 之后仍全绿。</p>
+      </li>
+      <li>
+        <div class="top"><span class="no">NEXT</span><strong>2 / 3 / 7 / 13（datalatch 一族）</strong><span class="cost">2–3 人日</span></div>
+        <p>同一个文件、同一个 <code>latche</code>。这一步才第一次验证影子对比与寄存器状态快照的价值。</p>
+      </li>
+      <li>
+        <div class="top"><span class="no">+1</span><strong>MMC1</strong><span class="cost">1–2 人日</span></div>
+        <p>5bit 移位寄存器与 4 种 PRG 模式；仍是纯状态机，不加 op。</p>
+      </li>
+      <li>
+        <div class="top"><span class="no">+IRQ</span><strong>MMC3 族</strong><span class="cost">3–5 人日</span></div>
+        <p>第一次需要周期级回调与 IRQ ack；op 表在这里扩一档。</p>
+      </li>
+      <li>
+        <div class="top"><span class="no">最后</span><strong>VRC6 / MMC5</strong><span class="cost">另立项</span></div>
+        <p>音源对象与 PPU 分屏会越过“mapper 只算映射”的边界，必须单独设计所有权。</p>
+      </li>
+    </ol>
+  </section>
+
+  <footer>
+    图解附件 · 对应 <code>docs/plans/FCEUX11-mapper0-Rust全量移植-构建计划-2026-12-06.md</code>（r1）。
+    文中行号以 <code>main @ 2a148a8</code> 读码为准；本轮未编译、未实跑，门禁数字见计划正文。
+  </footer>
+
+</div>
+</body>
+</html>
