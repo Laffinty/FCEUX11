@@ -1008,7 +1008,7 @@ jobs:
       # this group that has any doc examples at all.
       - name: Rust crate lock tests (dependency crates)
         working-directory: ${{ github.workspace }}/src/rust
-        run: cargo test --all-targets -p gba-core -p fceux11-core -p fceux11-formats -p fceux11-media -p fceux11-debug -p fceux11-utils -p fceux11-lua -p f11qa -p fceux11-rom-tests
+        run: cargo test --all-targets -p gba-core -p fceux11-core -p fceux11-formats -p fceux11-media -p fceux11-debug -p fceux11-utils -p fceux11-lua -p f11qa -p fceux11-rom-tests -p fceux11-mapper
 
       # The root crate is ours (not vendored) and its doctests pass, so they
       # are left in.

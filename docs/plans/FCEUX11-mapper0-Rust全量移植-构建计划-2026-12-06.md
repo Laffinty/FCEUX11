@@ -1,13 +1,13 @@
 # FCEUX11 — mapper 0（NROM）全量移植 Rust · 构建计划
 
-> **STATUS: 在途**（2026-12-06 立项 r1；**P0 已于同日完成**，实测表见 §3 P0）。
+> **STATUS: 在途**（2026-12-06 立项 r1；**P0、P1 已于同日完成**，实测表见 §3 各阶段）。
 > 立项期在 `docs/plans/`，收口后移入 `docs/history/plans/`。
 > **业主裁决（2026-12-06）**：① mapper 0 **全面移植**到 Rust（状态机 + WRAM 所有权 +
 > 生命周期 + 状态快照，不止"决策层"）；② 过渡期 **C++ 与 Rust 并存**，装载时按后端选择；
 > ③ **UNIF 保持等价**——`src/unif.cpp:74-79` 的既有缺陷不在本批修，另立项（§7.1）。
 > **坐标口径**：`main` @ `2a148a8`（v2.0.9 收口提交）读码。r1 的事实底座是**零编译读码**；
-> **r2（P0）已实跑**：Release 构建 + `ctest -LE perf` 55/55 + 十条 Rust 门禁 1197/22，
-> 逐条读数见 §1.10、§3 P0。
+> **r2（P0）/ r3（P1）已实跑**：Release 构建 + `ctest -LE perf` 55/55 + 十条 Rust 门禁
+> 1197/22 + mapper crate 43 条单测与两条变异腿，逐条读数见 §1.10、§3 P0、§3 P1。
 > **权威规范**：业主下载的 NESdev 四页（`NROM` / `iNES` / `NES 2.0` / `Mapper` 总表），
 > 本地路径 `C:\Users\ikrx2\Desktop\新建文件夹\`。
 
@@ -82,6 +82,22 @@
 **状态快照**（`NromCart::save_mapper_state`，:640-650）：16 字节 =
 `mapper_number` / `mirror_raw()` / `wram_size()` / `battery_wram_size()`，各 u32 LE。
 **注意**：后两项来自 **iNES 头**，不是"实际分配的 8192"——这个怪癖必须保留。
+
+**🔴 WRAM 初值不由分配器决定（P1 实测新发现，r3）**：`FCEU_gmalloc` 走
+`FCEU_MemoryRand(ptr, size, /*default_zero=*/true)`（`src/utils/memory.cpp:82-93` →
+`src/fceu.cpp:995-1027`），实际字节取决于 `RAMInitOption`：
+
+| `RAMInitOption` | 初值 |
+|---|---|
+| 0（默认） | 全 `0x00`（`default_zero=true` 分支） |
+| 1 | 全 `0xFF` |
+| 2 | 全 `0x00` |
+| 3 | `xoroshiro128plus_next()` 逐字节（依赖 `RAMInitSeed`，`fceu.cpp:951-993`） |
+
+⇒ **Rust 侧"零初始化即等价"只在 option 0/2 下成立**。因此本计划的分工是：
+**Rust 拥有分配与生命周期，初始化图案仍由 C++ 用 `FCEU_MemoryRand` 填**
+（保持"初值只有一份真相"）。这条必须在 P2 的执行器里落地，并在 P3 的 A/B 里
+显式覆盖 `RAMInitOption = 1` 与 `3`（见 R8）。
 
 ### 1.3 handler ABI 与读路径
 
@@ -202,12 +218,17 @@ Rust core（纯状态机，零依赖）
 
 ### 2.2 Rust C ABI（新 crate `crates/fceux11-mapper`）
 
+> **r3 修订（P1 落地后的实际 ABI）**：① `Mapper0Spec` 增加 `mapper_number`（16 字节状态体
+> 首字段就是它，UNIF 路径也报自己的号）；② `Plan.ops` 用**字面量 16** 而非 `MAX_PLAN_OPS`
+> 常量——原因见 §7.5.4（合并头会丢 `#define`）；③ `ABI_REVISION = 2`。
+
 ```rust
 #[repr(C)]
 pub struct Mapper0Spec {
+    pub mapper_number: u32,  // r3 新增：状态体首字段
     pub prg_banks_16k: u32,  // ROM_size（16K 单位）
     pub chr_banks_8k: u32,   // VROM_size（8K 单位）
-    pub mirror: u32,         // CartInfo.mirror 原值（0..3）
+    pub mirror: u32,         // CartInfo.mirror 原值
     pub battery: u8,
     pub ines2: u8,
     pub submapper: u8,
@@ -217,7 +238,7 @@ pub struct Mapper0Spec {
 }
 
 #[repr(C)]
-pub struct Mapper0Init {
+pub struct Mapper0Init {     // 24 字节
     pub ctx: *mut Mapper0Ctx, // 不透明
     pub wram: *mut u8,        // 一次性分配，永不移交所有权
     pub wram_len: u32,        // 恒 8192
@@ -226,12 +247,13 @@ pub struct Mapper0Init {
 }
 
 #[repr(C)]
-pub struct PlanOp { pub kind: u8, pub aux: u8, pub _pad: u16, pub a: u32, pub b: u32 }
+pub struct PlanOp { pub kind: u8, pub aux: u8, pub _pad: u16, pub a: u32, pub b: u32 }  // 12 字节
 
 #[repr(C)]
-pub struct Plan { pub len: u32, pub ops: [PlanOp; 16] }  // NROM 用 8 条
+pub struct Plan { pub len: u32, pub ops: [PlanOp; 16] }  // 196 字节；NROM 用 8 条
 
 extern "C" {
+    fn fceux11_mapper0_probe() -> u32;                                            // P0
     fn fceux11_mapper0_create(spec: *const Mapper0Spec, out: *mut Mapper0Init) -> i32;
     fn fceux11_mapper0_power(ctx: *mut Mapper0Ctx, plan: *mut Plan) -> i32;
     fn fceux11_mapper0_write(ctx: *mut Mapper0Ctx, addr: u32, val: u8, plan: *mut Plan) -> i32;
@@ -239,6 +261,9 @@ extern "C" {
     fn fceux11_mapper0_snapshot(ctx: *const Mapper0Ctx, dst: *mut u8, cap: u32) -> u32;
 }
 ```
+
+**错误码（冻结）**：`0` 成功；`-1` 空指针；`-2` spec 非法（`prg_banks_16k == 0`）；
+`-3` 上下文已关闭 / 状态非法；`-4` 计划已满（**拒绝截断**）。
 
 `Mapper0Ctx` 在 ABI 上**不透明**（Rust 侧私有结构，C 侧只持有指针）；C++ 不知道它的布局，
 也不许解引用。这是"状态只在 Rust 里"的可执行表述。
@@ -334,6 +359,33 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 
 **出口判据**：`cargo test -p fceux11-mapper` 全绿；两条变异腿红后还原复绿。
 
+**✅ P1 完成（2026-12-06，r3）**：
+
+| 判据 | 实测 |
+|---|---|
+| `cargo test -p fceux11-mapper --lib` | **43 passed / 0 failed**（计划要求 ≥12） |
+| CI 形态 `--all-targets` | 同上 43/0，已加进 `.github/workflows/f11qa.yml` 的 dependency-crates 清单（G-3） |
+| 零依赖 | `Cargo.toml` 的 `[dependencies]` 为空；一条单测直接断言这一点 |
+| 变异腿 **M1**（`SETPRG16 $C000` → `SETPRG8`） | **红**：仅 `power_op1_and_op2_are_the_two_16k_prg_windows` 失败（41 passed / 1 failed，exit 101） |
+| 变异腿 **M2**（`SETCHR8` bank 0 → 1） | **红**：仅 `power_op3_is_setchr8_bank_zero` 失败（41 / 1，exit 101） |
+| 还原 | **43/43 复绿** |
+| 六个 ABI 符号进 `.lib` | `probe / create / power / write / close / snapshot` 全部命中；`gba_*` 仍 **34** |
+| 生成头 | 含 6 个函数声明 + `Mapper0Spec` / `Mapper0Init` / `PlanOp` / `Plan` 四个结构体，`ops[16]` 为字面量 |
+
+**结构**（4 个模块，全部无依赖）：
+
+| 模块 | 内容 |
+|---|---|
+| `plan.rs` | 13 个 op 编号（冻结）+ `PlanOp`（12 字节）+ 定长 `Plan`（196 字节）；满则拒绝，不截断 |
+| `nrom.rs` | spec 校验、WRAM 所有权、power 8 条 op、`write` 恒空计划、16 字节快照 |
+| `state.rs` | 16 字节状态体的 LE 编解码；短缓冲**不写**（避免与短金标假性相等） |
+| `ffi.rs` | 6 个 `extern "C"` + 所有权规则；全部自检空指针、返回错误码、**不 panic** |
+
+**P1 期间发现并处理的两件事**：
+
+1. **WRAM 初值**（§1.2 末）：不是恒 0 ⇒ 初始化图案留在 C++（R8）。
+2. **合并头丢 `#define`**（§7.5.4）：`Plan.ops` 因此改用字面量 16。
+
 ### P2 · C++ 执行器 + trampoline + 开关（默认仍是 C++）
 
 - 新 `src/mapper0_rust.{h,cpp}`：
@@ -412,6 +464,14 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 5. **字节守卫**：16 字节 state + `"WRAM"` 块的长度/名字/序号，写成显式断言（不只靠金标）。
 6. **规范守卫**：一条注释级约定 + 单测注释，写明"恒 8K 是 parity-first 的选择，
    改它需要另立计划"——防止下一位接手的人"顺手修正"。
+7. **可达性守卫**（P0 实证）：C++ 要引用的每个 mapper 符号必须由**根 crate 可达**
+   （`src/rust/src/lib.rs` 的 `pub use fceux11_mapper;`）。删掉这行 ⇒ 符号仍可能进 `.lib`
+   但 LTO 会把它连同调用点一起裁掉——`dumpbin` 计数要按"新 crate 的导出数"核对，不只看 probe。
+8. **布局守卫**（P1 已有）：`plan_array_length_matches_the_constant`（字面量 16 ↔ `MAX_PLAN_OPS`）、
+   `plan_op_layout_is_12_bytes`、`init_struct_is_24_bytes`——C++ 直接读这些结构体，
+   布局漂移不能靠金标发现。
+9. **WRAM 初值守卫**（r3）：Rust 侧不得"顺手"填 WRAM；单测与注释要写明初值由
+   C++ `FCEU_MemoryRand` 决定（§1.2 末、R8）。
 
 ---
 
@@ -423,9 +483,11 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 | R2 | init/power 相位错位 ⇒ 电池静默失效 | **高** | §1.4 硬约束 + `mapper0_phase_test` + M4 |
 | R3 | Rust 持有 WRAM、C++ 注册裸指针 | 中 | 一次分配、地址稳定、close 释放、禁 realloc |
 | R4 | 有人按 NES 2.0 "修正"恒 8K | 中 | §1.8 + §五.6；金标即判据 |
-| R5 | 新 crate 触发 LTO/链接问题（R14 先例） | 未知 | P0 空 crate 先验；退根 crate 模块的备选 |
+| R5 | 新 crate 触发 LTO/链接问题（R14 先例） | **已排除**（P0 实测） | 无依赖叶子 crate 能把 6 个 `#[no_mangle]` 带进 staticlib |
 | R6 | 生成头与 `.lib` 不同步（坑 10） | 中 | `dumpbin` 符号计数 + cbindgen 三处接线 |
-| R7 | 真实语料薄 | 中 | P0 统计矩阵 NROM 条数；不足则补 `nestest` 长跑 + blargg 子集 |
+| R7 | 真实语料薄 | **已缓解**（P0 实测 ≥30 案） | 仍需 P3 用 `nestest` 做帧级 A/B |
+| R8 | **WRAM 初值不是恒 0**（r3 新发现） | **高** | 初值由 C++ `FCEU_MemoryRand` 填（§1.2 末）；P3 的 A/B 必须额外跑 `RAMInitOption = 1` 与 `3` |
+| R9 | **合并头丢 `#define`**（r3 新发现） | 中 | P1 用字面量数组长度绕过；根治需另立（§7.5.4） |
 
 **预登记 kill criterion**（触发即停，不在本批硬扛）：
 
@@ -469,6 +531,14 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
    `blargg/apu/apu_mixer.nes` 确认镜像里该目录只有 `apu_mixer_{dmc,noise,square,triangle}.nes`
    —— 是**用例路径与镜像目录结构不一致**，不是网络问题。属矩阵维护项，另立。
 3. **`cargo test` 读数陷阱**（§1.10）：不带 `--lib` 时最后一行常是 doctest 的 0 条。
+4. **合并头丢掉全部 `#define`（r3 实测，影响 5 个 crate）**：`src/rust/build.rs` 的
+   `extract_body()` 为了去掉头文件卫哨，会跳过**任何**以 `#define` 开头的行
+   （`build.rs:195-210` 附近），而各 crate 的 cbindgen 头里并没有卫哨、只有真常量。
+   实测被丢 **137 个**：debug 43 / formats 65 / media 11 / f11qa 10 / mapper 8。
+   今天没炸是因为 C++ 从不引用这些常量；**P1 的 `Plan.ops[MAX_PLAN_OPS]` 差点因此
+   产出一个不可编译的头** ⇒ 已改用字面量 `ops[16]` + 单测锁长度。
+   根治方案（保留非卫哨 `#define`）会一次性放回 137 个宏、可能与现有 C++ 宏撞名，
+   **必须单独立项并全量重编验证**，不在本批做。
 
 ---
 
@@ -484,3 +554,10 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
   **`fceux11_mapper0_probe` 已进 `fceux11_rust.lib` 与生成头 ⇒ K1 不触发**。
   同时登记三条实测副产物：`do_build.ps1` 全量 ctest 会被 `perf` 标签拉红（§7.5.1）、
   镜像路径漂移 24/79（§7.5.2）、`cargo test` 读数陷阱（§7.5.3）。
+- **r3（2026-12-06）P1 完成**：`crates/fceux11-mapper` 四个模块（`plan` / `nrom` /
+  `state` / `ffi`），**43 条纯单测全绿**；变异腿 **M1 / M2 各自只红对应那一条**、
+  还原复绿；六个 ABI 符号进 `.lib`、生成头含四个结构体与六个声明；
+  crate 已加入 `.github/workflows/f11qa.yml` 的 Rust 清单（G-3）。
+  两处计划修订：`Mapper0Spec` 增加 `mapper_number`（§2.2）、`Plan.ops` 改字面量 16（§7.5.4）。
+  两项新发现入册：**WRAM 初值取决于 `RAMInitOption`**（§1.2 末、R8，初始化图案留在 C++）、
+  **合并头丢掉 137 个 `#define`**（§7.5.4、R9，根治另立）。
