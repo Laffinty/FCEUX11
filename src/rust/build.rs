@@ -104,6 +104,22 @@ fn main() {
         .expect("Failed to run cbindgen for core");
     assert!(status.success(), "cbindgen for core failed");
 
+    // Generate mapper header (P0: one probe export)
+    let mapper_out = format!("{}/target/fceux11_rust_mapper.h", crate_dir);
+    let status = Command::new(&cbindgen)
+        .args([
+            "--crate",
+            "fceux11-mapper",
+            "--config",
+            &config,
+            "--output",
+            &mapper_out,
+        ])
+        .current_dir(&crate_dir)
+        .status()
+        .expect("Failed to run cbindgen for mapper");
+    assert!(status.success(), "cbindgen for mapper failed");
+
     // Generate f11qa header (P1 scaffold; exports nothing yet)
     let f11qa_out = format!("{}/target/fceux11_rust_f11qa.h", crate_dir);
     let status = Command::new(&cbindgen)
@@ -129,6 +145,7 @@ fn main() {
         &debug_out,
         &lua_out,
         &core_out,
+        &mapper_out,
         &f11qa_out,
     );
 
@@ -140,6 +157,7 @@ fn main() {
     println!("cargo:rerun-if-changed=crates/fceux11-debug/src");
     println!("cargo:rerun-if-changed=crates/fceux11-lua/src");
     println!("cargo:rerun-if-changed=crates/fceux11-core/src");
+    println!("cargo:rerun-if-changed=crates/fceux11-mapper/src");
     println!("cargo:rerun-if-changed=crates/f11qa/src");
     println!("cargo:rerun-if-changed=crates/gba-core/src");
     // The GBA ABI below is hand-written from the root crate's sources, so this
@@ -182,6 +200,7 @@ fn merge_headers(
     debug_path: &str,
     lua_path: &str,
     core_path: &str,
+    mapper_path: &str,
     f11qa_path: &str,
 ) {
     let mut output = String::new();
@@ -207,6 +226,7 @@ fn merge_headers(
     let debug_body = extract_body(&fs::read_to_string(debug_path).unwrap());
     let lua_body = extract_body(&fs::read_to_string(lua_path).unwrap());
     let core_body = extract_body(&fs::read_to_string(core_path).unwrap());
+    let mapper_body = extract_body(&fs::read_to_string(mapper_path).unwrap());
     let f11qa_body = extract_body(&fs::read_to_string(f11qa_path).unwrap());
 
     output.push_str(&utils_body);
@@ -230,7 +250,11 @@ fn merge_headers(
         output.push('\n');
     }
     output.push_str(&core_body);
-    if !core_body.is_empty() && !f11qa_body.is_empty() {
+    if !core_body.is_empty() && !mapper_body.is_empty() {
+        output.push('\n');
+    }
+    output.push_str(&mapper_body);
+    if !mapper_body.is_empty() && !f11qa_body.is_empty() {
         output.push('\n');
     }
     output.push_str(&f11qa_body);

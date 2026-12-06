@@ -1,12 +1,13 @@
 # FCEUX11 — mapper 0（NROM）全量移植 Rust · 构建计划
 
-> **STATUS: 在途**（2026-12-06 立项 r1，**未开工**）。立项期在 `docs/plans/`，收口后移入
-> `docs/history/plans/`。
+> **STATUS: 在途**（2026-12-06 立项 r1；**P0 已于同日完成**，实测表见 §3 P0）。
+> 立项期在 `docs/plans/`，收口后移入 `docs/history/plans/`。
 > **业主裁决（2026-12-06）**：① mapper 0 **全面移植**到 Rust（状态机 + WRAM 所有权 +
 > 生命周期 + 状态快照，不止"决策层"）；② 过渡期 **C++ 与 Rust 并存**，装载时按后端选择；
 > ③ **UNIF 保持等价**——`src/unif.cpp:74-79` 的既有缺陷不在本批修，另立项（§7.1）。
-> **坐标口径**：`main` @ `2a148a8`（v2.0.9 收口提交）读码。**本轮零编译、零实跑**，
-> 文中"记录值"来自 `AGENTS.md`；**过期以源码为准**。
+> **坐标口径**：`main` @ `2a148a8`（v2.0.9 收口提交）读码。r1 的事实底座是**零编译读码**；
+> **r2（P0）已实跑**：Release 构建 + `ctest -LE perf` 55/55 + 十条 Rust 门禁 1197/22，
+> 逐条读数见 §1.10、§3 P0。
 > **权威规范**：业主下载的 NESdev 四页（`NROM` / `iNES` / `NES 2.0` / `Mapper` 总表），
 > 本地路径 `C:\Users\ikrx2\Desktop\新建文件夹\`。
 
@@ -113,11 +114,12 @@ UNIF 同款 `src/unif.cpp:55-57`）。⇒ 在 `on_close` 里释放 Rust 持有�
 
 | 门禁 | 规模 | 位置/备注 |
 |---|---|---|
-| mapper byte-diff | 表注释原文 **175 案**（P0 实跑为准），每案一份 `.bin` 金标 | `src/rust/crates/f11qa/src/runner/mapper_byte_diff.rs:48-59`；缺金标 → SKIP（`:15`） |
+| mapper byte-diff | 表注释原文 **175 案**（`mapper_byte_diff_rust_smoke` 实跑 8.39 s 通过），每案一份 `.bin` 金标 | `src/rust/crates/f11qa/src/runner/mapper_byte_diff.rs:48-59`；缺金标 → SKIP（`:15`） |
 | nrom 状态金标 | 16 字节 | `tests/fixtures/golden_mapper/nrom.bin`（存在） |
 | 存档金标 | **12 张**，nrom = `2de27f7153279bde10da9fa200bca569` | `tests/fixtures/golden_savestate_hashes.json` |
 | F11QA 矩阵 | **123 案**，冻结基线 + `pass_to_fail` 统计 | `tests/tests.json`；`total_min=120` |
-| ctest | **55/55（记录值）** | `AGENTS.md` v2.0.9 条；**P0 需先复测并回写本计划** |
+| ctest | **55/55 实测**（2026-12-06，Release，Ninja + MSVC 19.51，20.11 s） | `ctest -LE perf`；**不要**用全量 `ctest`（§7.5） |
+| Rust 门禁 | **1197 passed / 22 ignored / 0 failed**（十条命令，实测） | 见 §1.10 的逐条读数 |
 | 映射探针 | `kagami_bridge_save_mapper_state`（`src/f11qa_bridge.cpp:346`）+ load/emulate/read | A/B 测试直接复用 |
 
 ### 1.7 Rust 侧构建契约（含两个已踩过的坑）
@@ -155,9 +157,32 @@ UNIF 同款 `src/unif.cpp:55-57`）。⇒ 在 `on_close` 里释放 Rust 持有�
 - 仓内唯一非空壳的 NROM fixture 是 `nestest.nes`（24,592 字节），且**它是有区分度的**：
   `golden_hashes.json` 的 `nestest` 项第 4 帧起哈希从 `2072644093` 变为
   `1785016444` → `632066529`，可作为双载 A/B 的帧级预言机。
-- 矩阵里的真实 ROM 套件（blargg / NEStress 等）**含 NROM 条目，但条数未统计**。
-  **P0 必须统计并回写本节（r2）**；在那之前，"Rust 路径对真实卡带的等价性"只有
-  byte-diff + 存档金标两条腿，不足以单独支撑 P4 删除。
+- **矩阵语料已实测（r2）**：79 个 `rom-suite` 案，逐个取 iNES 头（HTTP Range，镜像
+  `Laffinty/f11qa-rom-mirror`）⇒ **55 个头可读，其中 30 个是 mapper 0**；
+  其余 24 个未取到（23 个 404 + 1 个 `.fds` 不是 iNES）。⇒ **NROM 真实语料 ≥ 30 案**，
+  远超"只有 nestest"的旧判断：blargg cpu/ppu/apu、bisqwit、tepples、NEStress、
+  damianyerrick、quietust、rahsennor 都在其中。
+- 30 这个数是**下界**：24 条未读到的用例里仍可能有 NROM（§7.5 登记镜像路径漂移）。
+
+### 1.10 P0 实测读数（2026-12-06，本机）
+
+| crate | passed | ignored | 命令 |
+|---|---|---|---|
+| fceux11-rust | 303 | 20 | `--no-default-features --features gba --lib` |
+| gba-core | 249 | 2 | `--lib` |
+| fceux11-debug | 94 | 0 | `--lib` |
+| fceux11-media | 52 | 0 | `--lib` |
+| fceux11-formats | 160 | 0 | `--lib` |
+| fceux11-utils | 51 | 0 | `--lib` |
+| fceux11-lua | 54 | 0 | `--lib` |
+| fceux11-core | 33 | 0 | `--lib` |
+| f11qa | 184 + 15 集成 | 0 | `--lib` / `--tests`（5+6+4） |
+| fceux11-rom-tests | 2 | 0 | `--lib` |
+| **合计** | **1197** | **22** | 与 `AGENTS.md` 记录逐字一致 |
+
+⚠️ **读数陷阱（本批实测）**：`cargo test -p X` **不带 `--lib`** 时，输出的最后一行
+`test result:` 常常来自 doctest（0 条）⇒ 会把 `fceux11-media`（52）、`f11qa`（199）、
+`fceux11-rom-tests`（2）误读成 **0**。**门禁读数必须按 target 拆开统计**，不要取最后一行。
 
 ---
 
@@ -282,6 +307,21 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 
 **出口判据**：R14/LTO 风险有结论（能链 = 继续；不能链 = 退到根 crate 模块
 `src/rust/src/mapper/` 再试一次，两者都失败 → 触发 K1）。
+
+**✅ P0 完成（2026-12-06，r2）**：
+
+| 判据 | 实测 |
+|---|---|
+| Release 构建 | EXIT=0；1237 个目标；Rust 静态库首编 **1 m 19 s**；vcpkg 依赖从本机缓存还原 18 s；configure 57 s |
+| `ctest -LE perf` | **55/55**，20.11 s |
+| Rust 十条门禁 | **1197 passed / 22 ignored / 0 failed**（§1.10 逐条） |
+| 新 crate | `crates/fceux11-mapper`：**零依赖**，2 条单测，`cargo test` 全绿 |
+| 生成头 | `src/rust/fceux11_rust.h` 含 `uint32_t fceux11_mapper0_probe(void);` |
+| `.lib` 符号 | `dumpbin /linkermember:1` 命中 `fceux11_mapper0_probe`；`gba_*` 仍 **34**（头/库未失步） |
+| **K1** | **不触发** —— 无依赖叶子 crate 在 fat LTO 下**能**把 `#[no_mangle]` 带进 staticlib |
+
+⇒ **P1 可以直接把 ABI 写在新 crate 里**，不需要退回根 crate 模块。但 C++ 侧要引用的
+每个符号仍必须由根 crate 可达（本批用 `pub use fceux11_mapper;` 达成），这条要写进 P1 的守卫。
 
 ### P1 · Rust core + 纯单测（不接引擎）
 
@@ -417,7 +457,18 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 
 ### 7.4 统计缺口
 
-矩阵里 NROM 用例条数（P0 回写）、75 个未注册 mapper 号（既有，不属本批）。
+矩阵里 NROM 用例条数（已在 §1.9 实测回写：≥30 / 79）、75 个未注册 mapper 号（既有，不属本批）。
+
+### 7.5 P0 实测新登记的项（不阻塞本批）
+
+1. **`scripts/do_build.ps1` 用全量 `ctest`，在本机会红**：`bench_tolerance_test`（`perf`
+   标签）拿本机墙钟与本机之外的基线比（sd 帧 +9.65%、hq 帧 +28.88%），必红。
+   这是 `AGENTS.md` 已记录过的同款性质（跨机不可比），**门禁继续用 `ctest -LE perf`**；
+   若要让脚本单独可用，需给 `do_build.ps1` 加 `-SkipPerf` 之类的开关（另立）。
+2. **镜像路径漂移（24/79）**：逐个头探测时 23 条 404、1 条 `.fds` 不是 iNES。抽查
+   `blargg/apu/apu_mixer.nes` 确认镜像里该目录只有 `apu_mixer_{dmc,noise,square,triangle}.nes`
+   —— 是**用例路径与镜像目录结构不一致**，不是网络问题。属矩阵维护项，另立。
+3. **`cargo test` 读数陷阱**（§1.10）：不带 `--lib` 时最后一行常是 doctest 的 0 条。
 
 ---
 
@@ -426,3 +477,10 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 - **r1（2026-12-06）立项**：业主裁决 mapper 0 全量移植 Rust、过渡期并存、UNIF 保持等价。
   本稿给出事实底座（§1）、目标架构（§2）、P0–P4（§3）、门禁（§4）、守卫（§5）、
   风险与 kill criterion（§6）、登记项（§7）。**未开工，未编译，未实跑。**
+- **r2（2026-12-06）P0 完成**：建 Release 构建设基线（`ctest -LE perf` **55/55**；
+  Rust 十条门禁 **1197 passed / 22 ignored / 0 failed**）；矩阵语料实测（79 案中
+  55 个 iNES 头可读、**30 个 mapper 0**）；新建零依赖叶子 crate
+  `crates/fceux11-mapper`（2 条单测）并接通 cbindgen 三处接线；
+  **`fceux11_mapper0_probe` 已进 `fceux11_rust.lib` 与生成头 ⇒ K1 不触发**。
+  同时登记三条实测副产物：`do_build.ps1` 全量 ctest 会被 `perf` 标签拉红（§7.5.1）、
+  镜像路径漂移 24/79（§7.5.2）、`cargo test` 读数陷阱（§7.5.3）。

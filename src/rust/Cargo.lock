@@ -402,6 +402,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fceux11-mapper"
+version = "0.3.5"
+
+[[package]]
 name = "fceux11-media"
 version = "0.3.5"
 dependencies = [
@@ -429,6 +433,7 @@ dependencies = [
  "fceux11-debug",
  "fceux11-formats",
  "fceux11-lua",
+ "fceux11-mapper",
  "fceux11-media",
  "fceux11-utils",
  "gba-core",

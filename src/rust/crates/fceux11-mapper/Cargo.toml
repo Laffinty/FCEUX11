@@ -1,0 +1,14 @@
+[package]
+name = "fceux11-mapper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+# P0: deliberately dependency-free. The mapper core is meant to be a pure
+# state machine, so a dependency here would have to justify itself. Keeping
+# this a *leaf* also keeps it off the path between the root crate and the
+# vendored GBA core, which is the shape R14 (fat-LTO bitcode) is sensitive to.
+[dependencies]

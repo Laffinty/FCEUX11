@@ -29,6 +29,12 @@ fceux11-debug = { path = "crates/fceux11-debug" }
 fceux11-lua = { path = "crates/fceux11-lua" }
 fceux11-core = { path = "crates/fceux11-core" }
 f11qa = { path = "crates/f11qa" }
+# P0 (mapper 0 → Rust): the mapper core. A dependency-free leaf crate, kept
+# off the path between this crate and the vendored GBA core so R14's fat-LTO
+# bitcode failure does not apply. `src/lib.rs` re-exports it on purpose: an
+# unused `--extern` can drop out of the staticlib entirely, which is exactly
+# the P0 property being measured.
+fceux11-mapper = { path = "crates/fceux11-mapper" }
 # v2.0 S0: GBAEUX11. `optional` so a NES-only build (--features without
 # `gba`) physically drops the GBA core from the graph -- plan invariant 8.
 #
