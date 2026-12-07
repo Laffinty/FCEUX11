@@ -5,12 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] — 2026-12-07（待发布）
+## [2.1.0] — 2026-12-07
 
-> **版本号已提升为 2.1.0**（`src/version.h`：MAJOR 2 / MINOR 1 / PATCH 0，NUMERIC **20100**，
-> 公式 `MAJOR*10000 + MINOR*100 + PATCH`；`CMakeLists.txt` 的 `project(VERSION)` 同步到 2.1.0）。
+> **已发布（2026-12-07）**：`src/version.h` 提升到 2.1.0（NUMERIC **20100**，
+> 公式 `MAJOR*10000 + MINOR*100 + PATCH`）；`CMakeLists.txt` 的 `project(VERSION)` 同步到 2.1.0。
 > 该数值进 FCSX 存档头与 FM2 录像头，但两侧读取器只把它当**信息性字段**、从不拒绝比对
-> ⇒ **旧存档与旧录像照常可读**。⚠️ **tag 与 GitHub Release 尚未发布**（须业主另行指示）。
+> ⇒ **旧存档与旧录像照常可读**。
 >
 > **本版主线：mapper 规范化重构的第一块** —— **mapper 0（NROM）已全量移植到 Rust**。
 >
