@@ -24,8 +24,7 @@
 #include "../cheat.h"
 #include "../ines.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.1: ColorDreamsCart, GnromCart
-#include "nrom_cart.h"
-#include "../mapper0_rust.h"       // v2.0.10 P2: backend dispatch + NromInitLegacy
+#include "../mapper0_rust.h"       // v2.0.10 P4: mapper 0 lives in Rust now
 
 FCEUX11_MAPPER_HOT static uint8 latche=0, latcheinit=0, bus_conflict=0;
 FCEUX11_MAPPER_HOT static uint16 addrreg0=0, addrreg1=0;
@@ -131,50 +130,20 @@ static void Latch_Init(CartInfo *info, void (*proc)(void), uint8 init, uint16 ad
 }
 
 //------------------ Map 0 ---------------------------
-
-#ifdef DEBUG_MAPPER
-static DECLFW(NROMWrite) {
-	FCEU_printf("bs %04x %02x\n", A, V);
-	CartBW(A, V);
-}
-#endif
-
-#if FCEUX11_MAPPER0_LEGACY
-// v2.0.10 mapper0→Rust P2: the original bodies, renamed. They stay in this
-// file because they use its WRAM / WRAM_owner / WRAMSIZE statics, which the
-// UNROM / CNROM / ANROM / CPROM family below also uses. P4 deletes this block
-// together with NromCart; the shared statics stay.
-void NromPowerLegacy(void) {
-	setprg8r(0x10, 0x6000, 0);	// Famili BASIC (v3.0) need it (uses only 4KB), FP-BASIC uses 8KB
-	setprg16(0x8000, ~1);
-	setprg16(0xC000, ~0);
-	setchr8(0);
-
-	SetReadHandler(0x6000, 0x7FFF, CartBR);
-	SetWriteHandler(0x6000, 0x7FFF, CartBW);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-
-#ifdef DEBUG_MAPPER
-	SetWriteHandler(0x4020, 0xFFFF, NROMWrite);
-	#endif
-}
-
-void NromInitLegacy(CartInfo *info) {
-	info->Power = NromPowerLegacy;
-	info->Close = LatchClose;
-
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	if (info->battery) {
-		info->addSaveGameBuf( WRAM, WRAMSIZE );
-	}
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-}
-#endif  // FCEUX11_MAPPER0_LEGACY
+//
+// v2.0.10 mapper0→Rust P4: mapper 0 moved to Rust (src/mapper0_rust.cpp).
+// The legacy C++ implementation and the NromCart subclass were deleted; the
+// Rust backend's behaviour is pinned by the frozen fingerprint
+// tests/fixtures/golden_mapper0_fingerprint.json (captured from the legacy
+// implementation on 2026-12-06, before the deletion).
+//
+// The DEBUG_MAPPER write tracer was part of the legacy implementation and is
+// gone with it; the shared latch statics stay for UNROM / CNROM / ANROM /
+// CPROM.
+//
+// The shared statics below (WRAM / WRAM_owner / WRAMSIZE / latche /
+// Latch_Init / LatchClose) are NOT mapper 0's: UNROM / CNROM / ANROM / CPROM
+// and the other P0 latch boards still use them. Do not delete them here.
 
 //------------------ Map 2 ---------------------------
 
@@ -602,62 +571,19 @@ void BMC11160_Init(CartInfo *info) {
 }
 
 // ---------------------------------------------------------------------------
-// v1.7 Phase E: NromCart subclass.
-//
-// NROM's legacy init is split between NROM_Init (sets info->Power =
-// NROMPower, info->Close = LatchClose, allocates the 8KiB WRAM, registers
-// SFORMAT) and NROMPower (does the actual setprg*/setchr*/SetReadHandler
-// setup). Both are invoked from iNES_Init -> iNESLoad BEFORE the v1.7 cart
-// factory runs. The cart subclass's on_power() therefore does NOT call
-// NROM_Init again (it was already called once during iNES_Init, and a
-// second call would duplicate the SFORMAT entry and free the original
-// WRAM pointer). Instead, on_power() calls info->Power() to fire NROMPower
-// after the v1.7 cart factory has redirected info->Power to
-// CartInfo_PowerForward.
-//
-// The flow for an NROM iNES ROM in v1.7:
-//   1. iNESInit -> NROM_Init (registers SFORMAT, sets info->Power =
-//      NROMPower, info->Close = LatchClose).
-//   2. v1.7 factory block: cart_obj = NromCart; info->Power =
-//      CartInfo_PowerForward; info->Close = CartInfo_CloseForward.
-//   3. PowerNES -> iNESCart.Power() -> CartInfo_PowerForward ->
-//      cart_obj->on_power() = NromCart::on_power() -> info->Power() ->
-//      NROMPower (set during step 1).
-// ---------------------------------------------------------------------------
+// v2.0.10 mapper0→Rust P4: the legacy NromCart subclass is gone. Mapper 0 is
+// implemented in Rust (src/mapper0_rust.cpp) and its behaviour is pinned by
+// tests/fixtures/golden_mapper0_fingerprint.json.
 
-#include "boards/nrom_cart.h"
+// v2.0.10 mapper0→Rust P4: NromCart is gone (mapper 0 runs on Rust). The
+// include of boards/nrom_cart.h and the NromCart member functions were
+// removed with it.
+
 #include "boards/datalatch_carts.h"
 #include "boards/irem_txc_bit_carts.h"
 #include "boards/registry.h"
 
 namespace fceu11 {
-
-#if FCEUX11_MAPPER0_LEGACY
-void NromCart::on_power() noexcept {
-	// v1.15 B.1: Direct call to the legacy power body — no function pointer
-	// indirection. NROM_Init was already called during iNES_Init (registers
-	// SFORMAT, allocates WRAM, sets up PRG/CHR mapping). on_power() only
-	// needs to fire the bank-switching + read/write handler setup.
-	// v2.0.10 P2: the body is now NromPowerLegacy(); the rust backend has its
-	// own RustNromCart and never reaches this class.
-	NromPowerLegacy();
-}
-#endif  // FCEUX11_MAPPER0_LEGACY
-
-// v1.8 Masonry §6.1: NromCart::save_mapper_state() — NROM has no
-// mapper-internal registers (PRG is fixed, CHR is fixed, mirror is set
-// during Power).  Capture the mirror mode + WRAM size + battery flag from
-// the base Cart class so the byte-diff detects accidental mirroring/ROM-
-// metadata regressions.
-std::vector<uint8_t> NromCart::save_mapper_state() const noexcept {
-	std::vector<uint8_t> out;
-	out.reserve(16);
-	pack_u32(out, mapper_number());                  // 0
-	pack_u32(out, static_cast<uint32_t>(mirror_raw()));
-	pack_u32(out, static_cast<uint32_t>(wram_size()));
-	pack_u32(out, static_cast<uint32_t>(battery_wram_size()));
-	return out;  // 16 bytes
-}
 
 // v1.8 Masonry Phase E.2 step 2a: UNROM/CNROM/ANROM/CPROM all read the
 // shared file-scope `latche` byte.  Capture: mapper_number + mirror +
@@ -829,23 +755,17 @@ namespace {
 // registry lookup.  v1.9 Chronicle will reuse the same pattern for the
 // remaining 166 board files.
 //
-// v2.0.10 mapper0→Rust P2: the factory now picks by the load-time backend
-// snapshot. `legacy_init` still points at NROM_Init, which is the trampoline
-// in src/mapper0_rust.cpp — the symbol every loader table already names.
+// v2.0.10 mapper0→Rust P4: mapper 0 is Rust-only now — the legacy C++ cart
+// and the backend switch are gone. `legacy_init` still points at NROM_Init,
+// which is the Rust-side entry point in src/mapper0_rust.cpp — the symbol
+// every loader table already names.
 static MapperEntryRegister kNromRegister{
     MapperEntry{
         /*mapper_number=*/0,
         /*name=*/"NROM",
         /*legacy_init=*/&NROM_Init,
         /*factory=*/[](Bus& bus) -> std::unique_ptr<Mapper> {
-            if (mapper_backend() == static_cast<int>(MapperBackend::Rust)) {
-                return std::make_unique<RustNromCart>(bus);
-            }
-#if FCEUX11_MAPPER0_LEGACY
-            return std::make_unique<NromCart>(bus);
-#else
-            return nullptr;
-#endif
+            return std::make_unique<RustNromCart>(bus);
         }
     }
 };

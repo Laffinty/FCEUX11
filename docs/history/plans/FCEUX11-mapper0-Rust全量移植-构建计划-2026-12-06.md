@@ -1,7 +1,8 @@
 # FCEUX11 — mapper 0（NROM）全量移植 Rust · 构建计划
 
-> **STATUS: 在途**（2026-12-06 立项 r1；**P0 / P1 / P2 / P3 已于同日完成**，实测表见 §3 各阶段）。
-> 立项期在 `docs/plans/`，收口后移入 `docs/history/plans/`。
+> **STATUS: 已收口（2026-12-07）** —— P0 / P1 / P2 / P3 / P4 全部完成；mapper 0 现在
+> **只有 Rust 一份实现**，legacy C++ 已删除。**计划随收口移入 `docs/history/plans/`。**
+> 立项期在 `docs/plans/`。
 > **业主裁决（2026-12-06）**：① mapper 0 **全面移植**到 Rust（状态机 + WRAM 所有权 +
 > 生命周期 + 状态快照，不止"决策层"）；② 过渡期 **C++ 与 Rust 并存**，装载时按后端选择；
 > ③ **UNIF 保持等价**——`src/unif.cpp:74-79` 的既有缺陷不在本批修，另立项（§7.1）。
@@ -509,7 +510,33 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
   `NROM_Init` 只留 rust 一条路径，`SDL.MapperBackend` 对 mapper 0 失去 `0` 的含义。
   ⚠️ `LatchClose`/`Latch_Init`/`WRAM` 等文件级静态仍被 UNROM/CNROM 等族使用，**不许删**。
 - 文档：`docs/tech/cartridge.md` 的 mapper 0 段改述；`AGENTS.md` 代码地图补 `fceux11-mapper`。
-- **出口判据**：删除后 §四 全部门禁仍绿；`grep -rn NROMPower src/` 为空。
+- **出口判据**：删除后 §四 全部门禁仍绿；mapper 0 的 legacy 实现符号在 `src/` 下清零。
+
+**✅ P4 完成（2026-12-07，r6）**：
+
+| 判据 | 结果 |
+|---|---|
+| 删掉的代码 | `NromInitLegacy` / `NromPowerLegacy` / `NromCart` / `src/boards/nrom_cart.h` / `DEBUG_MAPPER` 段 |
+| 删掉的后端开关 | `SDL.MapperBackend`（config + driver 读取）、`FCEUX11_MAPPER_BACKEND`、bridge 的 `set/get_mapper_backend`、`fceu11::mapper_backend()` |
+| 保留 | `NROM_Init` 符号（loader 表零改动）、`LatchClose`/`Latch_Init`/`WRAM`/`WRAMSIZE`（UNROM 族在用） |
+| **预言机形态变更** | parity 预言机从"活着的另一实现"变成**冻结的指纹**：`tests/fixtures/golden_mapper0_fingerprint.json`（2026-12-06 从 legacy 捕获），`mapper0_golden_test` 逐项比对 |
+| 门禁 | `ctest -LE perf` **57/57** |
+| 变异腿 **M5**（去掉 WRAM 填充） | ✅ 在 golden 测试上复验：**红 56/8**（失败只在 option 1 与 3） |
+| 变异腿 **M3**（WRAM 尺寸 4096） | ✅ 在 golden 测试上复验：**红 46/18**（存档长度精确差 4096） |
+| 变异腿 M4（登记挪到 power） | ✅ 在 `mapper0_phase_test` 上仍红（13/1，P2 闭合） |
+| legacy 符号清零 | ✅ `src/` 下已无 mapper 0 的 legacy 实现（仅剩注释里的历史说明；`famicombox.cpp` 的 `SSSNROMPower` 属 FamicomBox 板，与 mapper 0 无关） |
+
+**出口判据的措辞更正**：r1 写的是 `grep -rn NROMPower src/` 为空——**字面不可能为空**
+（`famicombox.cpp` 的 `SSSNROMPower` 是另一块板）。真实判据是"mapper 0 的 legacy 实现符号
+在 `src/` 下清零"，已按此复核。
+
+**P4 新增/改动**：`tests/fixtures/golden_mapper0_fingerprint.json`（新）、
+`tests/f11qa/boards/mapper0_golden_test.cpp`（新，取代 P3 的 A/B 测试）、
+`tests/f11qa/boards/mapper0_phase_test.cpp`（改为单后端）、`tests/CMakeLists.txt`、
+`src/boards/datalatch.cpp`、`src/boards/nrom_cart.h`（**删除**）、`src/cart_class.cpp`、
+`src/mapper0_rust.{h,cpp}`、`src/f11qa_bridge.{h,cpp}`、`src/drivers/Qt/{config,fceuWrapper}.cpp`、
+`CHANGELOG.md`、`AGENTS.md`。
+
 
 ---
 
@@ -518,7 +545,7 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 | # | 门禁 | 判据 |
 |---|---|---|
 | G-1 | Release 构建 | EXIT=0，与 CI 同参数（`--features direct-adapter,gba`） |
-| G-2 | `ctest -LE perf` | 全绿，条数 = P0 基线 + 新增（新增 2 项：`mapper0_phase_test`、`mapper0_backend_ab_test`） |
+| G-2 | `ctest -LE perf` | 全绿，条数 = P0 基线 + 新增（新增 2 项：`mapper0_phase_test`、`mapper0_golden_test`；P3 的 `mapper0_backend_ab_test` 在 P4 被 golden 测试取代） |
 | G-3 | `cargo test -p fceux11-mapper` | 全绿，且已加入 `.github/workflows/f11qa.yml` 的 Rust 清单 |
 | G-4 | 既有 10 条 Rust 门禁 | 全绿，读数与 P0 逐字一致 |
 | G-5 | 175 案 byte-diff（`backend=1`） | 全部 PASS；`nrom` 的 `.bin` **逐字节一致**；SKIP 数与 P0 相同 |
@@ -654,3 +681,10 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
   修掉三个**我自己的**测试/工具缺陷：顺序双载 PRNG 状态不对等、进程内首装载/次装载
   不对等、以及 P2 的 `kagami_bridge_mapping_signature`（页指针带偏置、VPage 混用约定
   ⇒ 按芯片分类会把分配地址当成映射差异；**该函数已删除**，改用内容级窗口探针）。
+- **r6（2026-12-07）P4 完成，收口**：删掉 legacy C++ mapper 0
+  （`NromInitLegacy` / `NromPowerLegacy` / `NromCart` / `nrom_cart.h`）与并存期的后端开关
+  （`SDL.MapperBackend` / `FCEUX11_MAPPER_BACKEND` / bridge 的 set-get）。**parity 预言机
+  换形态**：从"活着的另一实现"改为**冻结指纹**
+  （`tests/fixtures/golden_mapper0_fingerprint.json`，2026-12-06 从 legacy 捕获），
+  `mapper0_golden_test` 逐项比对。门禁 **57/57**；变异腿 M3（46/18）、M5（56/8）
+  在 golden 测试上复验仍红。`NROM_Init` 符号与 loader 表零改动。

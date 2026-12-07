@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+> **mapper 0（NROM）全量移植到 Rust** —— 这是 NES 侧 mapper"规范化重构"的第一块，
+> 也是**唯一**的实现：旧的 C++ mapper 0 已删除，mapper 0 现在只有一个实现，在 Rust 里。
+>
+> **形态**：Rust 侧是**纯状态机**（零依赖叶子 crate `crates/fceux11-mapper`），
+> 产出��串"效果"（`Plan`：setprg16 / setchr8 / 装读写窗口 / cheat RAM …）；
+> C++ 侧只有一个执行器（`src/mapper0_rust.cpp`）把效果落到总线上。
+> **Rust 不碰取指与读热路径**，也不持有任何函数指针。
+>
+> **等价性证明**：迁移前的 C++ 实现被**冻结成行为指纹**
+> （`tests/fixtures/golden_mapper0_fingerprint.json`，2026-12-06 从 legacy 实现捕获），
+> `mapper0_golden_test` 逐项比对 Rust 与该指纹：逐帧缓冲哈希、末帧哈希、
+> 经总线读的 `$6000-$7FFF`（WRAM）与 `$8000-$FFFF`（PRG 窗口）内容哈希、
+> 16 字节 mapper 状态体、`FCEUSS_SaveMS` 存档哈希——**4 档 `RAMInitOption`
+> × 2 个真实 ROM × 6 类探针**。
+>
+> **顺带钉住的两个隐蔽点**（此前无任何测试覆盖）：
+> ① **WRAM 初值不是恒 0**——`FCEU_gmalloc` 走 `FCEU_MemoryRand`，字节取决于
+> `RAMInitOption`（0/2 全 0、1 全 `0xFF`、3 是 xoroshiro128+），所以 Rust 侧**只拥有
+> 分配与生命周期，填充图案仍由 C++ 负责**；② **双载顺序会让 PRNG 状态不对等**，
+> 故每次装载前显式播种并固定 `RAMInitSeed`。
+>
+> **门禁**：新增 `mapper0_golden_test`（冻结指纹）与 `mapper0_phase_test`
+> （电池登记必须在 `cart_obj == nullptr` 的 init 相位完成，否则条目会落进
+> `Cart::save_games_`）；三条变异腿（M3 WRAM 尺寸、M4 登记相位、M5 去掉 WRAM 填充）
+> 实测均可让门禁变红。
+>
+> **同批移除**：`SDL.MapperBackend` 配置项与 `FCEUX11_MAPPER_BACKEND` 环境变量
+> （并存期的后端开关，legacy 删除后已无意义）。
+>
+> 详见 `docs/history/plans/FCEUX11-mapper0-Rust全量移植-构建计划-2026-12-06.md`（r1–r6）。
+
+### Changed
+
+- **mapper 0（NROM）由 Rust 实现**（`crates/fceux11-mapper` + `src/mapper0_rust.cpp`）：
+  删除旧的 C++ mapper 0（`NromInitLegacy` / `NromPowerLegacy` / `NromCart` /
+  `src/boards/nrom_cart.h`）。`NROM_Init` 符号保留，loader 表（`ines_bmap.h` /
+  `unif_bmap.h`）无需改动。
+
+### Removed
+
+- `SDL.MapperBackend` 配置项与 `FCEUX11_MAPPER_BACKEND` 环境变量（mapper 0 并存期的
+  后端开关；legacy 实现删除后已无意义）。
+
 ## [2.0.9] — 2026-11-25
 
 > **已发布（2026-11-25）**：`src/version.h` 提升到 2.0.9（NUMERIC 20009），

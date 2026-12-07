@@ -369,21 +369,18 @@ int kagami_bridge_save_mapper_state(uint8_t *dst, uint32_t cap,
 }
 
 // ---------------------------------------------------------------------------
-// v2.0.10 mapper0→Rust P2 — backend switch
+// v2.0.10 mapper0→Rust P2/P4 — backend switch (removed in P4)
+//
+// P2 added a runtime backend switch here so the legacy and the Rust mapper 0
+// could coexist. P4 deleted the legacy implementation, so the switch has no
+// meaning left and was removed together with SDL.MapperBackend and the
+// FCEUX11_MAPPER_BACKEND environment override.
 //
 // A page-pointer "mapping signature" used to live here too. It was removed in
 // P3: Page[] entries are biased pointers (page_[i] + (i<<11) is the real base,
 // see Bus::direct_read) and VPage[] mixes conventions (reset_mapping / setchr1 /
 // setchr4 write biased, setchr8 writes unbiased), so classifying page pointers
 // by chip range leaks the per-run allocation address and reports differences
-// that are not mapping differences. The A/B test compares window CONTENTS
+// that are not mapping differences. The golden test compares window CONTENTS
 // through ARead instead.
 // ---------------------------------------------------------------------------
-
-void kagami_bridge_set_mapper_backend(int backend) {
-    fceu11::set_mapper_backend(backend);
-}
-
-int kagami_bridge_get_mapper_backend(void) {
-    return fceu11::mapper_backend();
-}

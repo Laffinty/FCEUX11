@@ -40,29 +40,18 @@
 namespace {
 
 // ---------------------------------------------------------------------------
-// 1. Backend snapshot
+// 1. State
 // ---------------------------------------------------------------------------
 
-int  g_backend = -1;   // -1 = not resolved yet
 bool g_init_failed = false;
 int  g_last_plan_len = 0;
 int  g_last_plan_errors = 0;
 
-int resolve_backend() noexcept {
-    // The environment wins over the configured value: tests set it, and a test
-    // that could not override the driver's config would be untestable.
-    if (const char* env = std::getenv("FCEUX11_MAPPER_BACKEND")) {
-        if (env[0] == '1') return static_cast<int>(fceu11::MapperBackend::Rust);
-        if (env[0] == '0') return static_cast<int>(fceu11::MapperBackend::Cxx);
-    }
-    return static_cast<int>(fceu11::MapperBackend::Cxx);
-}
-
 // The live Rust context, or null. Owned here: Rust allocated it, we free it,
 // and we free the PREVIOUS one when a new cartridge is created. That mirrors
-// the legacy lifetime, where WRAM_owner is reassigned on the next NROM_Init.
+// the legacy lifetime, where WRAM_owner was reassigned on the next NROM_Init.
 struct Mapper0Ctx* g_ctx = nullptr;
-// The WRAM Rust handed us for the live context (for the mapping signature).
+// The WRAM Rust handed us for the live context.
 uint8_t* g_wram = nullptr;
 uint32_t g_wram_len = 0;
 
@@ -153,19 +142,6 @@ void apply_plan(const Plan& plan) noexcept {
 
 void NROM_Init(CartInfo* info) {
     fceu11::clear_mapper_init_failed();
-
-    if (fceu11::mapper_backend() != static_cast<int>(fceu11::MapperBackend::Rust)) {
-#if FCEUX11_MAPPER0_LEGACY
-        NromInitLegacy(info);
-#else
-        // P4 removes the legacy half; reaching here would mean the flag and
-        // the default backend disagree.
-        FCEU_PrintError("mapper 0: legacy backend is not built");
-        fceu11::clear_mapper_init_failed();
-        g_init_failed = true;
-#endif
-        return;
-    }
 
     // --- rust path -------------------------------------------------------
     // Release the previous cartridge first. This is the one place a context is
@@ -264,20 +240,6 @@ void Mapper0RustClose(void) {
 }
 
 namespace fceu11 {
-
-int mapper_backend() noexcept {
-    if (g_backend < 0) g_backend = resolve_backend();
-    return g_backend;
-}
-
-void set_mapper_backend(int backend) noexcept {
-    const int wanted = backend ? static_cast<int>(MapperBackend::Rust)
-                               : static_cast<int>(MapperBackend::Cxx);
-    // An explicit environment override still wins, so a test can force a
-    // backend without touching the driver's config.
-    const int resolved = resolve_backend();
-    g_backend = (std::getenv("FCEUX11_MAPPER_BACKEND") != nullptr) ? resolved : wanted;
-}
 
 bool mapper_init_failed() noexcept { return g_init_failed; }
 void clear_mapper_init_failed() noexcept { g_init_failed = false; }

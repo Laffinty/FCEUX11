@@ -708,10 +708,9 @@ InitConfig()
 	// disables the periodic flush (the close-time save still happens).
 	config->addOption("sramFlushInterval", "SDL.SRAMFlushInterval", 30);
 
-	// v2.0.10 mapper0→Rust P2: which mapper-0 implementation runs.
-	// 0 = legacy C++ (default), 1 = Rust. FCEUX11_MAPPER_BACKEND in the
-	// environment overrides it, which is how the headless tests switch.
-	config->addOption("mapperBackend", "SDL.MapperBackend", 0);
+	// v2.0.10 mapper0→Rust: the SDL.MapperBackend option was removed in P4
+	// together with the legacy mapper 0 — mapper 0 now has exactly one
+	// implementation (Rust).
 
 	// Trace Logger Options
 	config->addOption("SDL.TraceLogSaveToFile", 0);

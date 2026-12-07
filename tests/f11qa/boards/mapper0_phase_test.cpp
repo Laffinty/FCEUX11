@@ -1,4 +1,4 @@
-// FCEUX11 v2.0.10 mapper0→Rust P2 — init/power phase lock.
+// FCEUX11 v2.0.10 mapper0→Rust P4 — init/power phase lock (single backend).
 //
 // What this test exists for (plan §1.4):
 //
@@ -14,27 +14,21 @@
 //   The second shape is NOT a lost battery: Cart::addSaveGameBuf dual-writes
 //   into currCartInfo->SaveGame (src/cart_class.cpp:229-238), and
 //   FCEU_SaveGameSave reads that vector, so the .sav file is still written.
-//   What it does break is parity with the legacy board (which registers in
+//   What it does break is parity with the legacy board (which registered in
 //   init) and it hands Cart::save_battery / clear_battery a buffer the legacy
 //   path never had. That is why this test asserts the *container counts*, not
 //   "the file was written".
 //
-// The assertions below are all about WHERE the entry landed, not about the
-// mapper's mapping behaviour:
+// P4 removed the legacy backend, so only one implementation is left and this
+// test pins its behaviour: the entry must land in CartInfo::SaveGame and
+// nowhere else.
 //
-//   leg1  battery cart, legacy backend: CartInfo::SaveGame has 1 entry and
-//         Cart::save_games() has 0.
-//   leg2  battery cart, rust backend: same two counts.
-//   leg3  non-battery cart, rust backend: no entry anywhere.
-//   leg4  the rust backend's power actually applied all 8 ops with 0 errors.
-//   leg5  the rust backend's 16-byte state body matches the legacy one.
-//   leg6  default backend is legacy (0) unless the environment says otherwise.
-//
-// Mutation map (each one-line change must turn the named leg red):
-//   M4  move the addSaveGameBuf call into Mapper0RustPower  -> leg2's
-//       "Cart::save_games() is empty" goes red (measured 2026-12-06:
-//       13 passed / 1 failed). The CartInfo count stays 1 because of the
-//       dual-write, which is exactly why the second count is the assertion.
+// Mutation map:
+//   M4  move the addSaveGameBuf call into Mapper0RustPower  -> leg1's
+//       "Cart::save_games() is empty" goes red (measured 2026-12-06 while the
+//       legacy backend was still present: 13 passed / 1 failed). The CartInfo
+//       count stays 1 because of the dual-write, which is exactly why the
+//       second count is the assertion.
 
 #include <cstdint>
 #include <cstdio>
@@ -99,8 +93,6 @@ void check(bool ok, const char* what) {
     }
 }
 
-// Load one cartridge with a forced backend, then report where the battery
-// entry ended up.
 struct PhaseResult {
     bool loaded = false;
     size_t cartinfo_entries = 0;
@@ -110,18 +102,16 @@ struct PhaseResult {
     std::vector<uint8_t> state;
 };
 
-PhaseResult load_and_measure(const std::filesystem::path& dir, const RomSpec& s,
-                             int backend) {
+PhaseResult load_and_measure(const std::filesystem::path& dir, const RomSpec& s) {
     PhaseResult r;
     const std::filesystem::path path = dir / s.filename;
     if (!write_test_rom(s, path)) {
         printf("      FAIL: cannot write %s\n", s.filename);
         return r;
     }
-    fceu11::set_mapper_backend(backend);
     FCEUGI* gi = fceu11::LoadGame(path.string().c_str(), 1, true);
     if (!gi) {
-        printf("      FAIL: %s did not load (backend=%d)\n", s.filename, backend);
+        printf("      FAIL: %s did not load\n", s.filename);
         return r;
     }
     r.loaded = true;
@@ -138,7 +128,7 @@ PhaseResult load_and_measure(const std::filesystem::path& dir, const RomSpec& s,
 
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== mapper 0 init/power phase lock (v2.0.10 P2) ===\n\n");
+    printf("=== mapper 0 init/power phase lock (v2.0.10 P4) ===\n\n");
 
     if (!fceu11::Initialize()) {
         printf("FAIL: fceu11::Initialize() returned false\n");
@@ -159,70 +149,38 @@ int main() {
     const RomSpec battery = {"m0_battery.nes", true, 0xB1};
     const RomSpec plain = {"m0_plain.nes", false, 0xB2};
 
-    // ---- leg6: default backend -------------------------------------------
-    printf("[leg6] default backend\n");
+    // ---- leg1: battery cart ------------------------------------------------
+    printf("[leg1] battery cart\n");
+    PhaseResult bat;
     {
-        const char* env = std::getenv("FCEUX11_MAPPER_BACKEND");
-        const int expected = (env && env[0] == '1') ? 1 : 0;
-        check(fceu11::mapper_backend() == expected,
-              "default backend is legacy (0) unless FCEUX11_MAPPER_BACKEND=1");
-    }
-
-    // ---- leg1: legacy, battery -------------------------------------------
-    printf("[leg1] legacy backend, battery cart\n");
-    PhaseResult legacy;
-    {
-        legacy = load_and_measure(dir, battery, 0);
-        check(legacy.loaded, "cartridge loaded");
-        check(legacy.cartinfo_entries == 1,
+        bat = load_and_measure(dir, battery);
+        check(bat.loaded, "cartridge loaded");
+        check(bat.cartinfo_entries == 1,
               "CartInfo::SaveGame holds exactly 1 battery entry");
-        check(legacy.cart_entries == 0,
+        check(bat.cart_entries == 0,
               "Cart::save_games() is empty (entry did not leak to the cart)");
     }
 
-    // ---- leg2: rust, battery ---------------------------------------------
-    printf("[leg2] rust backend, battery cart\n");
-    PhaseResult rust;
+    // ---- leg2: non-battery cart --------------------------------------------
+    printf("[leg2] non-battery cart\n");
     {
-        rust = load_and_measure(dir, battery, 1);
-        check(rust.loaded, "cartridge loaded");
-        check(rust.cartinfo_entries == 1,
-              "CartInfo::SaveGame holds exactly 1 battery entry");
-        check(rust.cart_entries == 0,
-              "Cart::save_games() is empty (entry did not leak to the cart)");
-    }
-
-    // ---- leg3: rust, no battery ------------------------------------------
-    printf("[leg3] rust backend, non-battery cart\n");
-    {
-        const PhaseResult r = load_and_measure(dir, plain, 1);
+        const PhaseResult r = load_and_measure(dir, plain);
         check(r.loaded, "cartridge loaded");
         check(r.cartinfo_entries == 0 && r.cart_entries == 0,
               "no save-game entry anywhere");
     }
 
-    // ---- leg4: the plan was applied in full ------------------------------
-    printf("[leg4] rust power plan\n");
+    // ---- leg3: the plan was applied in full --------------------------------
+    printf("[leg3] power plan\n");
     {
-        check(rust.plan_len == 8, "all 8 power ops were applied");
-        check(rust.plan_errors == 0, "the executor refused nothing");
+        check(bat.plan_len == 8, "all 8 power ops were applied");
+        check(bat.plan_errors == 0, "the executor refused nothing");
     }
 
-    // ---- leg5: state body parity -----------------------------------------
-    printf("[leg5] 16-byte mapper state body\n");
+    // ---- leg4: state body --------------------------------------------------
+    printf("[leg4] 16-byte mapper state body\n");
     {
-        check(legacy.state.size() == 16, "legacy body is 16 bytes");
-        check(rust.state.size() == 16, "rust body is 16 bytes");
-        check(legacy.state == rust.state,
-              "rust body is byte-identical to legacy");
-        if (legacy.state.size() == 16 && rust.state.size() == 16 &&
-            legacy.state != rust.state) {
-            printf("      legacy:");
-            for (uint8_t b : legacy.state) printf(" %02X", b);
-            printf("\n      rust:  ");
-            for (uint8_t b : rust.state) printf(" %02X", b);
-            printf("\n");
-        }
+        check(bat.state.size() == 16, "state body is 16 bytes");
     }
 
     std::filesystem::remove_all(dir, ec);

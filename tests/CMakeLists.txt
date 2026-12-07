@@ -184,16 +184,15 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper0_phase_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
-    # v2.0.10 mapper0→Rust P3 — sequential dual-load A/B across all four
-    # RAMInitOption values (R8: WRAM init is not constant). Five independent
-    # probes per run: frame stream, WRAM via the bus, mapper state body,
-    # mapping signature, savestate.
-    fceux11_add_test_executable(fceux11_mapper0_backend_ab_test
-        f11qa/boards/mapper0_backend_ab_test.cpp
+    # v2.0.10 mapper0→Rust P4 — mapper 0 behavioural golden. The parity
+    # oracle is the frozen fingerprint captured from the legacy C++ mapper
+    # before P4 deleted it (tests/fixtures/golden_mapper0_fingerprint.json).
+    fceux11_add_test_executable(fceux11_mapper0_golden_test
+        f11qa/boards/mapper0_golden_test.cpp
         git_info_stub.cpp
     )
-    add_test(NAME mapper0_backend_ab_test
-             COMMAND fceux11_mapper0_backend_ab_test
+    add_test(NAME mapper0_golden_test
+             COMMAND fceux11_mapper0_golden_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
     # ROM regression test (v0.2.15 / v0.3.0) — migrated to Rust

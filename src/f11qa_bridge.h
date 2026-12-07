@@ -157,13 +157,12 @@ int kagami_bridge_save_state(uint8_t *dst, uint32_t cap,
 int kagami_bridge_save_mapper_state(uint8_t *dst, uint32_t cap,
                                     uint32_t *written_out);
 
-/// v2.0.10 mapper0→Rust P2. Select the mapper-0 implementation for subsequent
-/// loads: 0 = legacy C++, 1 = Rust. `FCEUX11_MAPPER_BACKEND` in the environment
-/// still overrides this, so a test that must pin a backend sets that instead.
-void kagami_bridge_set_mapper_backend(int backend);
-
-/// The backend currently in effect (0 or 1).
-int kagami_bridge_get_mapper_backend(void);
+/// v2.0.10 mapper0→Rust P2/P4 — the backend switch (set/get mapper backend)
+/// and the page-pointer mapping signature were REMOVED in P4: mapper 0 now
+/// has exactly one implementation (Rust), so a runtime switch has no meaning
+/// left, and the mapping signature was structurally unsound (biased page
+/// pointers). The parity oracle is the frozen fingerprint
+/// tests/fixtures/golden_mapper0_fingerprint.json.
 
 #ifdef __cplusplus
 }
