@@ -1,6 +1,6 @@
 # FCEUX11 — mapper 0（NROM）全量移植 Rust · 构建计划
 
-> **STATUS: 在途**（2026-12-06 立项 r1；**P0 / P1 / P2 已于同日完成**，实测表见 §3 各阶段）。
+> **STATUS: 在途**（2026-12-06 立项 r1；**P0 / P1 / P2 / P3 已于同日完成**，实测表见 §3 各阶段）。
 > 立项期在 `docs/plans/`，收口后移入 `docs/history/plans/`。
 > **业主裁决（2026-12-06）**：① mapper 0 **全面移植**到 Rust（状态机 + WRAM 所有权 +
 > 生命周期 + 状态快照，不止"决策层"）；② 过渡期 **C++ 与 Rust 并存**，装载时按后端选择；
@@ -458,15 +458,49 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 
 ### P3 · 双载 A/B 验收
 
-- 新增 ctest `mapper0_backend_ab_test`：同进程内先 `backend=0` 装载 → 跑 N 帧 →
-  取 `(state 字节, mapping_signature, 帧哈希, savestate 哈希, WRAM 内容哈希)` → close；
-  再 `backend=1` 重复 → 逐项比较。语料：`mapper_nrom.nes` 与 `nestest.nes`
-  （分别 60 / 120 帧）。
+- 新增 ctest `mapper0_backend_ab_test`：同一语料分别在 `backend=0` 与 `backend=1`
+  下装载 → 跑 N 帧 → 取五个互相独立的探针 → 逐项比较。语料：`mapper_nrom.nes`
+  （60 帧）与 `nestest.nes`（120 帧），**每个语料跑 `RAMInitOption = 0/1/2/3` 四档**。
 - `backend=1` 跑全量：175 案 byte-diff、12 张存档金标、123 案矩阵。
-- **变异腿**（引擎侧）：M3 把 init 的 `wram_len` 从 8192 改成 4096（存档哈希必红）；
-  M4 把电池登记挪到 `on_power`（`mapper0_phase_test` 必红）。
+- **变异腿**（引擎侧）：M3 把 WRAM 注册尺寸从 8192 改成 4096；M4 把电池登记挪到
+  `on_power`（`mapper0_phase_test` 必红）；**M5 去掉 Rust 侧的 `FCEU_MemoryRand` 填充**
+  （R8 的关键腿，P3 新增）。
 
-**出口判据**：见 §四，全部满足才进 P4。
+**✅ P3 完成（2026-12-06，r5）**：
+
+| 判据 | 结果 |
+|---|---|
+| `mapper0_backend_ab_test` | **64 passed / 0 failed**（2 语料 × 4 档 × 8 项断言） |
+| 默认后端全量门禁 | `ctest -LE perf` **57/57** |
+| **`backend=1` 全量门禁** | `ctest -LE perf` **57/57**（含 175 案 byte-diff、存档回归、ROM 回归、blargg） |
+| 变异腿 **M3**（WRAM 尺寸 4096） | ✅ **红 46/18**——存档长度精确差 4096 字节（87536→83440、79336→75240） |
+| 变异腿 **M5**（去掉 WRAM 填充） | ✅ **红 56/8**——失败**只在 `RAMInitOption = 1` 与 `3`** |
+| 变异腿 M4 | 已在 P2 闭合（13/1） |
+
+**M5 的读法**：option 0 与 2 仍绿，因为 Rust 的零初始化恰好等于这两档的填充图案。
+**只跑默认档会完全漏掉这一类缺陷**——这就是 P3 必须跑齐四档的理由（R8 由此闭合）。
+
+**P3 期间修掉的三个测试/工具缺陷（都是我自己的，不是移植差异）**：
+
+1. **顺序双载的 PRNG 状态不对等**：`PowerNES` 在板级 init **之后**才播种
+   （`fceu.cpp:1036-1044`），而 WRAM 在 init 期填充 ⇒ 第一次与第二次装载的
+   `RAMInitOption=3` 初值必然不同。修法：每次装载前显式
+   `xoroshiro128plus_seed(RAMInitSeed)`，并置 `disableBatteryLoading=1` 阻止重新播种。
+2. **"进程内第一次装载" vs "第二次"不对等**：legacy 先跑、rust 后跑，任何装载未完全
+   重置的状态都会造成假红。修法：每次运行独立 `Kill()` + `Initialize()` + 无头配方
+   （`nes_shm` / 输入置 `SI_NONE` / 关状态录制器）。
+3. **P2 的 `kagami_bridge_mapping_signature` 在结构上是错的**：CPU 页指针是**带偏置**的
+   （`page_[i] + (i<<11)` 才是真实基址，见 `Bus::direct_read`），而 `VPage[]` 混用两种
+   约定（`reset_mapping`/`setchr1`/`setchr4` 带偏置、`setchr8` **不带**）⇒ 按芯片范围
+   分类会把"每次分配不同的地址"当成映射差异。**该函数已删除**（连同头文件声明），
+   A/B 改用**内容级**探针：经 `ARead` 读 `$8000-$FFFF` 与 `$6000-$7FFF`。
+
+**五个探针**：逐帧缓冲哈希（256×240）、经总线读的 WRAM、PRG 窗口内容、16 字节 mapper
+状态体、`FCEUSS_SaveMS` 到内存的存档哈希。
+
+**P3 新增/改动**：`tests/f11qa/boards/mapper0_backend_ab_test.cpp`（新）、
+`tests/CMakeLists.txt`、`src/f11qa_bridge.{h,cpp}`（删签名函数）。
+
 
 ### P4 · 删除 C++ 实现（单独提交，可回滚）
 
@@ -614,3 +648,9 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
   `CartInfo::SaveGame`（`cart_class.cpp:229-238`）⇒ r1 写的「登记挪到 power ⇒ 电池存档
   永远不写」**不成立**，真实差异只是容器状态与 legacy 不一致 ⇒ **R2 从「高」降为「中」**
   （§1.4 已整节重写）。另记四处实施偏离（D-1…D-4）与一条收紧（env 优先于配置）。
+- **r5（2026-12-06）P3 完成**：新增 `mapper0_backend_ab_test`（**64/0**）并跑齐
+  `RAMInitOption = 0/1/2/3`；默认后端与 `backend=1` 两遍 `ctest -LE perf` 均 **57/57**；
+  变异腿 **M3 红 46/18**、**M5 红 56/8**（失败只在 option 1 与 3 ⇒ R8 闭合）。
+  修掉三个**我自己的**测试/工具缺陷：顺序双载 PRNG 状态不对等、进程内首装载/次装载
+  不对等、以及 P2 的 `kagami_bridge_mapping_signature`（页指针带偏置、VPage 混用约定
+  ⇒ 按芯片分类会把分配地址当成映射差异；**该函数已删除**，改用内容级窗口探针）。

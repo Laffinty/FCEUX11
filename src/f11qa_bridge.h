@@ -165,14 +165,6 @@ void kagami_bridge_set_mapper_backend(int backend);
 /// The backend currently in effect (0 or 1).
 int kagami_bridge_get_mapper_backend(void);
 
-/// Describe the current CPU/PPU page tables as 40 `uint32_t` slots (32 CPU
-/// pages + 8 PPU pages), so two loads can be compared without diffing raw
-/// pointers. Each slot is `(kind << 28) | (offset_in_2KiB_units)` where kind is
-/// 0 null, 1 PRG chip 0, 2 WRAM chip 0x10, 3 CHR chip 0, 4 anything else.
-/// Returns the number of slots written, or a negative code when `dst` is NULL
-/// or `cap < 40`.
-int kagami_bridge_mapping_signature(uint32_t *dst, uint32_t cap);
-
 #ifdef __cplusplus
 }
 #endif

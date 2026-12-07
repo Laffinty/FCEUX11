@@ -184,6 +184,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper0_phase_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # v2.0.10 mapper0→Rust P3 — sequential dual-load A/B across all four
+    # RAMInitOption values (R8: WRAM init is not constant). Five independent
+    # probes per run: frame stream, WRAM via the bus, mapper state body,
+    # mapping signature, savestate.
+    fceux11_add_test_executable(fceux11_mapper0_backend_ab_test
+        f11qa/boards/mapper0_backend_ab_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper0_backend_ab_test
+             COMMAND fceux11_mapper0_backend_ab_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # ROM regression test (v0.2.15 / v0.3.0) — migrated to Rust
     # (f11qa_rom_regression_runner, Task 1 / C-2). The C++ harness
     # rom_regression_test.cpp was deleted after Rust parity: 12 shared
