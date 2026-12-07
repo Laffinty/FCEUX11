@@ -592,8 +592,8 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
 | R4 | 有人按 NES 2.0 "修正"恒 8K | 中 | §1.8 + §五.6；金标即判据 |
 | R5 | 新 crate 触发 LTO/链接问题（R14 先例） | **已排除**（P0 实测） | 无依赖叶子 crate 能把 6 个 `#[no_mangle]` 带进 staticlib |
 | R6 | 生成头与 `.lib` 不同步（坑 10） | 中 | `dumpbin` 符号计数 + cbindgen 三处接线 |
-| R7 | 真实语料薄 | **已缓解**（P0 实测 ≥30 案） | 仍需 P3 用 `nestest` 做帧级 A/B |
-| R8 | **WRAM 初值不是恒 0**（r3 新发现） | **高** | 初值由 C++ `FCEU_MemoryRand` 填（§1.2 末）；P3 的 A/B 必须额外跑 `RAMInitOption = 1` 与 `3` |
+| R7 | 真实语料薄 | **已闭合**（r6 更新） | P0 统计 ≥30 案；P3/P4 的 A/B 与 golden 测试均含 `nestest`（120 帧）帧级比对 |
+| R8 | **WRAM 初值不是恒 0**（r3 新发现） | **已闭合**（r6 更新：原判「高」） | 实现上初值由 C++ `FCEU_MemoryRand` 填（§1.2 末，Rust 只拥有分配）；**覆盖 4 档 `RAMInitOption`** 且变异腿 **M5**（去掉填充）在 option 1/3 实测变红 ⇒ 该类缺陷可被发现 |
 | R9 | **合并头丢 `#define`**（r3 新发现） | 中 | P1 用字面量数组长度绕过；根治需另立（§7.5.4） |
 
 **预登记 kill criterion**（触发即停，不在本批硬扛）：
@@ -688,3 +688,5 @@ Rust 返回 `i32`（0 = ok，负 = 错误）。C++ trampoline 在拿到错误时
   （`tests/fixtures/golden_mapper0_fingerprint.json`，2026-12-06 从 legacy 捕获），
   `mapper0_golden_test` 逐项比对。门禁 **57/57**；变异腿 M3（46/18）、M5（56/8）
   在 golden 测试上复验仍红。`NROM_Init` 符号与 loader 表零改动。
+  **r6 补充**：风险表 R7 / R8 的等级据实更正为「已闭合」（P3/P4 已覆盖 4 档 `RAMInitOption`，
+estest 帧级比对已做，M5 证明该类缺陷可被发现）。
