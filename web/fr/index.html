@@ -208,22 +208,36 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">Nouveautés</div>
-      <h2>v2.0.9</h2>
-      <div class="sub">2026-11-25 · Des rapports de plantage sans perte et toute la batterie de tests de verrouillage avant chaque publication</div>
+      <h2>v2.1.0</h2>
+      <div class="sub">Version 2.1.0 · Le cœur de l’émulateur entame sa refonte : mapper 0 passe en Rust, comportement identique à l’octet près</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Mécanisme de rapport de plantage, amélioré</h3>
-          <p>Avec la logique précédente, un seul plantage produisait deux lignes de résumé et écrasait le minidump existant ; une exception C++ non rattrapée ne produisait aucune pile d'appels. Le composant de collecte des plantages est désormais corrigé : chaque événement de plantage produit exactement un fichier de vidage et une ligne de résumé, et n'écrase jamais un vidage antérieur ; tous les plantages — exceptions C++ comprises — sont accompagnés d'une pile d'appels symbolisée. La scène du plantage est désormais conservée dans son intégralité, sans rien manquer, et les données associées restent sur la machine locale, sans jamais être téléversées automatiquement.</p>
+          <h3>Mapper 0 (NROM) passe en Rust</h3>
+          <p>La puce d’une cartouche qui décide de la carte mémoire s’appelle un mapper, et le mapper 0 (NROM) est le plus simple : aucun registre inscriptible, la disposition mémoire est fixée à la fabrication. Cette version réécrit toute sa logique en Rust — à la mise sous tension, elle calcule quels blocs de ROM et de RAM vont dans les fenêtres d’adresses visibles par le CPU, puis le côté C++ l’applique au bus. L’ancienne implémentation C++ a été entièrement supprimée : deux implémentations ne peuvent donc pas diverger.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>Processus des tests de verrouillage, modifié</h3>
-          <p>Le cœur Rust de l'émulateur est protégé par environ 1197 tests de verrouillage automatisés. Jusqu'ici, cet ensemble ne s'exécutait que sur la machine du mainteneur : les problèmes liés aux verrous pouvaient donc passer inaperçus jusqu'à la publication. Il s'exécute désormais intégralement à chaque exécution de CI, et le projet ne fait plus deux compilations complètes pour un même commit. L'ensemble complet des tests de verrouillage est ainsi vérifié avant une publication officielle, au lieu de reposer sur la vérification dans l'environnement local du mainteneur.</p>
+          <h3>L’équivalence est garantie par une empreinte automatique</h3>
+          <p>Avant la réécriture, l’ancienne implémentation a produit une « empreinte » du comportement : contenu d’image image par image, RAM de travail, octets de sauvegarde et état du mapper. Ensuite, chaque exécution de la CI compare ces éléments point par point, sur quatre modes d’initialisation de la RAM et une vraie ROM de test, et toute différence fait échouer l’exécution. L’équivalence ne dépend plus de contrôles manuels par échantillonnage : elle est répondue à chaque publication.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Rien ne change pour l’utilisateur : image, sauvegardes, enregistrements et anciennes cartouches restent identiques</h3>
+          <p>Le mapper 0 se comporte octet pour octet comme avant la réécriture : l’image du jeu, les sauvegardes, les enregistrements et les anciennes cartouches ne sont pas affectés. Le numéro de version dans l’en-tête de sauvegarde est purement informatif et n’est jamais vérifié au chargement, si bien que les sauvegardes et enregistrements existants se chargent toujours. Deux nouvelles vérifications permanentes font désormais partie des contrôles précédant chaque publication.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">04</div>
+        <div class="wn-text">
+          <h3>Une voie tracée pour les autres puces de cartouche</h3>
+          <p>Ce que cette version établit est une méthode réutilisable : décider du mappage est séparé de l’application du mappage, la décision vivant dans un module pur testable indépendamment et l’application restant en C++. Les autres puces de cartouche peuvent suivre le même processus une par une. Comme la lecture d’instructions et le chemin chaud de lecture restent entièrement en C++, ces chemins n’ont pas été réécrits.</p>
         </div>
       </div>
 <div class="wn-cta reveal">

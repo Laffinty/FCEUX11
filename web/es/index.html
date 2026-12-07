@@ -208,22 +208,36 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">Novedades</div>
-      <h2>v2.0.9</h2>
-      <div class="sub">2026-11-25 · Informes de fallos sin pérdidas y toda la batería de pruebas de bloqueo antes de cada publicación</div>
+      <h2>v2.1.0</h2>
+      <div class="sub">Versión 2.1.0 · El núcleo del emulador empieza a renovarse: mapper 0 ahora en Rust, con comportamiento idéntico byte a byte</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Mecanismo de informe de fallos, mejorado</h3>
-          <p>Con la lógica anterior, un solo fallo generaba dos líneas de resumen y sobrescribía el minidump existente; una excepción de C++ no capturada no generaba ninguna pila de llamadas. El componente de recogida de fallos ya está corregido: cada evento de fallo genera exactamente un archivo de volcado y una línea de resumen, y nunca sobrescribe un volcado anterior; todos los fallos — incluidas las excepciones de C++ — incluyen una pila de llamadas simbolizada. La escena del fallo se conserva ahora completa, sin que falte nada, y los datos relacionados permanecen solo en el equipo local y nunca se suben de forma automática.</p>
+          <h3>Mapper 0 (NROM) ahora implementado en Rust</h3>
+          <p>El chip de un cartucho que decide el mapa de memoria se llama mapper, y el mapper 0 (NROM) es el más básico: no tiene registros escribibles y la disposición de memoria viene fijada de fábrica. Esta versión reescribe toda su lógica en Rust: al encender calcula qué bloques de ROM y de RAM corresponden a las ventanas de direcciones que ve la CPU y lo entrega al lado C++ para aplicarlo al bus. La antigua implementación en C++ se ha eliminado por completo, así que no puede haber dos implementaciones discrepantes.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>Proceso de las pruebas de bloqueo, cambiado</h3>
-          <p>El núcleo Rust del emulador está protegido por unas 1197 pruebas de bloqueo automatizadas. Hasta ahora ese conjunto solo se ejecutaba en el equipo del mantenedor, por lo que los problemas relacionados con los bloqueos podían pasar inadvertidos hasta la publicación; ahora se ejecuta por completo en cada pasada de CI y el proyecto ya no realiza dos compilaciones completas para un mismo commit. Antes de una publicación oficial se verifica así el conjunto completo de pruebas de bloqueo, en lugar de depender de la verificación en el entorno local del mantenedor.</p>
+          <h3>La equivalencia queda bloqueada por una huella digital automática</h3>
+          <p>Antes de la reescritura, la implementación antigua generó una «huella digital» de comportamiento: contenido de imagen fotograma a fotograma, RAM de trabajo, bytes de la partida y estado del mapper. Después, cada ejecución de CI compara esos elementos punto por punto, en cuatro modos de inicialización de RAM y sobre una ROM de prueba real, y cualquier diferencia hace fallar la ejecución. La equivalencia ya no depende de comprobaciones manuales: se responde en cada publicación.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Sin cambios para el usuario: imagen, partidas, grabaciones y cartuchos antiguos igual</h3>
+          <p>El mapper 0 se comporta byte a byte como antes de la reescritura, así que la imagen del juego, las partidas, las grabaciones y los cartuchos antiguos no se ven afectados. El número de versión de la cabecera de partida es informativo y no se comprueba al cargar, de modo que las partidas y grabaciones existentes siguen cargando. Además, se han añadido dos comprobaciones permanentes que forman parte de la revisión previa a cada publicación.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">04</div>
+        <div class="wn-text">
+          <h3>Camino preparado para el resto de chips de cartucho</h3>
+          <p>Lo que esta versión deja establecido es una forma de trabajo reutilizable: decidir cómo mapear se separa de aplicar el mapeo; la decisión vive en un módulo puro con sus propias pruebas unitarias y la aplicación se queda en C++. El resto de chips de cartucho puede seguir el mismo proceso uno a uno. Como la lectura de instrucciones y la ruta caliente de lectura siguen enteras en C++, la ruta de lectura de instrucciones y de imagen no se ha reescrito.</p>
         </div>
       </div>
 <div class="wn-cta reveal">

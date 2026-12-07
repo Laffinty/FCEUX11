@@ -208,22 +208,36 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">What's new</div>
-      <h2>v2.0.9</h2>
-      <div class="sub">2026-11-25 release · Crash reports that keep everything, and the full lock test suite in front of every release</div>
+      <h2>v2.1.0</h2>
+      <div class="sub">Version bumped to 2.1.0 · The emulator core starts its rewrite: mapper 0 now runs in Rust, with byte-identical behaviour</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Crash reporting mechanism, reworked</h3>
-          <p>Under the previous logic, a single crash produced two summary records and overwrote the existing minidump; an uncaught C++ exception produced no call stack at all. The crash collection component has now been fixed: every crash event produces exactly one dump file and one summary record, and never overwrites an earlier dump; every crash — C++ exceptions included — comes with a symbolised call stack. The scene of the crash is now preserved in full, with nothing missing, and the related data is kept on the local machine and never uploaded automatically.</p>
+          <h3>mapper 0 (NROM) is now implemented in Rust</h3>
+          <p>The chip on a cartridge that decides the memory map is called a mapper, and mapper 0 (NROM) is the most basic one: it has no writable registers, and the memory layout is fixed from the factory. This release rewrites all of its logic in Rust — at power-on it works out which ROM and RAM blocks belong in the address windows the CPU can see, and hands that to the C++ side to apply to the bus. The old C++ implementation has been removed entirely, so two implementations can no longer disagree.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>Lock test process, changed</h3>
-          <p>The emulator's Rust core has roughly 1197 automated lock tests in total. Previously this set only ran locally on the maintainer's machine, so lock-related problems could go unnoticed until a release was published; it has now been changed to run in full on every CI run, and the project no longer performs two full builds for a single commit. The complete set of lock tests is now verified before an official release, instead of relying on verification in the maintainer's local environment.</p>
+          <h3>Behaviour is locked down by an automatic fingerprint</h3>
+          <p>Before the rewrite, the old implementation was used to generate a behavioural fingerprint: picture content frame by frame, work RAM, save bytes and mapper state. Afterwards, every CI run compares those items point by point, across four RAM-initialisation modes, on a real test ROM, and any mismatch fails the run. Equivalence no longer depends on manual spot checks — it is answered on every release.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Nothing changes for you: picture, saves, movies and old cartridges behave as before</h3>
+          <p>mapper 0 behaves byte for byte as it did before the rewrite, so the game picture, saves, movies and older cartridges are unaffected. The version number in the save header is informational only and is never checked when loading, so existing saves and movies still load. Two new permanent checks are now part of the pre-release CI run.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">04</div>
+        <div class="wn-text">
+          <h3>A repeatable path for the remaining cartridge chips</h3>
+          <p>What this release establishes is a reusable way to work: deciding how to map is separated from applying the mapping, with the decision in a pure module that can be unit-tested on its own and the application left in C++. The remaining cartridge chips can follow the same process one by one. Because instruction fetch and the read hot path still live entirely in C++, the fetch and picture-read paths have not been rewritten.</p>
         </div>
       </div>
 <div class="wn-cta reveal">

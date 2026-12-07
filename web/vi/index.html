@@ -208,22 +208,36 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">Có gì mới</div>
-      <h2>v2.0.9</h2>
-      <div class="sub">2026-11-25 · Báo cáo sập không còn thiếu thông tin, và toàn bộ bộ kiểm thử khóa chạy trước mỗi bản phát hành</div>
+      <h2>v2.1.0</h2>
+      <div class="sub">Phiên bản 2.1.0 · Lõi trình mô phỏng bắt đầu thay đổi: mapper 0 chuyển sang Rust, hành vi giống hệt từng byte</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Cải thiện cơ chế báo cáo sập</h3>
-          <p>Dưới logic cũ, một lần sập sẽ tạo ra hai dòng tóm tắt và ghi đè minidump đã có; ngoại lệ C++ không được bắt sẽ không in ra call stack nào cả. Thành phần thu thập sập đã được sửa: mỗi sự kiện sập chỉ tạo đúng một tệp dump và một dòng tóm tắt, và không bao giờ ghi đè các dump trước đó; mọi sự cố — kể cả ngoại lệ C++ — đều kèm theo call stack đã được ký hiệu hóa. Những thông tin của hiện trường sập giờ được lưu giữ đầy đủ, không còn thiếu mục nào, và dữ liệu liên quan chỉ nằm trên máy cục bộ, không tự động tải lên.</p>
+          <h3>mapper 0 (NROM) được viết lại bằng Rust</h3>
+          <p>Con chip trên băng định nơi bộ nhớ được ánh xạ gọi là mapper, và mapper 0 (NROM) là biến thể đơn giản nhất: không có thanh ghi ghi được, bố cục bộ nhớ đã cố định từ khi xuất xưởng. Phiên bản này viết lại toàn bộ logic của nó bằng Rust — lúc bật nguồn, nó tính xem khối ROM và RAM nào thuộc về các cửa sổ địa chỉ mà CPU nhìn thấy, rồi giao cho phía C++ áp vào bus. Bản triển khai C++ cũ đã bị xóa hoàn toàn, nên không thể có hai bản triển khai cho ra kết quả khác nhau.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>Đổi quy trình kiểm thử khóa</h3>
-          <p>Lõi Rust của trình giả lập được bảo vệ bởi khoảng 1197 bài kiểm thử khóa tự động. Trước đây nhóm kiểm thử này chỉ chạy cục bộ trên máy của người duy trì, nên các vấn đề liên quan đến khóa có thể không bị phát hiện cho tới khi phát hành; nay toàn bộ đã chạy đầy đủ trong mỗi lần CI, và dự án không còn biên dịch toàn bộ cây hai lần cho cùng một commit. Trước khi một bản phát hành chính thức, toàn bộ bộ kiểm thử khóa đã được kiểm chứng, thay vì phụ thuộc vào việc kiểm tra trong môi trường cục bộ của người duy trì.</p>
+          <h3>Tính tương đương được ghim bằng dấu vân tay tự động</h3>
+          <p>Trước khi viết lại, bản cũ dùng để tạo một “dấu vân tay” hành vi: nội dung hình từng khung hình, RAM làm việc, byte dữ liệu lưu và trạng thái mapper. Sau đó, mỗi lần chạy CI sẽ so từng mục trên bốn chế độ khởi tạo RAM với một ROM thử nghiệm thật, và bất kỳ khác biệt nào cũng khiến lần chạy thất bại. Tính tương đương không còn phụ thuộc vào việc kiểm tra thủ công lấy mẫu — mỗi bản phát hành đều có câu trả lời.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Không có gì thay đổi với người dùng: hình ảnh, save, video và băng cũ vẫn như cũ</h3>
+          <p>mapper 0 hành xử giống hệt từng byte so với trước khi viết lại, nên hình ảnh trong game, file save, video ghi và các băng cũ đều không bị ảnh hưởng. Số phiên bản trong phần đầu file save chỉ mang tính thông tin và không được kiểm tra khi nạp, nên file save và video cũ vẫn nạp được. Lần này cũng bổ sung hai kiểm tra thường trực, trở thành phần của bước kiểm tra trước mỗi bản phát hành trên CI.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">04</div>
+        <div class="wn-text">
+          <h3>Nền tảng cho các chip băng còn lại</h3>
+          <p>Điều phiên bản này thiết lập là một quy trình có thể tái sử dụng: tách “quyết định ánh xạ thế nào” khỏi “đưa phép ánh xạ xuống bus”, phần quyết định nằm trong một mô-đun thuần tuý có thể kiểm thử đơn vị độc lập, còn phần áp dụng vẫn ở C++. Các chip băng còn lại có thể đi theo cùng quy trình từng cái một. Vì lệnh truy xuất và đường đọc nóng vẫn nằm hoàn toàn ở phía C++, nên đường đọc lệnh và đường đọc hình ảnh không bị viết lại.</p>
         </div>
       </div>
 <div class="wn-cta reveal">
