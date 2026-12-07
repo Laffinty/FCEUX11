@@ -1,0 +1,674 @@
+# FCEUX11 — datalatch 一族（mapper 2/3/7/13）全量移植 Rust · 构建计划
+
+> **STATUS: 在途（2026-12-08 立项，r1）** —— 顾问已审校架构裁决（§二），业主待裁决 §二.4 的
+> 三个方案点。本批**尚未写任何实现代码**。
+> **坐标口径**：`main` @ `4219b80`（v2.1.0 发布收口提交）读码，2026-12-08 实测。
+> **前置成果**：mapper 0（NROM）全量移植已完成并随 v2.1.0 发布
+> （`docs/history/plans/FCEUX11-mapper0-Rust全量移植-构建计划-2026-12-06.md`），
+> 本批**完全复用**其 crate / C ABI / plan op 表 / 冻结指纹 / 变异腿范式。
+> **权威规范**：NESdev 四个 mapper 的专页**尚未取得**（Cloudflare 403，见 §8.1）。
+> 本批不依赖它 —— parity 目标是**现有 C++ 行为**，权威页只作交叉核对，可在 P4 前补齐。
+
+---
+
+## 〇、定位与范围
+
+| 项 | 内容 | 现状 |
+|---|---|---|
+| **G1** | mapper 2 UNROM / 3 CNROM / 7 ANROM / 13 CPROM 的**映射语义、latch 状态、WRAM 所有权、生命周期、状态快照**全部由 Rust 持有 | 今天全在 `src/boards/datalatch.cpp:29-233` |
+| **G2** | 过渡期两套实现**同时在二进制里**，装载时按后端选择，默认 C++ | 今天只有 C++ |
+| **G3** | 行为**逐字节等价**：17 字节状态体、存档块、帧输出、电池存档、bus conflict | 基线待 P0 冻结（§四 P0） |
+| **G4** | 并存期结束后删除这四个 mapper 的 C++ 实现与临时开关，符号名保留 | 未开工 |
+
+**成功长什么样**：`SDL.MapperBackend`-等价开关的 legacy 档与 rust 档在四板 × 冻结指纹上
+逐字节一致；`grep -c "Latch_Init(" src/boards/datalatch.cpp` 从 **30 → 26**（只少这四个，
+其余 26 块板一字不动）；`grep "fceux11_mapper_latch_" src/` 只命中**一个** C++ 文件；
+新增 ≥4 条变异腿证明新门禁有牙。
+
+**明确排除**：
+
+- **不改任何金标/期望值**：`tests/fixtures/golden_mapper/*.bin`、
+  `tests/fixtures/golden_savestate_hashes.json`、`tests/tests.json` 的冻结基线。
+  本批出现漂移一律视为**实现错**，不是"更新基线"。
+- **不动其余 26 个共用 `Latch_Init` 的板**（§1.2 全名单）。
+- **不动 `addrlatch.cpp`** —— 它有**自己独立的一份** `Latch_Init` 与静态量，与本族无关。
+- **不修 C++ 的 `// 21 bytes` 注释错误**（§8.2 登记项；属"顺手修正"，parity 口径下只登记）。
+- **不"按 NESdev 规范修正"任何行为** —— 见 §0.1。
+- 不做性能优化、不改版本号、不动 F11QA 期望值文件。
+- **push / tag / 建分支**：须业主另行明示。
+
+### 0.1 parity-first（不可协商的底线）
+
+本批的迁移目标是**与今天的 C++ 实现逐字节一致**，不是"按 NESdev 规范更正确"。
+任何"顺手修正"（例如 `CPROMSync` 的 `setchr4(0x0000,0)` 看起来可疑、
+`ANROMSync` 的镜像位、`Latch_Init` 的 `reserve(21)` 与实长 17 不符）
+**一律视为回归**，只登记不改（§8.2）。
+
+唯一例外是**已证实的、会实际破坏运行**的缺陷 —— 本批目前**没有**发现这类，
+若 P3 阶段发现，须单独裁决并单独提交。
+
+---
+
+## 一、事实底座（全部实测，2026-12-08）
+
+### 1.1 四个 sync 函数的逐条动作
+
+（`src/boards/datalatch.cpp`）
+
+| mapper | 函数 | 坐标 | 动作（逐条） |
+|---|---|---|---|
+| **2 UNROM** | `UNROMSync` | `:150-161` | `setprg16(0x8000, latche)`；`setprg16(0xc000, ~0)`；`setchr8(0)` |
+| **3 CNROM** | `CNROMSync` | `:169-173` | `setchr8(latche)`；`setprg32(0x8000, 0)`；`setprg8r(0x10, 0x6000, 0)` |
+| **7 ANROM** | `ANROMSync` | `:181-185` | `setprg32(0x8000, latche & 0xF)`；`setmirror(MI_0 + ((latche>>4)&1))`；`setchr8(0)` |
+| **13 CPROM** | `CPROMSync` | `:225-229` | `setchr4(0x0000, 0)`；`setchr4(0x1000, latche & 3)`；`setprg32(0x8000, 0)` |
+
+`MI_0 = static_cast<int>(fceu11::MirrorMode::Mode0) = 2`（`src/cart.h:158` +
+`src/cart_class.h:88-93`）⇒ ANROM 的镜像实参是 **2 或 3**（`MI_0` / `MI_1`）。
+
+四个 `Init`（`:163` / `:175` / `:192` / `:231`）全部走同一个 `Latch_Init`：
+
+```cpp
+Latch_Init(info, SYNC, init=0, adr0=0x8000, adr1=0xFFFF, wram, busc);
+// UNROM : wram=0, busc = ines2 && submapper == 2
+// CNROM : wram=1, busc = ines2 && submapper == 2
+// ANROM : wram=1, busc = 0
+// CPROM : wram=0, busc = 0
+```
+
+### 1.2 共享机制的真实边界（**纠正先前"约 11 个"的记录**）
+
+`src/boards/datalatch.cpp` 自己的 `Latch_Init`（`:68-130`）被**本文件内 30 处**调用：
+
+> 2 · 3 · 7 · 13 · 8 · 11 · 144 · 29 · 38 · MHROM · 70 · 78 · 86 · 87 · 89 ·
+> SUNSOFT_UNROM(89/93) · 94 · 97 · 101 · 107 · 113 · 140 · 152 · 180 · 184 ·
+> 203 · 240 · 241 · BMCA65AS · BMC11160
+
+（mapper 218 有自己的 `Mapper218_Power`，**不**走 `Latch_Init`。）
+
+⇒ 本批只摘走 **4** 个（2/3/7/13），**其余 26 个一字不动**。
+
+共享静态量（`:29-35`）的其它读者（**绝不能删**）：
+
+| 量 | 其它读者 |
+|---|---|
+| `latche` | 26 个板的 sync 函数 + 26 个 Cart 子类的 `save_mapper_state()` |
+| `latcheinit` | `LatchPower` |
+| `bus_conflict` | `LatchWrite` |
+| `addrreg0/1` | `LatchPower`（写窗口） |
+| `WSync` | `LatchPower` / `LatchWrite` / `StateRestore` |
+| `WRAM` / `WRAM_owner` / `WRAMSIZE` | `LatchPower` / `LatchClose` / `Latch_Init` |
+| `submapper` | **`M78Sync`（`:289`）会读** —— 不是死变量 |
+
+⚠️ **`src/boards/addrlatch.cpp` 是另一份完全独立的 `Latch_Init`**（`:65`，自己的
+`latche` 于 `:24`），与本族**毫无关系**，本批不碰。
+
+### 1.3 状态体：**实测 17 字节**（注释写 21 是错的）
+
+`src/boards/datalatch.cpp:593-650`，四个 Cart 子类的 `save_mapper_state()`：
+
+```
+[0] mapper 号      : 0x02 / 0x03 / 0x07 / 0x0D
+[1] mirror 字节     : UNROM = 依 mirror_raw() (0→0x00, 1→0x01, else 0xFF)
+                      CNROM = 0x00, ANROM = 0xFF, CPROM = 0x00
+[2] wram_size & 0xFF      : UNROM = 头字段, 其余三块 = 0x00
+[3] battery_wram & 0xFF   : UNROM = 头字段, 其余三块 = 0x00
+[4..7]  0x00 × 4
+[8]     latche
+[9..16] 0x00 × 8
+```
+
+⇒ **17 字节**。`out.reserve(21)` 只是**容量**，`return out; // 21 bytes` 是**注释错误**
+（§8.2 登记）。
+
+金标实测（`tests/fixtures/golden_mapper/`）：
+
+| 文件 | 字节数 | 拆解 |
+|---|---|---|
+| `nrom.bin` | 32 | 16 头 + **16** 体（mapper 0） |
+| `uxrom.bin` / `cnrom.bin` / `axrom.bin` / `cprom.bin` | **33** | 16 头 + **17** 体 |
+
+头格式：magic 8 + version 4 + body_size 4（`f11qa::runner::test_helpers::GOLDEN_HEADER_SIZE`）。
+
+### 1.4 存档标签与**分支不对称**（最容易踩的一处）
+
+`Latch_Init`（`:81-129`）：
+
+| 分支 | WRAM 分配 | `SetupCartPRGMapping(0x10,…)` | `addSaveGameBuf` | `AddExState("WRAM")` | `AddExState("LATC")` | init 期总线效果 |
+|---|---|---|---|---|---|---|
+| **iNES2**（`:83-115`） | 8192 | 有 | `if (battery_wram_size)` → `(WRAM, 8192)` | **无** | 有 | `SetReadHandler(0x6000,0x7FFF,CartBR)`；`SetWriteHandler(0x6000,0x7FFF,CartBW)`；`setprg8r(0x10,0x6000,0)` |
+| **非 iNES2**（`:116-126`） | 8192 | 有 | `if (battery)` → `(WRAM, 8192)` | **有** `(WRAM,8192)` | 有 | 无 |
+
+⇒ **iNES2 存档里没有 "WRAM" 块**，非 iNES2 有。Rust 路径必须**逐字复刻这个分叉**，
+否则存档布局不同 ⇒ 老存档读不进来、新存档与 legacy 不兼容。
+
+`AddExState(&latche, 1, 0, "LATC")` 注册的是**那个静态变量的地址** ⇒ 读档时
+FCEUX 直接把存档里的 1 字节写回 live `latche`。Rust 路径必须注册**等价的 live 缓冲**
+（Rust 上下文里的 latch 字节的稳定地址），不能注册副本（否则读档后映射不重放）。
+
+### 1.5 iNES 2.0 强制 `wram=1`
+
+`Latch_Init:78-80`：
+
+```cpp
+if (info->ines2)
+    if (info->battery_wram_size + info->wram_size > 0)
+        wram = 1;
+```
+
+字段来源已实测确认：`src/ines.cpp:114-118` 把 iNES 头解析结果写进 `Cart`
+（`set_wram_size` / `set_battery_wram_size` / `set_ines2` / `set_submapper` /
+`set_mirror`），`CartInfo` 侧同名字段由 loader 同步。
+
+⇒ **UNROM（wram 参数为 0）在 iNES2 头声明了 PRG-RAM 时会拿到 8K WRAM**。
+Rust 侧必须复刻这条 iNES2 规则（它不是四块板各自的属性，是**共享规则**）。
+
+### 1.6 bus conflict 的读时序
+
+`LatchWrite`（`:37-44`）：
+
+```cpp
+if (bus_conflict) latche = V & CartBR(A);   // ① 先用【旧】映射读总线
+else              latche = V;
+WSync();                                     // ② 再应用【新】映射
+```
+
+**顺序不可交换**：① 必须在 ② 之前。Rust 不读总线 ⇒ C++ 侧必须先取 `bus_value`，
+再交给 Rust 算 `latche`，最后应用 Rust 给出的 plan。
+
+`CartBR` 可在写处理器里安全调用 —— `src/cart.cpp:100-105` 只做
+`g_bus.page()[A>>11]` 取指针 + `p[A]` 读字节 + 一个预取提示，**无写路径重入**。
+
+⚠️ **只有 `bus_conflict` 为真时才读总线**。否则非冲突路径会多一次总线读
+（含预取副作用）⇒ 与 legacy 不等价。冲突开关由 **Rust 决定**（`ines2 && submapper==2`
+且该板支持冲突），C++ 只**记住** Rust 在 create 时回传的值，不自己重算。
+
+### 1.7 `LatchPower` 的动作与顺序（`:46-57`）
+
+```
+latche = latcheinit;
+WSync();                                        // sync 动作（§1.1）
+if (WRAM) {
+    SetReadHandler(0x6000, 0xFFFF, CartBR);     // 注意：0x6000-0xFFFF
+    SetWriteHandler(0x6000, 0x7FFF, CartBW);
+    FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
+} else {
+    SetReadHandler(0x8000, 0xFFFF, CartBR);
+}
+SetWriteHandler(addrreg0, addrreg1, LatchWrite);   // 最后装 ⇒ 覆盖窗口内的其它写处理
+```
+
+⇒ Rust 侧需要**两个阶段**的 plan：
+- **init 期**（对应 `Latch_Init` 的总线效果）：**仅 iNES2 分支**有（§1.4 表末列）；
+- **power 期**（对应 `LatchPower`）：sync + handler 安装 + cheat RAM。
+
+### 1.8 `GameStateRestore`（读档后重放）
+
+`Latch_Init:76` 设 `GameStateRestore = StateRestore`，`StateRestore`（`:64-66`）
+只做 `WSync()` —— 即**用当前 latche 重放一次映射**（不是重置成 `latcheinit`）。
+
+Rust 路径必须自己接这个钩子 ⇒ 需要一个**独立于 power** 的 resync 入口
+（power 会把 `latche` 复位成 `latcheinit`，resync 不会）。**漏掉这一条 = 读档后映射不重放**。
+
+### 1.9 plan op 表覆盖度（好消息）
+
+现有 op 表（`src/rust/crates/fceux11-mapper/src/plan.rs:23-50`）已覆盖四板所需：
+
+| 需求 | op kind |
+|---|---|
+| `setprg16` / `setprg32` | 3 / 4 |
+| `setchr4` / `setchr8` | 6 / 7 |
+| `setmirror` | 8 |
+| `setprg8r(0x10,0x6000,0)` | 2 |
+| `SetReadHandler` / `SetWriteHandler` | 11 / 12 |
+| `FCEU_CheatAddRAM` | 13 |
+
+⇒ **本批不需要新增 op kind**，冻结的 1..13 编号一字不动（§六 守卫 G3）。
+
+⚠️ 但 op 表里 `HANDLER_CART_BR = 0` 与 `HANDLER_CART_BW = 0` **同为 0**
+（`plan.rs:53-55`），执行器目前靠"kind 决定用哪个函数"、`aux != 0` 即报错
+（`src/mapper0_rust.cpp:96-110`）。本批需要**第三个写处理器**（Rust 版 latch 写处理器）
+⇒ 必须新增 handler id。**做法**：新增 `HANDLER_LATCH_WRITE = 1`，
+`InstallWrite` 的 `aux` 语义扩为 `0=CartBW` / `1=LatchWrite`；
+**`HANDLER_CART_BR/BW` 的既有取值 0 保持不变**（mapper 0 的 ABI 不受影响）。
+
+`MAX_PLAN_OPS = 16`；power 期最多 7 个 op（sync 3 + read 1 + write 1 + cheat 1 + write 1），
+init 期最多 3 个 ⇒ **容量充裕**。
+
+### 1.10 现有门禁资产（全部现成）
+
+| 资产 | 位置 | 覆盖 |
+|---|---|---|
+| 175 案 mapper 状态体逐字节比对（Rust 重写版） | `src/rust/crates/f11qa/src/runner/mapper_byte_diff.rs` | **已含 uxrom / cnrom / axrom / cprom 四条**（`:63-71`） |
+| 冻结指纹范式 | `tests/f11qa/boards/mapper0_golden_test.cpp` | mapper 0 的逐帧/窗口/状态/存档四维 |
+| 临时 iNES ROM 合成范式 | `tests/f11qa/boards/mapper210_mirror_test.cpp` | 写临时 ROM + `LoadGame` + `X6502_DMW` |
+| 语料 fixture | `tests/fixtures/mapper_{uxrom,cnrom,axrom,cprom}.nes` | 四个各一 |
+
+⇒ **P0 不需要新语料**，只需要一个新指纹文件 + 一个新 ctest 项。
+
+### 1.11 既有门禁的盲区（本批必须自己补）
+
+1. `mapper_byte_diff` 只比对**状态体**，不比对**总线效果**（PRG/CHR 窗口、镜像）。
+2. `mapper_byte_diff` 的 175 案是 **iNES 1.0** fixture ⇒ 覆盖不到
+   **iNES2 分支**（§1.4 的 "WRAM" 标签分叉、iNES2 强制 WRAM、bus conflict）。
+3. 现有 175 案里**没有** bus conflict 用例。
+
+⇒ P0 的冻结指纹必须**自己合成 iNES2 头**的用例（用 `mapper210_mirror_test` 的手法）。
+
+---
+
+## 二、架构裁决（顾问审校 + 三个候选方案）
+
+### 2.1 顾问审校结论（2026-12-08）
+
+顾问对"一份共享 latch 内核 + 四条 sync 变体表"这一初版倾向提出的核心质疑是：
+**共享内核 = 一个耦合模块，等于把 legacy 的全局共享静态量换个语言重演一遍**。
+
+经 §1.2 实测，这个质疑**部分成立、部分不成立**：
+
+- **成立的部分**：legacy 的耦合是**状态耦合**（30 个板共用一份可变 `latche`/WRAM），
+  这份耦合必须消灭。
+- **不成立的部分**：Rust 侧若只是**共享算法**（纯函数 + 每实例私有状态），
+  则与 legacy 的**状态耦合**性质完全不同。
+
+⇒ 裁决的关键判据不是"共享不共享代码"，而是 **"共享的是代码还是状态"**。
+
+### 2.2 三个候选方案
+
+| | **A · 共享内核 + 变体表** | **B · 四份完全独立状态机** | **C · 共享核心 + 四个独立板模块** |
+|---|---|---|---|
+| Rust 结构 | 1 个模块，内含 1 个核心 + 1 张 4 行表 | 4 个模块，各写一遍 latch/conflict/状态体/WRAM | 1 个 `latch` 核心（纯算法、**无全局状态**）+ **4 个独立板模块**（`uxrom.rs`/`cnrom.rs`/`axrom.rs`/`cprom.rs`），各带自己的 profile 与单测 |
+| 板间状态耦合 | 无 | 无 | 无 |
+| 板间**代码**复用 | 高（表驱动） | **零**（4 份重复） | 高（只复用真正相同的部分） |
+| 重复风险 | 低 | **高**：`Latch_Init` 的 WRAM/handler/标签分叉（§1.4）四份各写一遍 ⇒ 板间语义漂移 | 低（分叉只在核心里写一次） |
+| 每板可独立读、独立测、独立拆 | 弱（一个文件） | 强 | **强**（一个板 = 一个文件 + 一组单测） |
+| 样板量 | 最小 | **最大**（4× FFI + 4× 状态体 + 4× WRAM 逻辑） | 中（核心写一次 + 4 个薄板模块） |
+| 与 legacy 的"同构" | 不同构（表驱动） | 同构（每板一份，和 legacy 每板一个 sync 函数同形） | 不同构但**板粒度同构** |
+
+### 2.3 裁决：**方案 C**（推荐）
+
+**理由**：
+
+1. **它同时满足"清晰解耦"和"模块独立"** —— 而 A 只满足前者，B 只满足后者。
+   用户的倾向正是这一条，所以方案 C 不是折中，是**唯一同时满足两个约束的**。
+2. **"共享"被严格限定在真正相同的那部分**：latch 字节、bus conflict 掩码、
+   17 字节状态体骨架、WRAM 分配与 iNES2 规则 —— 这些在 legacy 里**本来就是同一份代码**
+   （`Latch_Init`），Rust 侧共享它们是**消除重复**，不是**制造耦合**。
+   板专属的部分（sync 动作表、状态体里 mirror 字节的取法、bus conflict 是否支持）
+   **各自独立**。
+3. **每板一个文件 + 一组单测** ⇒ 任何一个板将来单独再迁移/单独下线，都不动其它三个。
+   这正是 A 做不到的。
+4. **状态体骨架共享有实测依据**：四块板的 17 字节体**只有 3 个字节不同**
+   （mapper 号、mirror 字节、wram 头字节），其余 14 字节全同 ⇒ 共享骨架
+   + 板提供的 3 个字节，是**唯一不产生重复的写法**。
+5. **B 的代价被低估**：B 要把 §1.4 那张"iNES2 分支有 `setprg8r` / 无 `WRAM` 标签"的
+   分叉表复制四遍。四块板的差异是**行为**级别的，分叉写四遍 = 四倍漂移概率。
+
+**已排除什么**：
+- **排除 A**：表驱动把四块板压成四行数据，板的行为差异（ANROM 的镜像位、
+  UNROM 的镜像字节推导、CPROM 的 chr4 对）藏在表的字段里，**读代码的人看不出板的行为**，
+  与"清晰解耦"相反；且将来任何一块板要单独演进就得拆表。
+- **排除 B**：四份重复的 latch/conflict/状态体/WRAM 逻辑，收益为零、漂移风险最大。
+
+### 2.4 业主待裁决（点选式问卷）
+
+| 编号 | 问题 | 我的建议 |
+|---|---|---|
+| **Q1** | 架构选 A / B / C | **C**（§2.3） |
+| **Q2** | 四块板**同批一次迁完**，还是**逐号推进**（2 → 3 → 7 → 13） | **同批**。四块板共用同一份核心与同一套门禁；逐号推进会让"共享核心"退化成"四轮重复建核心"，且 §1.4 的分叉在第一批就要处理完 |
+| **Q3** | 过渡期后端开关形态：**全局一个开关**（四板同进同退）vs **按号开关表** | **全局一个**。开关只活两个阶段（P2 引入 / P4 删除），按号表是纯开销；A/B 双载比对可以整批跑 |
+
+---
+
+## 三、目标架构
+
+### 3.1 依赖方向（单向）
+
+```
+Rust: latch/ uxrom.rs cnrom.rs axrom.rs cprom.rs   ──产出──▶  Plan (op 表)
+                              │
+C++  : src/mapper_latch_rust.cpp  ◀── 唯一 C ABI 调用点 ── 应用 Plan 到 Bus
+```
+
+Rust **不**回调 C++、**不**持函数指针、**不**碰读热路径。
+C++ 是唯一写 Bus 的地方 ⇒ 掩码数学只有一份实现（沿用 mapper 0 的立规）。
+
+### 3.2 Rust 侧模块结构
+
+```
+src/rust/crates/fceux11-mapper/src/
+  lib.rs          (crate 根；ABI_REVISION；pub mod latch;)
+  plan.rs         (现有，冻结 op 表 —— 本批【零改动】)
+  state.rs        (现有 mapper 0 状态 —— 零改动)
+  ffi.rs          (现有 mapper 0 ABI —— 零改动)
+  nrom.rs         (现有 —— 零改动)
+  latch/
+    mod.rs        (LatchProfile / LatchSpec / Latch 核心：latche、bus conflict、
+                   状态体骨架、WRAM 分配、iNES2 规则)
+    uxrom.rs      (UNROM：profile + sync + 状态体三字节)
+    cnrom.rs      (CNROM)
+    axrom.rs      (ANROM)
+    cprom.rs      (CPROM)
+  ffi_latch.rs    (本族 C ABI)
+```
+
+⇒ **mapper 0 的五个文件零改动** ⇒ mapper 0 零回归。
+
+Rust 侧**不做**的事：读总线（无 `CartBR` 等价物）、分配/填充 WRAM 之外的引擎对象、
+调用 `FCEU_*` 任何函数。
+
+### 3.3 C ABI（8 个符号，board 在 create 时确定）
+
+```c
+uint32_t fceux11_mapper_latch_probe(void);                       // ABI 版本
+
+int32_t  fceux11_mapper_latch_create(const LatchSpec*, LatchInit*);
+int32_t  fceux11_mapper_latch_begin (LatchCtx*, Plan*);          // init 期总线效果
+int32_t  fceux11_mapper_latch_power (LatchCtx*, Plan*);          // LatchPower 期
+int32_t  fceux11_mapper_latch_write (LatchCtx*, uint32 addr, uint8 val,
+                                     uint8 bus_value, Plan*);    // LatchWrite
+int32_t  fceux11_mapper_latch_resync(LatchCtx*, Plan*);          // StateRestore
+uint32_t fceux11_mapper_latch_snapshot(LatchCtx*, uint8* dst, uint32 cap); // 17 字节
+void     fceux11_mapper_latch_close (LatchCtx*);
+```
+
+`LatchSpec`（进）：
+
+| 字段 | 来源 | 用途 |
+|---|---|---|
+| `board` | 2/3/7/13 | 选板模块 |
+| `mirror_raw` | `Cart::mirror_raw()` | UNROM 状态体第 1 字节 |
+| `wram_size_hdr` / `bat_wram_hdr` | `info->wram_size` / `battery_wram_size` | iNES2 规则 + UNROM 状态体 |
+| `ines2` / `submapper` / `battery` | `info->*` | iNES2 规则 + bus conflict |
+
+`LatchInit`（出）：
+
+| 字段 | 含义 |
+|---|---|
+| `ctx` | 不透明上下文 |
+| `wram` / `wram_len` | WRAM 基址与长度（无 WRAM 时为 0 / null） |
+| `latche_ptr` | **live** latch 字节的稳定地址（C++ 用它注册 `AddExState("LATC")`） |
+| `bus_conflict` | Rust 决定的冲突开关（C++ 只记住，不重算） |
+| `wram_enabled` | 是否分配了 WRAM（供 C++ 决定是否 `SetupCartPRGMapping`） |
+| `battery` | 是否电池存档 |
+
+⚠️ **`latche_ptr` 必须是 live 缓冲**（§1.4），不是副本。
+
+### 3.4 C++ 侧结构
+
+`src/mapper_latch_rust.{h,cpp}` —— **唯一** `fceux11_mapper_latch_*` 调用点：
+
+1. `apply_op()` —— 复用 mapper 0 的执行器形状，新增 `InstallWrite` 的 `aux=1` 分支
+   （`aux=0` → `CartBW`，**保持 mapper 0 行为不变**）。
+2. `RustLatchWrite(uint32 A, uint8 V)` —— 写处理器：
+   ```
+   uint8 busval = 0;
+   if (g_bus_conflict) busval = CartBR(A);   // ① 旧映射下读
+   fceux11_mapper_latch_write(ctx, A, V, busval, &plan);
+   apply_plan(plan);                          // ② 应用新映射
+   ```
+3. 四个 Init trampoline（`UNROM_Init` / `CNROM_Init` / `ANROM_Init` / `CPROM_Init`）
+   —— 符号名保留（loader 表 `ines_bmap.h` / `unif_bmap.h` **零改动**）。
+4. 四个 Cart 子类 `RustUxromCart` / `RustCnromCart` / `RustAnromCart` / `RustCpromCart`
+   —— 各自 `on_power` / `on_close` / `save_mapper_state`（17 字节，取自 Rust）。
+5. 四个 `MapperEntryRegister` 的 factory 改为按后端开关选 legacy Cart 还是 Rust Cart。
+
+`src/boards/datalatch.cpp` 的改动**限于**：
+
+- 删除 `UNROMSync` / `CNROMSync` / `ANROMSync` / `CPROMSync`（P4）；
+- 四个 `*_Init` 改为 trampoline（P2 起）；
+- 四个 legacy Cart 子类的 `save_mapper_state()` 改为读 Rust（P2 起，legacy 档仍走 legacy 读法）；
+- **导出**一个小函数给 Rust 路径释放 legacy `WRAM_owner`（见 §六 R7）；
+- **其余 26 个板与全部共享静态量：零改动**。
+
+### 3.5 状态与存档映射（逐字复刻）
+
+| legacy 行为 | Rust 路径 |
+|---|---|
+| `AddExState(&latche,1,0,"LATC")` | `AddExState(init.latche_ptr, 1, 0, "LATC")` —— **live 指针** |
+| 非 iNES2：`AddExState(WRAM,8192,0,"WRAM")` | 同（Rust 分配的 WRAM 基址） |
+| iNES2：**无** "WRAM" 标签 | 同（**不注册**） |
+| `addSaveGameBuf(WRAM, 8192)`：非 iNES2 判 `battery`；iNES2 判 `battery_wram_size` | 同（判据不同，逐字复刻） |
+| `FCEU_CheatAddRAM(WRAMSIZE>>10, 0x6000, WRAM)` | power 期 op 13（执行器用 C++ 侧 WRAM 指针） |
+| `GameStateRestore = StateRestore` → `WSync()` | `GameStateRestore = RustLatchStateRestore` → `resync`（**不复位 latche**） |
+| 17 字节状态体 | Rust `snapshot()` 产出，C++ 原样返回 |
+
+### 3.6 后端开关的生灭周期（**回答业主"为什么不能像 mapper 0 那样直接删掉"**）
+
+| 阶段 | 开关状态 |
+|---|---|
+| P0/P1 | 不存在（Rust 还没接引擎） |
+| **P2** | **引入**：`SDL.MapperBackend` 等价项 + `FCEUX11_MAPPER_BACKEND` 环境变量，默认 `legacy` |
+| P3 | 存在，双载 A/B 用 |
+| **P4** | **随 legacy 一起删**（终态与 mapper 0 一致：**无开关**） |
+| P5 | 无 |
+
+⇒ 开关是**迁移期脚手架**，不是长期形态。mapper 0 之所以"能直接删"，
+是因为它**没有并存期**（P1 写完 Rust，P2 一次性接管，legacy 直接删）；
+本族因为要**双载 A/B 验收**，必须先并存 ⇒ 必须有开关 ⇒ 但它**只活两个阶段**。
+
+---
+
+## 四、阶段编排
+
+### P0 · 基线冻结（不写业务）
+
+**目标**：把"legacy 的真实行为"冻成不可篡改的指纹，**在动任何代码之前**。
+
+1. 写 `tests/f11qa/boards/mapper_latch_golden_test.cpp`：
+   - 复用 `mapper0_golden_test.cpp` 的范式（无头、逐 ROM 独立 `Kill()`+`Initialize()`、
+     显式 `xoroshiro128plus_seed(RAMInitSeed)`、`disableBatteryLoading=1`、
+     输入置 `SI_NONE`、关状态录制器、`FCEUI_Sound(44100)`）。
+   - 四板各一份捕获，逐项记录：
+     **逐帧缓冲哈希**（60 帧）、**末帧哈希**、**PRG 窗口**（`$8000`/`$C000` 各若干字节）、
+     **CHR 窗口**、**镜像模式**（power 后 / 一次 latch 写后）、**WRAM 内容哈希**、
+     **17 字节状态体**、**存档哈希**。
+   - **iNES2 变体**：现场合成 iNES2 头（`mapper210_mirror_test` 手法），覆盖
+     ① iNES2 + UNROM + PRG-RAM 声明（验 §1.5 强制 WRAM）、
+     ② iNES2 + UNROM submapper=2（验 **bus conflict**）、
+     ③ iNES2 + CNROM submapper=2。
+2. 落 `tests/fixtures/golden_mapper_latch_fingerprint.json`（**从 legacy 捕获**）。
+3. 门禁登记进 `tests/CMakeLists.txt`（`fceux11_add_test_executable`）。
+4. **此阶段的门禁只跑 legacy**（Rust 还不存在）—— 目的是把基线钉死。
+
+**出口**：冻结指纹文件生成且 `mapper_latch_golden_test` 在 legacy 下全绿；
+此后**任何漂移都算回归**。
+
+**门禁**：`ctest -LE perf` 不回归；`cargo test --all-targets -p fceux11-mapper` 仍全绿。
+
+### P1 · Rust 核心 + 四板模块 + 纯单测（不接引擎）
+
+1. `latch/mod.rs`：
+   - `LatchSpec` / `LatchProfile` / `Latch`（**每实例私有** `latche` / `latche_init` /
+     `bus_conflict` / WRAM `Vec`）。
+   - `new()`：复刻 iNES2 强制 WRAM 规则（§1.5）。
+   - `begin(plan)`：iNES2 init 期总线效果（§1.4 表末列）。
+   - `power(plan)`：`latche = latche_init` → 调本板 `sync` → handler 安装 → cheat RAM（§1.7）。
+   - `write(addr, val, bus_value, plan)`：`bus_conflict ? (val & bus_value) : val` → `sync`。
+   - `resync(plan)`：用**当前** `latche` 重放 `sync`（不复位）。
+   - `snapshot(dst)`：17 字节体（骨架在核心，三字节由板提供）。
+2. 四个板模块各一份：`profile`（mapper 号 / 状态体三字节 / wram 默认值 /
+   bus conflict 能力 / 写窗口）+ `sync(plan)`。
+3. `ffi_latch.rs`：8 个符号，**全部 `#[unsafe(no_mangle)]` + 指针自检 + 错误码返回**
+   （`panic = "abort"`，跨界 panic 会带走整个模拟器）。
+4. **单测**（Rust 侧，不接引擎）：
+   - 每板：`sync` 产出的 op 序列逐条比对（kind + a + b + aux）；
+   - bus conflict：`val & bus_value` 的真值表（含 `bus_value = 0x00` / `0xFF`）；
+   - 非冲突路径：`bus_value` 被忽略；
+   - 状态体：三字节差异 + 其余 14 字节全零 + 长度恒 17；
+   - iNES2 规则：`(wram_size + bat_wram_size) > 0` ⇒ WRAM 开，否则按板默认；
+   - `power` 复位 `latche`，`resync` 不复位（**两条腿都要**）；
+   - 变异的**反向断言**：`plan.len` 恒等于期望值。
+
+**出口**：Rust 单测全绿；**C++ 侧一行未动**；`ctest` 与全量 `cargo test` 不回归。
+
+### P2 · C++ 执行器 + trampoline + 临时后端开关（默认 legacy）
+
+1. `src/mapper_latch_rust.{h,cpp}`（§3.4 的五块）。
+2. `plan.rs` 新增 `HANDLER_LATCH_WRITE = 1`；执行器 `InstallWrite` 支持 `aux=1`。
+   **`HANDLER_CART_BR` / `HANDLER_CART_BW` 的 0 值不动**（mapper 0 ABI 不变）。
+3. 四个 `*_Init` 变 trampoline：按开关选 legacy `Latch_Init` 路径或 Rust 路径。
+4. 四个 Cart 子类的 `save_mapper_state()` 按后端分别取 legacy 静态 `latche` 或 Rust 快照。
+5. 开关：`SDL.MapperBackend` 等价项 + `FCEUX11_MAPPER_BACKEND` 环境变量，**默认 legacy**。
+6. **WRAM 释放对齐**（§六 R7）：Rust Init 释放上一块 legacy `WRAM_owner`
+   （复刻 legacy"每次 latch 装载都释放上一块 WRAM"的语义），并释放上一个 Rust ctx。
+
+**出口**：`FCEUX11_MAPPER_BACKEND=legacy` 与 `=rust` **都能跑**（rust 档此时尚未验收通过，
+只要求不崩、不回归）；默认档（legacy）行为与 P0 完全一致。
+
+### P3 · 双载 A/B 验收（**本批的核心验收**）
+
+1. `mapper_latch_golden_test` 增加**双档**运行：同一份指纹，legacy 档与 rust 档
+   **逐项**比对（逐帧缓冲 / PRG 窗口 / CHR 窗口 / 镜像 / WRAM / 17 字节体 / 存档哈希）。
+2. 覆盖矩阵：
+
+   | 用例 | 板 | 头 | 关键点 |
+   |---|---|---|---|
+   | U1 | UNROM | iNES1.0 | 基线 |
+   | U2 | UNROM | iNES2 + PRG-RAM | §1.5 强制 WRAM |
+   | U3 | UNROM | iNES2 submapper=2 | **bus conflict** |
+   | C1 | CNROM | iNES1.0 | 基线（含 `setprg8r(0x10,…)`） |
+   | C2 | CNROM | iNES2 submapper=2 | bus conflict + iNES2 分支 |
+   | A1 | ANROM | iNES1.0 | 镜像位随 `latche>>4` 变 |
+   | P1 | CPROM | iNES1.0 | chr4 对 |
+   | W1 | CNROM/ANROM | iNES2 | **存档块 "WRAM" 有无**（§1.4） |
+
+3. **变异腿**（每条都要能真的把门禁变红，退出码非 0）：
+
+   | 腿 | 变异 | 预期红点 |
+   |---|---|---|
+   | **M1** | bus conflict 改成不掩码（或恒掩码） | U3 / C2 红 |
+   | **M2** | `resync` 复用 `power`（复位 `latche`） | 读档后状态红 |
+   | **M3** | iNES2 分支**也**注册 "WRAM" 标签（或反之不注册） | W1 存档哈希红 |
+   | **M4** | UNROM 状态体 mirror 字节推导改成 `0x00` 恒定 | U1 状态体红 |
+   | **M5** | power 期少装一个 handler（漏 `CartBW` 或漏 latch 写窗口） | 对应用例红 |
+   | **M6** | 去掉 WRAM 填充（`FCEU_MemoryRand`） | WRAM 哈希红（`RAMInitOption=1/3`） |
+
+4. 全量门禁：`ctest -LE perf` 不回归（**含** `mapper_byte_diff` 的 175 案）、
+   Rust 全量 `cargo test --all-targets`、F11QA 123 项矩阵 grade 不退化。
+
+**出口**：所有用例在两档下**逐字节一致**；6 条变异腿全部能变红并还原。
+
+### P4 · 删除 legacy（这四个 mapper 的）+ 删临时开关
+
+1. 删 `UNROMSync` / `CNROMSync` / `ANROMSync` / `CPROMSync`。
+2. 四个 `*_Init` **完全**走 Rust 路径（不再有 legacy 分支）。
+3. 删四个 legacy Cart 子类（`UnromCart` / `CnromCart` / `AnromCart` / `CpromCart`）
+   及其 `save_mapper_state()` 实现。
+4. **删临时开关**（`SDL.MapperBackend` 等价项 + `FCEUX11_MAPPER_BACKEND`）⇒ 终态无开关。
+5. `Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` / `StateRestore` /
+   全部共享静态量 **保留**，供其余 26 块板使用（**这是本批最关键的一条红线**）。
+
+**出口**：`grep -c "Latch_Init(" src/boards/datalatch.cpp` = **26**；
+`grep "fceux11_mapper_latch_" src/` 只命中 `src/mapper_latch_rust.cpp` 一个文件；
+`ctest -LE perf` 与 Rust 门禁全绿；变异腿全部能变红。
+
+### P5 · 收口
+
+- 计划移入 `docs/history/plans/`（内容冻结）。
+- `CHANGELOG.md` 记一段；`AGENTS.md` 治理文档表加一行。
+- **版本号不动**（业主另行决定）。
+
+---
+
+## 五、门禁与验收总表
+
+| 门禁 | 命令 | 通过标准 |
+|---|---|---|
+| NES 侧 | `ctest --test-dir build -LE perf --output-on-failure` | 全绿，**项数不减少** |
+| Rust 侧 | `cargo test --all-targets -p gba-core -p fceux11-core -p … -p fceux11-mapper --manifest-path src/rust/Cargo.toml` | 全绿，**零 ignored** |
+| GBA 隔离 | 同上（`fceux11-rust --no-default-features --features gba`） | 不回归 |
+| 175 案状态体 | `mapper_byte_diff`（Rust 版） | 四条用例仍 PASS，**金标零改动** |
+| 新冻结指纹 | `mapper_latch_golden_test` | 四板 × 8 用例，legacy/rust 两档逐字节一致 |
+| 存档金标 | `golden_savestate_hashes.json` | **零漂移**（不更新基线） |
+| 变异腿 | 6 条 | 每条能变红（退出码非 0），还原后全绿 |
+
+⚠️ **门禁形态的教训**（来自 v2.0.9 审计）：CI 里"黄金存档漂移 / 布局对比 / 总线派发点漂移 /
+热路径别名 / 板级直数组 / 基线漂移"共 6 项是 **PR-only**
+（`if: github.event_name == 'pull_request'`）⇒ **push 到 main 不跑**。
+⇒ **本批的 parity 锚必须做成 ctest 项**（每次 push 都跑），不能只依赖那 6 项。
+
+---
+
+## 六、反向守卫（与代码同提交）
+
+| 编号 | 守卫 | 形式 |
+|---|---|---|
+| **G1** | 共享机制的用户数只许从 30 变到 26 | `grep -c "Latch_Init(" src/boards/datalatch.cpp` == 26 |
+| **G2** | C ABI 调用点唯一 | `grep -rn "fceux11_mapper_latch_" src/` 只命中 `src/mapper_latch_rust.cpp`（仿 GBA 三条守卫的写法） |
+| **G3** | op kind 编号冻结 1..13 | Rust 单测 `op_kinds_are_stable_numbers()` 扩展到 13 个（本批不新增） |
+| **G4** | `HANDLER_CART_BR` / `HANDLER_CART_BW` 仍为 0 | Rust 单测断言 |
+| **G5** | 金标零改动 | `git diff --exit-code tests/fixtures/golden_mapper/ tests/fixtures/golden_savestate_hashes.json` |
+| **G6** | 存档标签集合不变 | 读档后枚举 ex-state 名称，断言四块板的标签集合与 legacy 一致 |
+| **G7** | 其余 26 块板零回归 | `mapper_byte_diff` 175 案全绿；`ctest` 项数不减 |
+| **G8** | 终态无后端开关 | `grep -rn "MapperBackend\|MAPPER_BACKEND" src/ \| grep -v docs` 为空 |
+
+---
+
+## 七、风险与 kill criterion
+
+| 编号 | 风险 | 缓解 | 触发即停的判据 |
+|---|---|---|---|
+| **R1** | `info->mirror` 与 `Cart::mirror_raw()` 取值可能不同 ⇒ UNROM 状态体第 1 字节错 | P0 捕获时**反推**（用 legacy 产出的 body 字节校对），不靠读码推断 | P0 捕获出的 body 与 `mirror_raw()` 推导不符 ⇒ 停下来改推导规则，不改金标 |
+| **R2** | iNES2 分支的 init 期总线效果时序（`setprg8r` 在 Init 而非 Power） | Rust 分 `begin` / `power` 两个阶段 | P3 A/B 出差异且无法用"等价重排"解释 ⇒ 停 |
+| **R3** | bus conflict 读时序（先读旧映射） | C++ 先取 `CartBR(A)` 再调 Rust | 同上 |
+| **R4** | `HANDLER_CART_BR`/`BW` 同为 0 ⇒ 需要第三个 handler id | 新增 `HANDLER_LATCH_WRITE=1`，**不改**旧值（G4 守卫） | 若发现必须改旧值才能工作 ⇒ 停（说明 ABI 设计有洞） |
+| **R5** | `Plan` 16 op 上限 | 实测最多 7 op | 若某板超过 16 ⇒ 停（说明阶段划分错了） |
+| **R6** | ex-state 标签/长度错 ⇒ 存档布局不兼容 | §1.4 逐字复刻 + 守卫 G6 + 变异腿 M3 | P3 存档哈希红且判不出等价解释 ⇒ 停 |
+| **R7** | WRAM 释放顺序 ⇒ 悬挂指针或泄漏 | Rust ctx 由**下一次 Init** 释放（mapper 0 同款）；Rust Init 额外释放 legacy `WRAM_owner` | ASan/LSan 报 ⇒ 停 |
+| **R8** | `GameStateRestore` 是**全局单槽**，漏接 ⇒ 读档后映射不重放 | 独立 `resync` 入口 + 变异腿 M2 | 读档后行为不一致 ⇒ 停 |
+| **R9** | 误删共享静态量 ⇒ 26 块板大面积崩 | 守卫 G1 + P4 逐项 diff | 任一非本族板行为变化 ⇒ 停 |
+| **R10** | `FCEU_CheatAddRAM` 持裸指针 ⇒ ctx 释放过早则 cheat 表悬挂 | ctx 释放时机与 mapper 0 一致（下次 Init） | 同 R7 |
+| **R11** | WRAM 初值依赖 `RAMInitOption` / `RAMInitSeed` ⇒ 双载顺序导致 PRNG 状态不对等 | 每次装载前显式播种 + `disableBatteryLoading=1`（mapper 0 铁律） | 变异腿 M6 红不出来 ⇒ 说明指纹没覆盖 ⇒ 停 |
+| **R12** | plan op 表冻结 ⇒ 新能力不能加 | 本批已确认 13 个 kind 够用 | 需要加 kind ⇒ 停并单独裁决 |
+
+**总 kill criterion**：若 P3 的 A/B 出现**任何**无法用"机械且可证明等价"的改动消除的差异，
+**停止本批**，把差异登记为独立缺陷，回到 P0 重新评估范围。
+
+---
+
+## 八、登记项（本批不做，但不许忘）
+
+### 8.1 NESdev 四个 mapper 专页未取得
+
+`https://www.nesdev.org/wiki/UNROM|CNROM|AxROM|CPROM` 直连与经代理
+`http://127.0.0.1:7897` 均 **HTTP 403**（Cloudflare 整站拦）。
+本地快照 `C:\Users\ikrx2\Desktop\新建文件夹\Mapper - NESdev Wiki.html`
+只是 **mapper 编号索引**（000…255 链接表），**不含特性表**。
+
+⇒ **需要业主下载这四页**（此前下载 NROM / iNES / NES 2.0 / Mapper 四页成功过）。
+**不阻塞本批**（parity 目标是现有 C++ 行为，权威页仅作交叉核对），**P4 前补齐即可**。
+若届时发现权威页与本仓行为**不一致** ⇒ 那是**另一个立项**（"按规范修正"），
+**不在本批**。
+
+### 8.2 C++ 注释错误：`// 21 bytes`（实为 17）
+
+`src/boards/datalatch.cpp:591, 610, 623, 636, 649`（含 `out.reserve(21)` 与
+`return out; // 21 bytes`）。**实测状态体 17 字节**，金标 33 = 16 + 17 佐证。
+⇒ **登记不改**（parity 口径下改注释虽无害，但本批不动 legacy 代码，减小 diff 面）。
+
+### 8.3 `Latch_Init` 的 `submapper` 静态量不是死变量
+
+`M78Sync`（`:289`）会读它 ⇒ **绝不可**在清理共享静态量时误删。
+
+### 8.4 `addrlatch.cpp` 的同名机制
+
+`src/boards/addrlatch.cpp:65` 另有一份**完全独立**的 `Latch_Init`（自己的 `latche`
+于 `:24`）。本族迁移**不涉及**它；若将来做"addrlatch 族"迁移，须单独立项
+（它有 `readfunc` 参数、读处理器等本族没有的维度）。
+
+### 8.5 `ANROM` 的写窗口注释
+
+`datalatch.cpp:187-191` 说明 AxROM 的写窗口曾为 `$4020-$FFFF`，现改为 `$8000-$FFFF`
+（blargg `$6000` 协议需要 RAM 窗口）。⇒ 这是**已修的历史缺陷**，
+本批只需复刻现状，**不得回退**。
+
+---
+
+## 九、变更记录
+
+| r | 日期 | 内容 |
+|---|---|---|
+| **r1** | 2026-12-08 | 立项。顾问审校架构裁决；实测事实底座（§一）；给出 A/B/C 三方案与裁决建议 **C**；业主待裁决 Q1/Q2/Q3；阶段编排 P0–P5 成型。**未写任何实现代码。** |
+
+> ⚠️ 本计划坐标以 `main` @ `4219b80` 为准；**过期以源码为准**。
+> **push / tag / 建分支**须业主另行明示。
