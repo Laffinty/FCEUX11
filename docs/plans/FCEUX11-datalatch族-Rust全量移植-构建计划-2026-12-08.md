@@ -254,6 +254,70 @@ init 期最多 3 个 ⇒ **容量充裕**。
 
 ⇒ P0 的冻结指纹必须**自己合成 iNES2 头**的用例（用 `mapper210_mirror_test` 的手法）。
 
+### 1.11b P0 的冻结基线设计（r2 实测确定）
+
+**新门禁**：`tests/f11qa/boards/mapper_latch_golden_test.cpp` + ctest 项
+`mapper_latch_golden_test` + 指纹文件 `tests/fixtures/golden_mapper_latch_fingerprint.json`。
+
+**harness 是后端无关的**（刻意如此）：它只跑引擎、只比对冻结数字。
+P2 引入后端开关后，**同一个二进制**分别跑 legacy 档与 rust 档、比对**同一份**指纹
+⇒ 双载 A/B 不需要改任何测试代码。这也让 P2 的开关只能是"后端选择"，不能是"测试分支"。
+
+**必须合成 ROM —— 现有 fixture 没有牙**：仓库里的
+`tests/fixtures/mapper_{uxrom,cnrom,axrom,cprom}.nes` 是 16 KiB 的 **NOP 雪橇**
+（实测：头部 `4E 45 53 1A 01 00 20 00`，PRG 全 `0xEA`），**从不写 latch**。
+用它做的指纹只能覆盖 power-on 映射，对写路径、bus conflict、iNES2 分支**全都没有牙**
+⇒ 本批 12 个用例**各自合成 ROM**：内含一段真程序，向 `$8000` 写 `0x00..0x1F`
+再写一次 `0xA5`。
+
+**四个布局**（`layout_info()`）：
+
+| 板 | PRG | CHR | 程序位置 | 为什么 |
+|---|---|---|---|---|
+| UNROM | 4×16K | CHR-RAM | 最后一个 16K  bank's 偏移 0（`$C000` 固定） | `setprg16(0xc000, ~0)` 使 `$C000-$FFFF` 固定 |
+| CNROM | 2×16K（32K 整体固定） | 4×8K CHR-ROM | PRG 偏移 `0x4000`（`$C000`） | `setprg32(0x8000, 0)` |
+| ANROM | 4×16K = 2×32K | CHR-RAM | **两个 32K bank 的同一偏移 `0x4000`/`0xC000`** | `setprg32(0x8000, latche&0xF)` 切**整个** `$8000-$FFFF` ⇒ 程序必须在每个 bank 里复制一份，否则一次 latch 写就把正在运行的代码换掉 |
+| CPROM | 2×16K（32K 整体固定） | 4×8K CHR-ROM | PRG 偏移 `0x4000`（`$C000`） | `setprg32(0x8000, 0)` |
+
+**填充图案的作用**：每个 16K PRG bank 填**不同**的字节
+（`0x03 / 0x0C / 0x30 / 0xC0`），每个 4K CHR slot 填 `0x40 + slot`。
+前者是 bus conflict 的**抓手** —— 开了冲突后 `latche = V & CartBR($8000)`，
+被 AND 进去的就是当前映射 bank 的填充字节 ⇒ 冲突链与不冲突链**必然不同**，
+所以"冲突开/关"这一条变异腿能真的变红。后者让 `setchr8`（8K 粒度）与
+`setchr4`（4K 粒度）都能选出**可观测**的不同内容。
+
+**12 个用例矩阵**：
+
+| id | 板 | 头 | 覆盖点 |
+|---|---|---|---|
+| U1 | UNROM | iNES1.0 | 基线 |
+| U2 | UNROM | iNES2 + PRG-RAM | §1.5 iNES2 强制 WRAM |
+| U3 | UNROM | iNES2 submapper=2 | **bus conflict** |
+| C1 | CNROM | iNES1.0 | 基线（含 `setprg8r(0x10,…)`） |
+| C2 | CNROM | iNES1.0 | `RAMInitOption=1` ⇒ 0xFF 填充 |
+| C3 | CNROM | iNES2 | §1.4 iNES2 分支（**无 "WRAM" 标签**） |
+| C4 | CNROM | iNES2 submapper=2 | bus conflict + iNES2 分支 |
+| A1 | ANROM | iNES1.0 | 基线（含镜像位） |
+| A2 | ANROM | iNES1.0 | `RAMInitOption=1` |
+| A3 | ANROM | iNES2 | iNES2 分支 |
+| A4 | ANROM | iNES1.0 | `RAMInitOption=3` ⇒ xoroshiro128+ 填充 |
+| P1 | CPROM | iNES1.0 | 基线（chr4 对） |
+
+**探针（8 项，全部读"CPU 看到的东西"，不读后端内部）**：
+逐帧缓冲哈希 / 末帧哈希 / **PRG 窗口（power 时 + 终态）** /
+**CHR 窗口（power 时 + 终态）** / **WRAM 窗口（仅有 WRAM 的用例）** /
+**17 字节状态体（哈希 + 长度）** / **存档（`FCEUSS_SaveMS` 哈希 + 长度）** /
+**PPU 可见的 `vnapage[]` 镜像布局（power 时 + 终态）**。
+
+⚠️ **存档哈希要屏蔽 ROM 路径**：ROM 落在系统临时目录里，路径一旦被写进存档，
+指纹就会变成"本机专属"。故哈希前把路径与文件名从存档字节里抹成 0。
+
+⚠️ **矫正表碰撞风险（已核）**：`ROM_CORRECTIONS`（`src/rust/crates/fceux11-formats/src/ines/ines_data.rs:1055-2446`，
+共 278 条）里**确实有** mapper 2（13 条）、3（9 条）、7（1 条）、13（1 条）的条目。
+CRC 的口径是 **PRG(补 `0xFF` 到 2 的幂) + CHR(同样补齐)**（`ines.rs:762-784`）。
+⇒ 测试在装载后**断言 `gi->mappernum` 等于期望值**（碰撞会让装载后的 mapper 号对不上），
+并把 PPU 可见的镜像布局一并记进指纹（碰撞改了镜像也会在指纹里显形）。
+
 ---
 
 ## 二、架构裁决（顾问审校 + 三个候选方案）
@@ -475,6 +539,58 @@ void     fceux11_mapper_latch_close (LatchCtx*);
 
 **门禁**：`ctest -LE perf` 不回归；`cargo test --all-targets -p fceux11-mapper` 仍全绿。
 
+#### P0 实测读数（r2，2026-12-08）
+
+| 项 | 读数 |
+|---|---|
+| 新门禁 | `tests/f11qa/boards/mapper_latch_golden_test.cpp` + ctest 项 `mapper_latch_golden_test` |
+| 指纹 | `tests/fixtures/golden_mapper_latch_fingerprint.json`（12 个用例） |
+| 断言数 | **153 / 153 全绿**（12 用例 × 12 项 + 9 个带 WRAM 的用例各多 1 项） |
+| **可重复性** | **两次捕获逐字节一致**（SHA256 相同）⇒ PPU 侧 CHR 探针稳定 |
+| 12 个用例 | U1/U2/U3（UNROM）· C1/C2/C3/C4（CNROM）· A1/A2/A3/A4（ANROM）· P1（CPROM） |
+
+**P0 期间实测钉死的四件事**（都是后续 Rust 实现的直接依据）：
+
+1. **bus conflict 确实生效且可观测**：U3（UNROM + NES2 submapper 2）的状态体
+   latche 字节 = **`0xA0`**、C4（CNROM + NES2 submapper 2）= **`0x01`**，
+   两者都是 `0xA5 & CartBR($8000)` 的结果 ⇒ 冲突链与不冲突链（`0xA5`）**必然不同**
+   ⇒ 变异腿 M1 有牙。
+2. **§1.4 的存档标签分叉直接体现在存档长度上**：iNES 1.0 的 CNROM/ANROM 存档
+   **79345 / 87545** 字节（含 "WRAM" 块），iNES 2.0 的同名板 **71145 / 71281**
+   字节（不含）⇒ 差值 ≈ 8192 + 8 ⇒ Rust 路径若少注册/多注册 "WRAM" 标签，
+   存档长度立刻对不上。
+3. **§1.5 的 iNES2 强制 WRAM 生效**：U2（NES2 + 声明 PRG-RAM）的 WRAM 窗口
+   有内容（哈希 ≠ 0），而 U3（NES2 + 不声明）没有 ⇒ 强制规则生效。
+   同时 U2 的状态体第 2 字节 = **`0x80`**（= 头字段 `wram_size` 128 的低字节），
+   U1/U3 = `0x00` ⇒ §1.3 那个"状态体装的是**头字段**而不是实际分配值"的怪癖
+   **可观测**。
+4. **CHR 探针必须走 PPU，不能走 CPU 读窗口**：`ARead[$0000-$1FFF]` 是 **CPU 侧**
+   窗口，与 `setchr8`/`setchr4` 改写的 `VPageR`（PPU 侧）**毫无关系** ——
+   第一版探针读 `ARead` 时，CNROM/CPROM 的 CHR 切换**完全测不出来**
+   （"neither PRG nor CHR changed"）。改走 `$2006`/`$2007` 后，
+   CNROM（`setchr8`）与 CPROM（`setchr4`）的 CHR 哈希**互不相同**且各自稳定。
+   ⚠️ 该探针**会移动 PPU 的 VRAM 地址**，故它**排在存档捕获之后**执行。
+
+**P0 期间修掉的三个自身缺陷**（都是新写的测试自己犯的）：
+① 向量偏移写成 `0xFFFC`（RESET）导致 `+6` 越界 ⇒ ROM 构建被判失败（应为 NMI 位 `0xFFFA`）；
+② U2 装载失败后 `caps` 与 `kCases` 索引错位 ⇒ 打印的行标签**整体偏移一位**（改为按 id 配对）；
+③ `AWrite` 不存在（正确名字是 `BWrite`）。
+
+#### P0 的"门禁有牙"验证（两条变异腿，2026-12-08 实测）
+
+P0 的全部价值在于"legacy 删掉后它是唯一的 parity 锚"。若它对 legacy 自己的改动都不敏感，
+P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。⇒ **在写任何 Rust 之前**
+先拿 legacy 自己开刀，两条腿都实测变红并已还原（`git diff src/boards/datalatch.cpp` 为空）：
+
+| 腿 | 变异（legacy 一行） | 实测读数 | 变红点 |
+|---|---|---|---|
+| **V1** | `datalatch.cpp:40` `latche = V & CartBR(A)` → `latche = V`（关掉 bus conflict） | **148 passed / 5 failed** | U3：PRG 窗口 + 状态体 + 存档哈希；C4：状态体 + 存档哈希 |
+| **V2** | `Latch_Init` 的 iNES2 分支补 `AddExState(WRAM, WRAMSIZE, 0, "WRAM")` | **145 passed / 8 failed** | U2/U3/C3/C4/A3 的**存档长度**（71145/71281 → 79345/79481，差 8200 = 8192 + 8）与存档哈希 |
+
+⇒ 结论：**bus conflict 与 "WRAM" 存档标签分叉这两条最易错的行为，都被这张指纹咬住了**。
+这两条也正是 P1 的 Rust 实现最容易写错的地方（Rust 侧要自己复刻 §1.4 的分叉，
+并自己算 `V & bus_value`），⇒ 门禁有效，P0 可以收口。
+
 ### P1 · Rust 核心 + 四板模块 + 纯单测（不接引擎）
 
 1. `latch/mod.rs`：
@@ -578,9 +694,20 @@ void     fceux11_mapper_latch_close (LatchCtx*);
 | Rust 侧 | `cargo test --all-targets -p gba-core -p fceux11-core -p … -p fceux11-mapper --manifest-path src/rust/Cargo.toml` | 全绿，**零 ignored** |
 | GBA 隔离 | 同上（`fceux11-rust --no-default-features --features gba`） | 不回归 |
 | 175 案状态体 | `mapper_byte_diff`（Rust 版） | 四条用例仍 PASS，**金标零改动** |
-| 新冻结指纹 | `mapper_latch_golden_test` | 四板 × 8 用例，legacy/rust 两档逐字节一致 |
+| 新冻结指纹 | `mapper_latch_golden_test` | 四板 × 12 用例，legacy/rust 两档逐字节一致 |
 | 存档金标 | `golden_savestate_hashes.json` | **零漂移**（不更新基线） |
-| 变异腿 | 6 条 | 每条能变红（退出码非 0），还原后全绿 |
+| 变异腿 | 2 条（P0，已闭合） + 6 条（P3） | 每条能变红（退出码非 0），还原后全绿 |
+
+**P0 收口时的实测读数（2026-12-08）**：
+
+| 项 | 读数 |
+|---|---|
+| 全量构建 | **exit 0** |
+| `ctest -LE perf` | **58/58 全绿**（57 → 58，新增 `mapper_latch_golden_test`） |
+| Rust 全量门禁 | **全绿，0 failed**（f11qa 184/0 · f11qa-utils 249/0/2 ignored · mapper crate 43/0 · 其余各 crate 全绿） |
+| `mapper_latch_golden_test` | **153/153 全绿**，两次捕获逐字节一致 |
+| 变异腿 V1 / V2 | **5 failed / 8 failed** ⇒ 已闭合，还原后 153/153 |
+| legacy 源码残留 | `git diff src/boards/datalatch.cpp` **为空** |
 
 ⚠️ **门禁形态的教训**（来自 v2.0.9 审计）：CI 里"黄金存档漂移 / 布局对比 / 总线派发点漂移 /
 热路径别名 / 板级直数组 / 基线漂移"共 6 项是 **PR-only**
@@ -662,6 +789,32 @@ void     fceux11_mapper_latch_close (LatchCtx*);
 （blargg `$6000` 协议需要 RAM 窗口）。⇒ 这是**已修的历史缺陷**，
 本批只需复刻现状，**不得回退**。
 
+### 8.6 【P0 实测新登记】NES 2.0 头的字段映射**整体偏移一个字节**（加载器缺陷，不属本批）
+
+**证据（可复现）**：`src/rust/crates/fceux11-formats/src/ines.rs:16-30` 的头结构体
+把 byte 9 命名为 `upper_rom_vrom_size`、byte 10 `ram_size`、byte 11 `vram_size`；
+`:562-571` 据此算尺寸；`src/rust/crates/fceux11-formats/src/cart.rs:83-95` 的
+`compute_rom_sizes` 在 `is_nes2` 分支里把 **byte 9 当成"上位 PRG 尺寸"**。
+
+⇒ 对照 NES 2.0 规范：
+
+| 字节 | 规范 | 本仓实际读取 | 后果 |
+|---|---|---|---|
+| 9 | PRG-RAM 尺寸 | **上位 PRG 尺寸** | 非零 ⇒ 期望 PRG = `byte4 \| (byte9<<8)` bank ⇒ **文件不够大 ⇒ 拒绝装载** |
+| 10 | CHR-RAM 尺寸 | PRG-RAM 尺寸 | 读到的是 CHR 的值 |
+| 11 | CPU/PPU 时序 | CHR-RAM 尺寸 | 读到的是时序的值 |
+
+**实测复现**：合成 ROM 只把 byte 9 从 0 改成 1（规范里代表"8 KiB PRG-RAM"），
+装载即失败（`LoadGame` 返回 null）；改成 byte 10 = 1 后同一个 ROM 正常装载，
+且 `wram_size` 变成 `64<<1 = 128`（`Cart::wram_size()`），状态体第 2 字节 = `0x80`。
+
+⇒ **这是加载器缺陷，不是 mapper 缺陷**，且它会**连带影响本批 §1.5 的可测性**：
+规范写法的"NES 2.0 + 声明 PRG-RAM"在本仓根本装不上。
+⇒ **登记不改**（parity 口径 + 不属本批）。P0 的合成 ROM **按本仓实际约定**写头
+（byte 9 = 0、byte 10 = PRG-RAM、byte 11 = CHR-RAM），并在测试里写明缘由。
+⇒ 若业主要修，**另立专项**；修它会改变所有 NES 2.0 ROM 的装载行为，
+**必须**配套重跑 `f11qa` 123 项矩阵与冻结基线。
+
 ---
 
 ## 九、变更记录
@@ -669,6 +822,7 @@ void     fceux11_mapper_latch_close (LatchCtx*);
 | r | 日期 | 内容 |
 |---|---|---|
 | **r1** | 2026-12-08 | 立项。顾问审校架构裁决；实测事实底座（§一）；给出 A/B/C 三方案与裁决建议 **C**；业主待裁决 Q1/Q2/Q3；阶段编排 P0–P5 成型。**未写任何实现代码。** |
+| **r2** | 2026-12-08 | **业主裁决：Q1 = C（共享核心 + 四块板各一个独立模块）· Q2 = 同批一次迁完 · Q3 = 全局一个开关。** P0 落地：新门禁 `mapper_latch_golden_test`（12 用例 / 153 断言）+ 冻结指纹 `golden_mapper_latch_fingerprint.json`，**两次捕获逐字节一致**。P0 期间实测钉死四件事（§四 P0）：bus conflict 生效可观测、存档标签分叉体现在存档长度、iNES2 强制 WRAM 生效、**CHR 探针必须走 PPU `$2007` 而非 CPU 读窗口**。新登记 **§8.6：NES 2.0 头字段映射整体偏移一个字节（加载器缺陷）**。纠正先前两处记录：`Latch_Init` 使用面为 30 处、状态体实为 17 字节。 |
 
 > ⚠️ 本计划坐标以 `main` @ `4219b80` 为准；**过期以源码为准**。
 > **push / tag / 建分支**须业主另行明示。

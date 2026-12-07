@@ -195,6 +195,20 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper0_golden_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # v2.1.1 datalatch family (mapper 2/3/7/13) P0 — behavioural golden.
+    # The parity oracle is the frozen fingerprint captured from the legacy C++
+    # implementation before any Rust code exists
+    # (tests/fixtures/golden_mapper_latch_fingerprint.json).  The harness is
+    # backend-agnostic on purpose: from P2 on, the same binary compares the
+    # legacy path and the Rust path against the same fingerprint.
+    fceux11_add_test_executable(fceux11_mapper_latch_golden_test
+        f11qa/boards/mapper_latch_golden_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_latch_golden_test
+             COMMAND fceux11_mapper_latch_golden_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # ROM regression test (v0.2.15 / v0.3.0) — migrated to Rust
     # (f11qa_rom_regression_runner, Task 1 / C-2). The C++ harness
     # rom_regression_test.cpp was deleted after Rust parity: 12 shared
