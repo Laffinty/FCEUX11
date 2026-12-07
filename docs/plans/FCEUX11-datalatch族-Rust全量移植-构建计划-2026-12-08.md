@@ -267,8 +267,9 @@ P2 引入后端开关后，**同一个二进制**分别跑 legacy 档与 rust �
 `tests/fixtures/mapper_{uxrom,cnrom,axrom,cprom}.nes` 是 16 KiB 的 **NOP 雪橇**
 （实测：头部 `4E 45 53 1A 01 00 20 00`，PRG 全 `0xEA`），**从不写 latch**。
 用它做的指纹只能覆盖 power-on 映射，对写路径、bus conflict、iNES2 分支**全都没有牙**
-⇒ 本批 12 个用例**各自合成 ROM**：内含一段真程序，向 `$8000` 写 `0x00..0x1F`
-再写一次 `0xA5`。
+⇒ 本批 14 个用例**各自合成 ROM**：内含一段真程序，向 `$8000` 写 `0x00..0x1F`
+再写一次 `0xA5`。合成头**按 NES 2.0 规范写**（byte 9 = PRG-ROM 高位尺寸、
+byte 10 = PRG-(NV)RAM、byte 11 = CHR-(NV)RAM），依据见 §8.6。
 
 **四个布局**（`layout_info()`）：
 
@@ -286,7 +287,7 @@ P2 引入后端开关后，**同一个二进制**分别跑 legacy 档与 rust �
 所以"冲突开/关"这一条变异腿能真的变红。后者让 `setchr8`（8K 粒度）与
 `setchr4`（4K 粒度）都能选出**可观测**的不同内容。
 
-**12 个用例矩阵**：
+**12 个用例矩阵**（r3 起为 **14 个**，见下表）：
 
 | id | 板 | 头 | 覆盖点 |
 |---|---|---|---|
@@ -297,17 +298,29 @@ P2 引入后端开关后，**同一个二进制**分别跑 legacy 档与 rust �
 | C2 | CNROM | iNES1.0 | `RAMInitOption=1` ⇒ 0xFF 填充 |
 | C3 | CNROM | iNES2 | §1.4 iNES2 分支（**无 "WRAM" 标签**） |
 | C4 | CNROM | iNES2 submapper=2 | bus conflict + iNES2 分支 |
+| **C5** | CNROM | iNES1.0 + **电池位** | §1.4 的**非 iNES2 电池分支**（`if (info->battery)`） |
+| **C6** | CNROM | iNES2 + **PRG-NVRAM** | §1.4 的**iNES2 电池分支**（`if (info->battery_wram_size)`） |
 | A1 | ANROM | iNES1.0 | 基线（含镜像位） |
 | A2 | ANROM | iNES1.0 | `RAMInitOption=1` |
 | A3 | ANROM | iNES2 | iNES2 分支 |
 | A4 | ANROM | iNES1.0 | `RAMInitOption=3` ⇒ xoroshiro128+ 填充 |
 | P1 | CPROM | iNES1.0 | 基线（chr4 对） |
 
-**探针（8 项，全部读"CPU 看到的东西"，不读后端内部）**：
+**电池探针（r3 补）**：C5 / C6 额外探**电池缓冲登记进了哪个容器**：
+`currCartInfo->SaveGame.size()` 与 `g_cart->save_games().size()`。
+实测 legacy 两例都是 **1 / 0** ⇒ 电池缓冲**只落 `CartInfo::SaveGame`**，
+**不**落 `Cart::save_games_` ⇒ 这正是"legacy 在 **init 期**登记"的形状
+（`cart_obj` 此刻还是 null）。Rust 移植若把 `addSaveGameBuf` 挪到 power 期，
+就会变成 **1 / 1**（双写）⇒ 两个计数同时变红。**这条探针直接锁住 §1.4 的登记相位。**
+
+
+**探针（r3 起 9 项，全部读"CPU 看到的东西"，不读后端内部）**：
 逐帧缓冲哈希 / 末帧哈希 / **PRG 窗口（power 时 + 终态）** /
-**CHR 窗口（power 时 + 终态）** / **WRAM 窗口（仅有 WRAM 的用例）** /
+**CHR 窗口（CPU 侧）** / **CHR 窗口（PPU 侧，走 `$2006`/`$2007`）** /
+**WRAM 窗口（仅有 WRAM 的用例）** /
 **17 字节状态体（哈希 + 长度）** / **存档（`FCEUSS_SaveMS` 哈希 + 长度）** /
-**PPU 可见的 `vnapage[]` 镜像布局（power 时 + 终态）**。
+**PPU 可见的 `vnapage[]` 镜像布局（power 时 + 终态）** /
+**电池登记容器计数（`CartInfo::SaveGame` + `Cart::save_games_`）**。
 
 ⚠️ **存档哈希要屏蔽 ROM 路径**：ROM 落在系统临时目录里，路径一旦被写进存档，
 指纹就会变成"本机专属"。故哈希前把路径与文件名从存档字节里抹成 0。
@@ -544,10 +557,10 @@ void     fceux11_mapper_latch_close (LatchCtx*);
 | 项 | 读数 |
 |---|---|
 | 新门禁 | `tests/f11qa/boards/mapper_latch_golden_test.cpp` + ctest 项 `mapper_latch_golden_test` |
-| 指纹 | `tests/fixtures/golden_mapper_latch_fingerprint.json`（12 个用例） |
-| 断言数 | **153 / 153 全绿**（12 用例 × 12 项 + 9 个带 WRAM 的用例各多 1 项） |
+| 指纹 | `tests/fixtures/golden_mapper_latch_fingerprint.json`（**14 个用例**，r3 补了两个电池用例） |
+| 断言数 | **207 / 207 全绿**（r2 的 12 用例为 153 断言；r3 加 2 用例 + 电池探针） |
 | **可重复性** | **两次捕获逐字节一致**（SHA256 相同）⇒ PPU 侧 CHR 探针稳定 |
-| 12 个用例 | U1/U2/U3（UNROM）· C1/C2/C3/C4（CNROM）· A1/A2/A3/A4（ANROM）· P1（CPROM） |
+| 14 个用例 | U1/U2/U3（UNROM）· C1/C2/C3/C4/**C5/C6**（CNROM，含两条电池分支）· A1/A2/A3/A4（ANROM）· P1（CPROM） |
 
 **P0 期间实测钉死的四件事**（都是后续 Rust 实现的直接依据）：
 
@@ -582,14 +595,18 @@ P0 的全部价值在于"legacy 删掉后它是唯一的 parity 锚"。若它对
 P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。⇒ **在写任何 Rust 之前**
 先拿 legacy 自己开刀，两条腿都实测变红并已还原（`git diff src/boards/datalatch.cpp` 为空）：
 
-| 腿 | 变异（legacy 一行） | 实测读数 | 变红点 |
+| 腿 | 变异（legacy 一行） | 实测读数（14 用例指纹） | 变红点 |
 |---|---|---|---|
-| **V1** | `datalatch.cpp:40` `latche = V & CartBR(A)` → `latche = V`（关掉 bus conflict） | **148 passed / 5 failed** | U3：PRG 窗口 + 状态体 + 存档哈希；C4：状态体 + 存档哈希 |
-| **V2** | `Latch_Init` 的 iNES2 分支补 `AddExState(WRAM, WRAMSIZE, 0, "WRAM")` | **145 passed / 8 failed** | U2/U3/C3/C4/A3 的**存档长度**（71145/71281 → 79345/79481，差 8200 = 8192 + 8）与存档哈希 |
+| **V1** | `datalatch.cpp:40` `latche = V & CartBR(A)` → `latche = V`（关掉 bus conflict） | **202 passed / 5 failed** | U3：PRG 窗口 + 状态体 + 存档哈希；C4：状态体 + 存档哈希 |
+| **V2** | `Latch_Init` 的 iNES2 分支补 `AddExState(WRAM, WRAMSIZE, 0, "WRAM")` | **197 passed / 10 failed** | 5 个走 iNES2 分支且有 WRAM 的用例（U2 / C3 / C4 / C6 / A3）的**存档长度**（71145/71281 → 79345/79481，差 8200 = 8192 + 8）与存档哈希 |
 
 ⇒ 结论：**bus conflict 与 "WRAM" 存档标签分叉这两条最易错的行为，都被这张指纹咬住了**。
 这两条也正是 P1 的 Rust 实现最容易写错的地方（Rust 侧要自己复刻 §1.4 的分叉，
 并自己算 `V & bus_value`），⇒ 门禁有效，P0 可以收口。
+
+⚠️ **这两条腿只验了 legacy 自身**；**r3 补的电池相位探针（C5/C6 的 `batt=1/0`）
+尚未配变异腿** —— P3 要补一条"把 `addSaveGameBuf` 从 init 挪到 power"的腿，
+它会令 `batt` 从 **1/0** 变成 **1/1** ⇒ 直接抓到"登记相位"这一维。
 
 ### P1 · Rust 核心 + 四板模块 + 纯单测（不接引擎）
 
@@ -705,8 +722,8 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | 全量构建 | **exit 0** |
 | `ctest -LE perf` | **58/58 全绿**（57 → 58，新增 `mapper_latch_golden_test`） |
 | Rust 全量门禁 | **全绿，0 failed**（f11qa 184/0 · f11qa-utils 249/0/2 ignored · mapper crate 43/0 · 其余各 crate 全绿） |
-| `mapper_latch_golden_test` | **153/153 全绿**，两次捕获逐字节一致 |
-| 变异腿 V1 / V2 | **5 failed / 8 failed** ⇒ 已闭合，还原后 153/153 |
+| `mapper_latch_golden_test` | **207/207 全绿**（14 用例），两次捕获逐字节一致 |
+| 变异腿 V1 / V2 | **202/5** 与 **197/10** ⇒ 已闭合，还原后 207/207 |
 | legacy 源码残留 | `git diff src/boards/datalatch.cpp` **为空** |
 
 ⚠️ **门禁形态的教训**（来自 v2.0.9 审计）：CI 里"黄金存档漂移 / 布局对比 / 总线派发点漂移 /
@@ -747,6 +764,8 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | **R10** | `FCEU_CheatAddRAM` 持裸指针 ⇒ ctx 释放过早则 cheat 表悬挂 | ctx 释放时机与 mapper 0 一致（下次 Init） | 同 R7 |
 | **R11** | WRAM 初值依赖 `RAMInitOption` / `RAMInitSeed` ⇒ 双载顺序导致 PRNG 状态不对等 | 每次装载前显式播种 + `disableBatteryLoading=1`（mapper 0 铁律） | 变异腿 M6 红不出来 ⇒ 说明指纹没覆盖 ⇒ 停 |
 | **R12** | plan op 表冻结 ⇒ 新能力不能加 | 本批已确认 13 个 kind 够用 | 需要加 kind ⇒ 停并单独裁决 |
+| **R13**（r3） | **PPU `$2007` 探针只在本机验过稳定性**（两次捕获逐字节一致），**尚未在 CI 上验过** | 该探针依赖 PPU 的 VRAM 地址与读缓冲；CI 机若时序不同 ⇒ 可能读到偏移一字节的内容 | **首次 CI 跑该门禁若红**，先查"是不是探针跨机不稳"，再查实现 ⇒ **不得直接改指纹基线** |
+| **R14**（r3） | **parity 预言机只证明"Rust == legacy"，不证明"legacy == 规范"** | NESdev 四页仍未取得（§8.1）⇒ 四块板的行为没有任何规范侧交叉核对 | 若业主想以规范为准，**须另立"按规范修正"专项**，不动本批 |
 
 **总 kill criterion**：若 P3 的 A/B 出现**任何**无法用"机械且可证明等价"的改动消除的差异，
 **停止本批**，把差异登记为独立缺陷，回到 P0 重新评估范围。
@@ -789,31 +808,35 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 （blargg `$6000` 协议需要 RAM 窗口）。⇒ 这是**已修的历史缺陷**，
 本批只需复刻现状，**不得回退**。
 
-### 8.6 【P0 实测新登记】NES 2.0 头的字段映射**整体偏移一个字节**（加载器缺陷，不属本批）
+### 8.6 【P0 期间的自我纠错 + 一条窄观察】NES 2.0 头字段：**不是**缺陷；但 byte 9 高半字节的用途与本仓 PRG 分支的触发条件不一致（**未实测**）
 
-**证据（可复现）**：`src/rust/crates/fceux11-formats/src/ines.rs:16-30` 的头结构体
-把 byte 9 命名为 `upper_rom_vrom_size`、byte 10 `ram_size`、byte 11 `vram_size`；
-`:562-571` 据此算尺寸；`src/rust/crates/fceux11-formats/src/cart.rs:83-95` 的
-`compute_rom_sizes` 在 `is_nes2` 分支里把 **byte 9 当成"上位 PRG 尺寸"**。
+> ⚠️ **本条在 r3 被推翻过一次**：r2 曾把"本仓 NES 2.0 头字段整体偏移了一个字节"
+> 记成**加载器缺陷**。那是**我的规格记忆错误**，不是仓库的错。
+> 依据是业主本地快照 `C:\Users\ikrx2\Desktop\新建文件夹\NES 2.0 - NESdev Wiki.html`
+> 的权威原文。**别照 r2 的说法做。**
 
-⇒ 对照 NES 2.0 规范：
+**权威口径（NESdev "NES 2.0" 页，本地快照原文）**：
 
-| 字节 | 规范 | 本仓实际读取 | 后果 |
+| 字节 | 规范 | 本仓实现 | 判定 |
 |---|---|---|---|
-| 9 | PRG-RAM 尺寸 | **上位 PRG 尺寸** | 非零 ⇒ 期望 PRG = `byte4 \| (byte9<<8)` bank ⇒ **文件不够大 ⇒ 拒绝装载** |
-| 10 | CHR-RAM 尺寸 | PRG-RAM 尺寸 | 读到的是 CHR 的值 |
-| 11 | CPU/PPU 时序 | CHR-RAM 尺寸 | 读到的是时序的值 |
+| 9 | D3..D0 = PRG-ROM 尺寸高位（与 byte 4 合成 12 位，16 KiB 单位）；**D7..D4 == `$F` 时改用指数-乘数记法** | `cart.rs:83-95` 读 byte 9 低半字节作 PRG 高位 ✓ | 位置对 |
+| 10 | PRG-(NV)RAM 尺寸：低半字节 = PRG-RAM 移位计数，高半字节 = PRG-NVRAM 移位计数；**"64 << shift count" 字节** | `ines.rs:562-571` 读 `hdr.ram_size`（byte 10），公式 `64 << shift` ✓ | **逐字一致** |
+| 11 | CHR-(NV)RAM 尺寸，同上 | `ines.rs:562-571` 读 `hdr.vram_size`（byte 11），同公式 ✓ | **逐字一致** |
+| — | 指数-乘数记法：**实际 PRG 尺寸 = `2^E * (MM*2+1)` 字节**，E = byte 4 的 bit7..2（0-63），MM = bit1..0 | `cart.rs:91-93` 算 `(1<<e)*(MM*2+1)` 再 `>>14` 换成 16 KiB 单位 ✓ | **公式正确** |
 
-**实测复现**：合成 ROM 只把 byte 9 从 0 改成 1（规范里代表"8 KiB PRG-RAM"），
-装载即失败（`LoadGame` 返回 null）；改成 byte 10 = 1 后同一个 ROM 正常装载，
-且 `wram_size` 变成 `64<<1 = 128`（`Cart::wram_size()`），状态体第 2 字节 = `0x80`。
+⇒ **本仓的 PRG-RAM / CHR-RAM 字节位置与移位公式与规范逐字一致**。
+P0 期间 U2 一度"装不上"，根因是**我自己的测试把 PRG-RAM 移位计数写进了 byte 9**
+（规范里 byte 9 是 PRG-ROM 高位尺寸 ⇒ 加载器据此以为 PRG 有 `4 | (1<<8) = 260` 个 bank
+⇒ 文件不够大 ⇒ 拒绝装载）⇒ **加载器的行为是对的**。
+现已按规范改正（byte 9 = 0、byte 10 = PRG-RAM、byte 11 = CHR-RAM）。
 
-⇒ **这是加载器缺陷，不是 mapper 缺陷**，且它会**连带影响本批 §1.5 的可测性**：
-规范写法的"NES 2.0 + 声明 PRG-RAM"在本仓根本装不上。
-⇒ **登记不改**（parity 口径 + 不属本批）。P0 的合成 ROM **按本仓实际约定**写头
-（byte 9 = 0、byte 10 = PRG-RAM、byte 11 = CHR-RAM），并在测试里写明缘由。
-⇒ 若业主要修，**另立专项**；修它会改变所有 NES 2.0 ROM 的装载行为，
-**必须**配套重跑 `f11qa` 123 项矩阵与冻结基线。
+**剩下的窄观察（未实测，不阻塞本批）**：规范说指数-乘数记法由 **byte 9 的高半字节**
+`== $F` 触发；本仓的 **PRG 分支**判的是 **低半字节**
+（`cart.rs:86-88`：`let upper = h.upper_rom_vrom_size & 0x0F; if upper != 0x0F {…}`），
+而 **CHR 分支**判的正是高半字节（`cart.rs:121`）。⇒ 两分支的触发条件不一致。
+**未实测**：没有构造 byte 9 高半字节 = `$F` 的 ROM 去验证实际后果，
+也不排除是刻意为之。⇒ **登记为待核项**，若要核须另立小专项（与本批无关，
+不属 mapper 面）。**本批不动它。**
 
 ---
 
@@ -822,7 +845,8 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | r | 日期 | 内容 |
 |---|---|---|
 | **r1** | 2026-12-08 | 立项。顾问审校架构裁决；实测事实底座（§一）；给出 A/B/C 三方案与裁决建议 **C**；业主待裁决 Q1/Q2/Q3；阶段编排 P0–P5 成型。**未写任何实现代码。** |
-| **r2** | 2026-12-08 | **业主裁决：Q1 = C（共享核心 + 四块板各一个独立模块）· Q2 = 同批一次迁完 · Q3 = 全局一个开关。** P0 落地：新门禁 `mapper_latch_golden_test`（12 用例 / 153 断言）+ 冻结指纹 `golden_mapper_latch_fingerprint.json`，**两次捕获逐字节一致**。P0 期间实测钉死四件事（§四 P0）：bus conflict 生效可观测、存档标签分叉体现在存档长度、iNES2 强制 WRAM 生效、**CHR 探针必须走 PPU `$2007` 而非 CPU 读窗口**。新登记 **§8.6：NES 2.0 头字段映射整体偏移一个字节（加载器缺陷）**。纠正先前两处记录：`Latch_Init` 使用面为 30 处、状态体实为 17 字节。 |
+| **r2** | 2026-12-08 | **业主裁决：Q1 = C（共享核心 + 四块板各一个独立模块）· Q2 = 同批一次迁完 · Q3 = 全局一个开关。** P0 落地：新门禁 `mapper_latch_golden_test`（12 用例 / 153 断言）+ 冻结指纹 `golden_mapper_latch_fingerprint.json`，**两次捕获逐字节一致**。P0 期间实测钉死四件事（§四 P0）：bus conflict 生效可观测、存档标签分叉体现在存档长度、iNES2 强制 WRAM 生效、**CHR 探针必须走 PPU `$2007` 而非 CPU 读窗口**。⚠️ r2 当时把"NES 2.0 头字段偏移一个字节"记成了**加载器缺陷** —— 该结论在 r3 被推翻（见下）。 |
+| **r3** | 2026-12-08 | **顾问审校 P0 产出，四条意见全部落实**：① **推翻 r2 的 §8.6** —— 用业主本地 NESdev 快照（`NES 2.0 - NESdev Wiki.html`）逐条核对后确认：byte 10 = PRG-(NV)RAM、byte 11 = CHR-(NV)RAM、移位公式 `64 << shift`、指数-乘数公式 `2^E*(MM*2+1)` **本仓全部与规范逐字一致**；U2 装不上是**我的测试把 PRG-RAM 写进了 byte 9**，加载器的行为是对的 ⇒ §8.6 改写为"自我纠错 + 一条**未实测**的窄观察（byte 9 高半字节的触发条件，PRG 分支判低位而 CHR 分支判高位）"，**不再声称加载器有缺陷**。② **补电池用例**：新增 C5（非 iNES2 的 `battery` 分支）与 C6（iNES2 的 `battery_wram_size` 分支），并加**电池登记相位探针**（`CartInfo::SaveGame.size()` + `Cart::save_games().size()`）⇒ 实测 legacy 两例均 **1/0**（只落 `CartInfo::SaveGame`）⇒ 钉住"init 期登记"。③ **补 R13**（PPU `$2007` 探针只在本机验过稳定性，CI 未验，首次 CI 红须先查探针再查实现）与 **R14**（parity 只证 Rust==legacy，不证 legacy==规范）。④ 上游快照 `fceux-master` 已不在本机，无法与上游逐字比对 ⇒ 一切以本地 NESdev 快照为准。**P0 收口读数**：14 用例 / **207 断言全绿**、两次捕获逐字节一致、`ctest -LE perf` **58/58**、变异腿 V1 **202/5** 与 V2 **197/10**（14 用例指纹下重测）、legacy 源码 `git diff` 为空。 |
 
 > ⚠️ 本计划坐标以 `main` @ `4219b80` 为准；**过期以源码为准**。
 > **push / tag / 建分支**须业主另行明示。
