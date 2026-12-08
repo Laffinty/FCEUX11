@@ -659,8 +659,8 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    - bus conflict：`val & bus_value` 真值表（含 `bus_value = 0x00` / `0xFF`）；
    - 非冲突路径：`bus_value` 被忽略；
    - 状态体：三字节差异 + 其余 14 字节全零 + 长度恒 17；
-   - iNES2 规则：`(wram_size + bat_wram_size) > 0` ⇒ WRAM 开，否则按板默认；
-   - iNES2 / 非 iNES2 的 **"WRAM" 标签分叉**（核心层断言）；
+   - iNES2 规则：`(wram_size + bat_wram_size) > 0` ⇒ WRAM 开，否则按板默认
+     （**核心只断言 `wram_enabled`**；"哪个分支注册 WRAM 标签"是 **C++ 侧**规则，见 r6）；
    - `power` 复位 `latche`，`resync` 不复位（**两条腿都要**）。
 
 **出口（r4 精确化，r5 按实际改动修正）**：
@@ -671,7 +671,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | **mapper 0 三个文件零改动** | `git diff --stat -- .../nrom.rs .../state.rs .../ffi.rs` **为空** | ✅ **空** |
 | **`plan.rs` 只增不改** | 只允许**新增** `HANDLER_LATCH_WRITE = 1`（既有 13 个 op kind 的编号与语义一字不动；`HANDLER_CART_BR`/`HANDLER_CART_BW` 仍为 0） | ✅ **+11 行（1 常量 + 注释）** |
 | **`lib.rs` 只增声明** | 只允许新增 2 行 `pub mod` + 模块图条目 | ✅ **+5 行** |
-| Rust 单测全绿 | `cargo test --all-targets -p fceux11-mapper` | ✅ **105/0**（原 43 + 新 62） |
+| Rust 单测全绿 | `cargo test --all-targets -p fceux11-mapper` | ✅ **109/0**（原 43 + 新 66） |
 | 全量门禁不回归 | `ctest --test-dir build -LE perf` **58/58**；CI 同款 `cargo test --all-targets -p gba-core -p … -p fceux11-mapper` | 见 §五 |
 
 > ⚠️ **r4 写的"`plan.rs` / `lib.rs` 零改动"在 r5 被自己推翻**：它们**必须**动
@@ -682,17 +682,39 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 
 ### P2 · C++ 执行器 + trampoline + 临时后端开关（默认 legacy）
 
-1. `src/mapper_latch_rust.{h,cpp}`（§3.4 的五块）。
-2. `plan.rs` 新增 `HANDLER_LATCH_WRITE = 1`；执行器 `InstallWrite` 支持 `aux=1`。
-   **`HANDLER_CART_BR` / `HANDLER_CART_BW` 的 0 值不动**（mapper 0 ABI 不变）。
-3. 四个 `*_Init` 变 trampoline：按开关选 legacy `Latch_Init` 路径或 Rust 路径。
-4. 四个 Cart 子类的 `save_mapper_state()` 按后端分别取 legacy 静态 `latche` 或 Rust 快照。
-5. 开关：`SDL.MapperBackend` 等价项 + `FCEUX11_MAPPER_BACKEND` 环境变量，**默认 legacy**。
-6. **WRAM 释放对齐**（§六 R7）：Rust Init 释放上一块 legacy `WRAM_owner`
-   （复刻 legacy"每次 latch 装载都释放上一块 WRAM"的语义），并释放上一个 Rust ctx。
+> ⚠️ **本节未经顾问专项评审**：顾问连续两轮返回的是同一份"未决项清单"，
+> 没有给出 P2 的设计评审（它自己也要求"若返回为空，就在动手前把决策写下来并标注未评审"）。
+> ⇒ 以下是**我的决策与推理**，开工前应回头请顾问评审。
 
-**出口**：`FCEUX11_MAPPER_BACKEND=legacy` 与 `=rust` **都能跑**（rust 档此时尚未验收通过，
-只要求不崩、不回归）；默认档（legacy）行为与 P0 完全一致。
+**决策（r7 记录）**
+
+| 决策点 | 结论 | 理由 |
+|---|---|---|
+| **开关机制** | **只用一个环境变量** `FCEUX11_MAPPER_BACKEND=rust`（默认 `legacy`）。**不加配置项** | 开关只活 P2→P4 两个阶段；配置项要动 `Config`/i18n/菜单 ⇒ 三倍churn 换一个临时态。**环境变量还能被 ctest 直接注入** ⇒ P3 的双载 A/B 天然可自动化 |
+| **开关的粒度** | **全局一个**（四块板同进同退），**不带按号表** | Q3 已裁决；按号表是纯开销 |
+| **C++ 文件** | 新增 `src/mapper_latch_rust.{h,cpp}`（与 `src/mapper0_rust.{h,cpp}` 同形） | 一个文件 = 唯一 C ABI 调用点（守卫 G2） |
+| **四个 Init trampoline** | `UNROM_Init` / `CNROM_Init` / `ANROM_Init` / `CPROM_Init` **留在 `datalatch.cpp`**（符号名与 loader 表不动），内部按开关分派：legacy 档调原 `Latch_Init`，rust 档调新 trampoline | loader 表 `ines_bmap.h` / `unif_bmap.h` **零改动** ⇒ UNIF 也自动覆盖（R16） |
+| **四个 Rust Cart 子类** | 新增 `RustUxromCart` / `RustCnromCart` / `RustAnromCart` / `RustCpromCart`（`MapperStrategyA` 的子类），`save_mapper_state()` 取 Rust 快照；**legacy 的四个 Cart 子类保留**（P2 期间 legacy 档还要用） | P4 才删 legacy 的四个 Cart 子类 |
+| **后端选择点** | 在**四个 `MapperEntryRegister` 的 factory** 里按开关选 Cart 子类 | factory 是"这块板用哪个 Cart"的唯一决策点 ⇒ 开关只影响这四块板 |
+| **`GameStateRestore`** | rust 档下设成**自己的** restore 函数（重放 Rust 的 `resync`）；**legacy 档完全不动**（那 26 块板照旧用 `Latch_Init` 设的 `StateRestore`） | `GameStateRestore` 是**全局单槽**，但一次只装一块卡 ⇒ 两个后端各自设自己的，互不干扰 |
+| **电池分支的判据** | **非 iNES2 档**用 `info->battery`（头字节 6 bit 1）；**iNES2 档**用 `info->battery_wram_size`（头字节 10 高半字节）—— **两者判的不是同一个字段** | legacy `datalatch.cpp:122-124` 与 `:111-114` 用的就是不同字段 ⇒ iNES2 的 trampoline **不得**用 `LatchInit.battery`（那是头的电池位） |
+| **"WRAM" 存档标签** | 非 iNES2 档注册 `AddExState(WRAM, 8192, 0, "WRAM")`；**iNES2 档不注册** | legacy 的不对称分叉（§1.4）—— **这是 C++ 侧规则**，Rust 核心只给 `wram_enabled`（r6 纠正） |
+| **handler id** | 执行器里用**字面量 1** + 注释指回 `plan.rs`（生成头拿不到该常量，见 R18）；Rust 侧有 `HANDLER_LATCH_WRITE == 1` 的断言兜底 | cbindgen 的 `#define` 会被 `extract_body` 丢掉 |
+| **WRAM 释放** | Rust Init 释放上一个 Rust ctx；**并释放 legacy 的 `WRAM_owner`**（复刻 legacy"每次 latch 装载都释放上一块 WRAM"） | legacy 的 `Latch_Init` 每次都 `WRAM_owner = FCEU_gmalloc_unique(...)`（赋值即释放旧的） |
+
+**出口（r4 立的规矩：先写"允许的改动范围"）**
+
+| 判据 | 允许的改动范围 | 必须为空的检查 |
+|---|---|---|
+| `src/boards/datalatch.cpp` | **允许**：四个 `*_Init` 变 trampoline、四个 legacy sync 删除（P4）、导出"释放 legacy WRAM"的小函数 | `grep -c "Latch_Init(" src/boards/datalatch.cpp` == **26**（P4 后） |
+| `src/boards/datalatch_carts.h` | **允许**：新增四个 Rust Cart 子类的声明 | 四个 legacy Cart 子类的声明**仍在**（P4 才删） |
+| `src/mapper_latch_rust.{h,cpp}` | 新增 | `grep -rn "fceux11_mapper_latch_" src/` 只命中**这一个** .cpp（守卫 G2） |
+| `src/rust/crates/fceux11-mapper/` | **只读**：P1 已定稿，P2 不应再改 Rust（若必须改，先说明理由） | `git diff --stat -- src/rust` == 空 |
+| 开关 | 新增环境变量读取 | P4 时 `grep -rn "MAPPER_BACKEND" src/` 为空（守卫 G8） |
+
+**行为出口**：`FCEUX11_MAPPER_BACKEND=legacy` 与 `=rust` **都能跑**（rust 档此时尚未验收通过，
+只要求不崩、不回归）；**默认档（legacy）行为与 P0 完全一致** ⇒ 由
+`mapper_latch_golden_test` 在 legacy 档下**仍是 207/207**来证明。
 
 ### P3 · 双载 A/B 验收（**本批的核心验收**）
 
@@ -703,13 +725,21 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    | 用例 | 板 | 头 | 关键点 |
    |---|---|---|---|
    | U1 | UNROM | iNES1.0 | 基线 |
-   | U2 | UNROM | iNES2 + PRG-RAM | §1.5 强制 WRAM |
-   | U3 | UNROM | iNES2 submapper=2 | **bus conflict** |
+   | U2 | UNROM | iNES2 + PRG-RAM | §1.5 强制 WRAM（且状态体第 2 字节 = `0x80`） |
+   | U3 | UNROM | iNES2 submapper=2 | **bus conflict**（latche = `0xA0`） |
    | C1 | CNROM | iNES1.0 | 基线（含 `setprg8r(0x10,…)`） |
-   | C2 | CNROM | iNES2 submapper=2 | bus conflict + iNES2 分支 |
-   | A1 | ANROM | iNES1.0 | 镜像位随 `latche>>4` 变 |
+   | C2 | CNROM | iNES1.0 | `RAMInitOption=1` |
+   | C3 | CNROM | iNES2 | §1.4 iNES2 分支（**无 "WRAM" 标签**） |
+   | C4 | CNROM | iNES2 submapper=2 | bus conflict（latche = `0x01`）+ iNES2 分支 |
+   | **C5** | CNROM | iNES1.0 + 电池位 | §1.4 的**非 iNES2 电池分支** |
+   | **C6** | CNROM | iNES2 + PRG-NVRAM | §1.4 的**iNES2 电池分支** |
+   | A1 | ANROM | iNES1.0 | 基线（镜像位随 `latche>>4` 变） |
+   | A2 | ANROM | iNES1.0 | `RAMInitOption=1` |
+   | A3 | ANROM | iNES2 | iNES2 分支 |
+   | A4 | ANROM | iNES1.0 | `RAMInitOption=3`（xoroshiro128+） |
    | P1 | CPROM | iNES1.0 | chr4 对 |
-   | W1 | CNROM/ANROM | iNES2 | **存档块 "WRAM" 有无**（§1.4） |
+
+   ⇒ 实际指纹是 **14 个用例**（不是 r1 写的 8 个），与 `tests/fixtures/golden_mapper_latch_fingerprint.json` 一致。
 
 3. **变异腿**（每条都要能真的把门禁变红，退出码非 0）：
 
@@ -754,7 +784,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | 门禁 | 命令 | 通过标准 |
 |---|---|---|
 | NES 侧 | `ctest --test-dir build -LE perf --output-on-failure` | 全绿，**项数不减少** |
-| Rust 侧 | `cargo test --all-targets -p gba-core -p fceux11-core -p … -p fceux11-mapper --manifest-path src/rust/Cargo.toml` | 全绿，**零 ignored** |
+| Rust 侧 | `cargo test --all-targets -p gba-core -p fceux11-core -p … -p fceux11-mapper --manifest-path src/rust/Cargo.toml` | 全绿，**0 failed**（⚠️ **ignored 有既有基线**：GBA 隔离那条 `cargo test -p fceux11-rust --no-default-features --features gba` 实测 **303 / 0 failed / 20 ignored**，`fceux11-utils` 那条 **249 / 0 / 2 ignored** ⇒ 判据是"**failed 不增**"，不是"ignored 为零"——**ignored 非零是既有状态**，不是本批引入） |
 | GBA 隔离 | 同上（`fceux11-rust --no-default-features --features gba`） | 不回归 |
 | 175 案状态体 | `mapper_byte_diff`（Rust 版） | 四条用例仍 PASS，**金标零改动** |
 | 新冻结指纹 | `mapper_latch_golden_test` | 四板 × 12 用例，legacy/rust 两档逐字节一致 |
@@ -879,6 +909,8 @@ P0 期间 U2 一度"装不上"，根因是**我自己的测试把 PRG-RAM 移位
 （规范里 byte 9 是 PRG-ROM 高位尺寸 ⇒ 加载器据此以为 PRG 有 `4 | (1<<8) = 260` 个 bank
 ⇒ 文件不够大 ⇒ 拒绝装载）⇒ **加载器的行为是对的**。
 现已按规范改正（byte 9 = 0、byte 10 = PRG-RAM、byte 11 = CHR-RAM）。
+⇒ **补记（r7）**：**修正 byte 9/10 之后，U2 就是一枚规范合法的 NES 2.0 ROM 了**
+（顾问 r2 轮次当时的前提"U2 不合规范"已被这次修正**取代**，不再是有效约束）。
 
 **剩下的窄观察（未实测，不阻塞本批）**：规范说指数-乘数记法由 **byte 9 的高半字节**
 `== $F` 触发；本仓的 **PRG 分支**判的是 **低半字节**
@@ -900,6 +932,7 @@ P0 期间 U2 一度"装不上"，根因是**我自己的测试把 PRG-RAM 移位
 | **r4** | 2026-12-08 | **CI 绿**（F11QA #186 = success，44.9 分钟；Deploy Pages #433 = success）。**顾问复审提出 6 条，全部落实**：① **"R13 已关闭"是未经证实的** —— 实测 `f11qa.yml:395` 的 ctest 步骤是 CMake 驱动的全量 `-LE perf` 且为严格版、job 绿 ⇒ 推理链完整，但 `output.summary` 为空、`/actions/jobs/{id}/steps` 对匿名返回空、job 日志需 admin ⇒ **"该测试 Passed"的直接工件读不到** ⇒ R13 降级为"**实质关闭 / 直接工件待 admin 复核**"。② **规模分母数错**：`_Init` 出现次数（270）≠ 表行数 ⇒ 真实 **236 行**（iNES **221** + UNIF/UNL 15），金标 **152** 块 ⇒ 新登记 R15（引用百分比必须写明分母）。③ **P1 设计未经顾问评审**（顾问连续三次空返回）⇒ §四 P1 改为"**我的记录与推理，非顾问裁决**"，并把设计定稿（核心不表驱动 / ABI 只一份 8 符号 / WRAM 由 Rust 拥有但**引擎登记必须在 init 相位**）+ 出口判据精确化（`git diff --stat -- 'src/' ':!src/rust'` 为空）。④ **捕获模式曾会就地覆盖已提交基线** ⇒ 已硬化：`FCEUX11_LATCH_GOLDEN_CAPTURE=1` 改写**候选文件** `golden_mapper_latch_fingerprint.captured.json`（并入 `.gitignore`），**基线永不被覆盖**（实测捕获前后基线 SHA256 不变）。⑤ **P3 的第三条变异腿（电池登记相位）预期读数写死**：V3 = 把 `addSaveGameBuf` 从 init 挪到 power ⇒ **205 passed / 2 failed**，红点必须**恰好**是 C5/C6 的 `battery (Cart)`（1/0 → 1/1）。⑥ `FCEUX11_LATCH_GOLDEN_CAPTURE` 经查**只出现在测试源码**，`f11qa.yml` 与 `tests/CMakeLists.txt` 都没有 ⇒ CI 不会触发覆盖。 |
 | **r5** | 2026-12-08 | **P1 完成**。Rust 侧新增 `latch/`（共享核心 `mod.rs` + **四个独立板模块** `uxrom/cnrom/axrom/cprom`）与 `ffi_latch.rs`（8 个 C ABI 符号）。**C++ 侧一行未动**（`git diff --stat -- 'src/' ':!src/rust'` 为空）、mapper 0 的 `nrom.rs`/`state.rs`/`ffi.rs` **零改动**、`plan.rs` **仅 +11 行**（新增 `HANDLER_LATCH_WRITE = 1`）、`lib.rs` **仅 +5 行**（2 个 `pub mod` + 模块图）。**读数**：mapper crate **105/0**（原 43 + 新 62）；CI 同款 Rust 全量（10 crate）**全部 0 failed**；GBA 隔离 **303/0**；C++ 全量构建 **exit 0**（1099 目标，cbindgen 生成头未破坏 C++）；`ctest -LE perf` **58/58**。**cbindgen 生成头已含 8 个新符号**，`LatchSpec`/`LatchInit` 为干净 C 兼容布局 ⇒ P2 可直接调用。**过程中我自己踩的三个坑**：`LatchInit` 尺寸算成 32（实际 **40**，`latche_ptr` 的 8 字节对齐插洞）；一条单测在 `close` 后又用裸指针 ⇒ use-after-free（改用 `close()` 方法不 free）；`8192 & 0xFF` 在 u8 上下文里字面量越界。⚠️ **r4 写的"plan.rs / lib.rs 零改动"被自己推翻**（它们必须动）⇒ 出口判据改为"**只增不改**"，并立规矩：**P2 起，出口判据先写"允许的改动范围"再写"必须为空的检查"，不写"零改动"这种绝对句**。 |
 | **r6** | 2026-12-08 | **顾问复审 P1 产出，6 条全部落实**，其中两条是**我的实质错误**：① **"WRAM 存档标签的不对称分叉写在 Rust 核心里"是错的** —— `AddExState` / `addSaveGameBuf` 是**只有 C++ 能调的引擎 API**（`plan.rs` 的 13 个 op kind 里没有 `AddExState`）⇒ Rust 核心只负责**决定 `wram_enabled`**（含 iNES2 强制规则），**"哪个分支注册 WRAM 标签"是 P2 的 C++ 侧规则**。⇒ P1 提交信息里的那句话作废，以本条为准。② **ANROM 的 `$6000` 窗口没有 plan op** ⇒ 实测查清：`Bus::setup_prg_mapping`（`src/bus.cpp:545-573`）**只注册 chip、不装窗口**；legacy 只在 **iNES2 分支**发 `setprg8r(0x10,0x6000,0)` ⇒ **非 iNES2 路径的 `$6000` 读的是 `reset_mapping` 指向的 `nothing` 相邻静态区**（`src/bus.cpp:320-331`）。实测佐证：CNROM option 1 读全 `0xFF`（= WRAM）、ANROM option 1 读全 `0x00`（≠ WRAM）⇒ ⇒ **Rust 侧仍可自己持有 WRAM**（P1 设计成立），且 `begin()` 与 legacy 逐条一致（iNES2 发 3 op、其余 0 op）⇒ 天然 parity。**但指纹字段名有误导** ⇒ 已把 `wram` 改名 **`win6000`**（**数值逐位比对完全一致**，只改键名），卡带 WRAM 本身由**存档哈希**钉住。③ **UNIF 零覆盖**（`src/unif_bmap.h` 把 ANROM/CNROM/CPROM/UNROM/UOROM 指向同一批 Init）⇒ Rust 路径天然覆盖 UNIF，但指纹是纯 iNES ⇒ 登记 **R16**。④ **`HANDLER_LATCH_WRITE` 到不了生成头**（cbindgen 发 `#define`，`build.rs` 的 `extract_body` 丢 `#define`）⇒ 登记 **R18**：P2 用字面量 1，守卫靠冻结指纹。⑤ **`latche_ptr` 别名**：补 Rust 单测"经裸指针写入 ⇒ API 可见"（模拟存档加载器写回）⇒ **miri 未跑**（本机无 nightly/miri 环境，标注为未实测）。⑥ 补 **`MAX_PLAN_OPS` 余量单测**（4 板 × WRAM 开关 × NES2 开关 ⇒ `power()` 为 `Ok` 且 `plan.len <= 16`）。**读数**：mapper crate **107/0**（+2 新单测）；指纹改名后 **207/207** 全绿、**数值逐位一致**。 |
+| **r7** | 2026-12-08 | **顾问复审第 5 轮**：P2 专项评审**连续两轮没有给出**（返回的是同一份"未决项清单"）⇒ 按顾问自己的指示，**先写下 P2 的全部决策并标注"未经评审"**（§四 P2 的决策表 + 出口判据）。顾问这轮的三条实质意见全部落实：① **电池两条分支判的是不同字段** —— legacy 非 iNES2 分支用 `info->battery`（`:122-124`）、iNES2 分支用 `info->battery_wram_size`（`:111-114`）⇒ **iNES2 的 trampoline 不得用 `LatchInit.battery`**（那是头的电池位）⇒ 已写进 P2 决策表，并同步改进 Rust 侧文档注释。② **`latch/mod.rs` 的文档还在说"Rust 复刻 WRAM 标签分叉"** ⇒ 已改写为"**该分叉是 C++ 侧工作**（`AddExState`/`addSaveGameBuf` 只有 C++ 能调），Rust 只决定 `wram_enabled`"；计划 §四 P1 的单测清单里同一条错误表述也一并修正。③ **R18 声称的 `HANDLER_LATCH_WRITE == 1` 断言此前只写在计划里、没真加** ⇒ **现已补上**（`plan.rs` 两条新断言：latch handler id == 1、cart handler id 仍为 0）⇒ mapper crate **109/0**。另：门禁表的 Rust 判据原写"零 ignored"，实测 GBA 隔离那条是 **303 / 0 / 20 ignored**、`fceux11-utils` 是 **249 / 0 / 2 ignored** ⇒ 判据改为"**failed 不增**"并记录既有 ignored 基线。P3 的用例矩阵从 8 条补成**实际的 14 条**。⚠️ **仍未闭环**：R13 缺直接工件、R16（UNIF）无用例无变异腿、miri 未跑 ⇒ 三项一律标注**未实测**。 |
 
 
 

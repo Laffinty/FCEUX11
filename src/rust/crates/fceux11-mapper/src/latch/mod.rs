@@ -36,11 +36,23 @@
 //!   PRG-(NV)RAM, whatever the board's own default is (`Latch_Init:78-80`).
 //!   That is why UNROM — whose own default is "no WRAM" — ends up with 8 KiB
 //!   of WRAM on a NES 2.0 header that declares RAM.
-//! * **The "WRAM" state tag is asymmetric.** Legacy registers the WRAM as an
-//!   ex-state (`AddExState(WRAM, ..., "WRAM")`) only on the **non**-iNES-2
-//!   branch (`Latch_Init:116-126`); the NES 2.0 branch has no such tag
-//!   (`Latch_Init:83-115`). Rust must reproduce that split exactly, or the
-//!   savestate layout changes and old savestates stop loading.
+//! * **The "WRAM" state tag is asymmetric, and the asymmetry is C++-side
+//!   work.** Legacy registers the WRAM as an ex-state
+//!   (`AddExState(WRAM, ..., "WRAM")`) only on the **non**-iNES-2 branch
+//!   (`Latch_Init:116-126`); the iNES 2.0 branch has no such tag
+//!   (`Latch_Init:83-115`). `AddExState` / `addSaveGameBuf` are **engine APIs
+//!   that only C++ can call** (there is no `AddExState` op kind), so **Rust
+//!   does not implement this split** — Rust only decides
+//!   [`Latch::has_wram`]. The C++ init trampoline must reproduce the split
+//!   exactly, or the savestate layout changes and old savestates stop
+//!   loading.
+//! * **The two battery branches key on different fields.** Legacy's
+//!   non-iNES-2 branch registers the battery buffer when `info->battery` is
+//!   set (`Latch_Init:122-124`), while the iNES 2.0 branch registers it when
+//!   `info->battery_wram_size` is set (`Latch_Init:111-114`). The header
+//!   battery bit and the header PRG-NVRAM size are **different things**, so
+//!   the iNES 2.0 trampoline must not use [`LatchSpec::battery`] for that
+//!   decision.
 //! * **Bus conflict needs the bus.** Legacy `LatchWrite` computes
 //!   `latche = V & CartBR(A)` — it reads the bus *before* re-mapping. Rust
 //!   never touches the bus, so C++ reads `CartBR(A)` and hands the value in;

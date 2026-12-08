@@ -207,6 +207,24 @@ mod tests {
     }
 
     #[test]
+    fn the_latch_write_handler_id_is_one() {
+        // The C++ executor cannot see this constant: cbindgen emits Rust
+        // `const` items as `#define`, and `src/rust/build.rs`'s `extract_body`
+        // drops every `#define` while merging the per-crate headers into
+        // `fceux11_rust.h`.  The C++ side therefore uses the literal 1, and
+        // THIS assertion is what keeps the two from drifting apart.
+        assert_eq!(HANDLER_LATCH_WRITE, 1);
+    }
+
+    #[test]
+    fn the_cart_handler_ids_keep_their_frozen_values() {
+        // The mapper-0 ABI is frozen: its executor rejects any `aux` other
+        // than 0, so these must stay 0.
+        assert_eq!(HANDLER_CART_BR, 0);
+        assert_eq!(HANDLER_CART_BW, 0);
+    }
+
+    #[test]
     fn plan_op_layout_is_12_bytes() {
         // C++ reads this struct directly; a padding surprise would silently
         // misalign every op after the first.
