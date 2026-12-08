@@ -25,6 +25,7 @@
 #include "../ines.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.1: ColorDreamsCart, GnromCart
 #include "../mapper0_rust.h"       // v2.0.10 P4: mapper 0 lives in Rust now
+#include "../mapper_latch_rust.h"  // v2.1.1 datalatch P2: the Rust backend for 2/3/7/13
 
 FCEUX11_MAPPER_HOT static uint8 latche=0, latcheinit=0, bus_conflict=0;
 FCEUX11_MAPPER_HOT static uint16 addrreg0=0, addrreg1=0;
@@ -66,6 +67,11 @@ static void StateRestore(int version) {
 }
 
 static void Latch_Init(CartInfo *info, void (*proc)(void), uint8 init, uint16 adr0, uint16 adr1, uint8 wram, uint8 busc) {
+	// v2.1.1 datalatch P2: a live Rust latch context is released here, so the
+	// two backends leave the same amount of memory behind whichever order
+	// they are used in.  Legacy frees the previous WRAM by reassigning
+	// WRAM_owner below, so the Rust context has to die at the same point.
+	fceu11::LatchRustReleaseContext();
 	bus_conflict = busc;
 	latcheinit = init;
 	addrreg0 = adr0;
@@ -161,6 +167,12 @@ static void UNROMSync(void) {
 }
 
 void UNROM_Init(CartInfo *info) {
+	// v2.1.1 datalatch P2: the Rust backend is a temporary scaffold (P2 in,
+	// P4 out).  The dispatch lives here so the loader tables need no edit.
+	if (fceu11::latch_rust_backend_enabled()) {
+		fceu11::LatchRustInit(info, 2);
+		return;
+	}
 	Latch_Init(info, UNROMSync, 0, 0x8000, 0xFFFF, 0, info->ines2 && info->submapper == 2);
 }
 
@@ -173,6 +185,10 @@ static void CNROMSync(void) {
 }
 
 void CNROM_Init(CartInfo *info) {
+	if (fceu11::latch_rust_backend_enabled()) {
+		fceu11::LatchRustInit(info, 3);
+		return;
+	}
 	Latch_Init(info, CNROMSync, 0, 0x8000, 0xFFFF, 1, info->ines2 && info->submapper == 2);
 }
 
@@ -190,6 +206,10 @@ static void ANROMSync() {
 // wram=1 maps $6000-$7FFF as RAM so the blargg $6000 result protocol works
 // (header typically has no WRAM; this is emulator-side compatibility RAM).
 void ANROM_Init(CartInfo *info) {
+	if (fceu11::latch_rust_backend_enabled()) {
+		fceu11::LatchRustInit(info, 7);
+		return;
+	}
 	Latch_Init(info, ANROMSync, 0, 0x8000, 0xFFFF, 1, 0);
 }
 
@@ -229,6 +249,10 @@ static void CPROMSync(void) {
 }
 
 void CPROM_Init(CartInfo *info) {
+	if (fceu11::latch_rust_backend_enabled()) {
+		fceu11::LatchRustInit(info, 13);
+		return;
+	}
 	Latch_Init(info, CPROMSync, 0, 0x8000, 0xFFFF, 0, 0);
 }
 
@@ -585,6 +609,18 @@ void BMC11160_Init(CartInfo *info) {
 
 namespace fceu11 {
 
+// v2.1.1 datalatch P2: release the legacy file-scope WRAM.
+//
+// Legacy frees the previous WRAM on every latch load, by reassigning
+// WRAM_owner (a unique-owner assignment frees the old block).  The Rust
+// backend owns its own WRAM, so when it takes over the legacy one has to be
+// released explicitly — otherwise the two backends would leave different
+// amounts of memory behind, and the legacy WRAM would leak.
+void LatchReleaseLegacyWram() noexcept {
+	WRAM_owner.reset();
+	WRAM = nullptr;
+}
+
 // v1.8 Masonry Phase E.2 step 2a: UNROM/CNROM/ANROM/CPROM all read the
 // shared file-scope `latche` byte.  Capture: mapper_number + mirror +
 // WRAM (4 metadata bytes from CartStrategyA) + latche (1 byte) + padding
@@ -774,21 +810,41 @@ static MapperEntryRegister kNromRegister{
 // Phase D.11 re-enables the registration (was previously guarded by #if 0
 // pending a build break fix; the cart.h forward decl added in Phase D.11
 // closes the gap so the registration compiles cleanly).
+//
+// v2.1.1 datalatch P2: the factory picks the cart subclass by the backend
+// switch.  One Rust class serves all four boards (the board identity lives in
+// the Rust context), so the choice is binary.
 static MapperEntryRegister kUnromRegister{
     MapperEntry{2, "UNROM", &UNROM_Init,
-        [](Bus& bus) { return std::make_unique<UnromCart>(bus); }}
+        [](Bus& bus) -> std::unique_ptr<Mapper> {
+            if (latch_rust_backend_enabled())
+                return std::make_unique<RustLatchCart>(bus);
+            return std::make_unique<UnromCart>(bus);
+        }}
 };
 static MapperEntryRegister kCnromRegister{
     MapperEntry{3, "CNROM", &CNROM_Init,
-        [](Bus& bus) { return std::make_unique<CnromCart>(bus); }}
+        [](Bus& bus) -> std::unique_ptr<Mapper> {
+            if (latch_rust_backend_enabled())
+                return std::make_unique<RustLatchCart>(bus);
+            return std::make_unique<CnromCart>(bus);
+        }}
 };
 static MapperEntryRegister kAnromRegister{
     MapperEntry{7, "ANROM", &ANROM_Init,
-        [](Bus& bus) { return std::make_unique<AnromCart>(bus); }}
+        [](Bus& bus) -> std::unique_ptr<Mapper> {
+            if (latch_rust_backend_enabled())
+                return std::make_unique<RustLatchCart>(bus);
+            return std::make_unique<AnromCart>(bus);
+        }}
 };
 static MapperEntryRegister kCpromRegister{
     MapperEntry{13, "CPROM", &CPROM_Init,
-        [](Bus& bus) { return std::make_unique<CpromCart>(bus); }}
+        [](Bus& bus) -> std::unique_ptr<Mapper> {
+            if (latch_rust_backend_enabled())
+                return std::make_unique<RustLatchCart>(bus);
+            return std::make_unique<CpromCart>(bus);
+        }}
 };
 
 // v1.8 Masonry Phase E.2 step 9.1: ColorDreams (mapper 11) and GNROM
