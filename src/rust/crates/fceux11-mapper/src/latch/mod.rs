@@ -786,6 +786,40 @@ mod tests {
         }
     }
 
+    // -- plan capacity -----------------------------------------------------
+
+    #[test]
+    fn every_board_fits_the_plan_in_every_configuration() {
+        // The plan is a fixed 16-slot value; a plan that overflows would be
+        // silently truncated by an older executor, so the headroom is pinned
+        // here for all four boards x WRAM on/off x NES 2.0 on/off.
+        for board in [2u32, 3, 7, 13] {
+            for ines2 in [0u8, 1] {
+                for declared_ram in [0i32, 128] {
+                    let mut s = spec(board);
+                    s.ines2 = ines2;
+                    s.wram_size_hdr = declared_ram;
+                    let mut l = Latch::new(s).unwrap();
+                    let mut plan = Plan::new();
+                    l.power(&mut plan).unwrap();
+                    assert!(
+                        plan.len as usize <= crate::plan::MAX_PLAN_OPS,
+                        "board {board} ines2 {ines2} ram {declared_ram}: {} ops",
+                        plan.len
+                    );
+                    // The init phase is three ops at most, the write path is
+                    // the board's own sync (three ops at most).
+                    let mut plan = Plan::new();
+                    l.begin(&mut plan).unwrap();
+                    assert!(plan.len as usize <= crate::plan::MAX_PLAN_OPS);
+                    let mut plan = Plan::new();
+                    l.write(0x8000, 0x5A, 0x00, &mut plan).unwrap();
+                    assert!(plan.len as usize <= crate::plan::MAX_PLAN_OPS);
+                }
+            }
+        }
+    }
+
     // -- ownership ----------------------------------------------------------
 
     #[test]
@@ -795,6 +829,24 @@ mod tests {
         assert!(!p.is_null());
         l.write(0x8000, 0x33, 0x00, &mut Plan::new()).unwrap();
         assert_eq!(unsafe { *p }, 0x33, "the pointer sees the live byte");
+    }
+
+    #[test]
+    fn a_write_through_the_raw_pointer_is_visible_to_the_api() {
+        // This is what the C++ savestate loader does: it writes the restored
+        // byte straight into the registered "LATC" buffer, and the mapper
+        // must then re-apply the mapping for THAT value.
+        let mut l = Latch::new(spec(7)).unwrap();
+        let p = l.latche_ptr();
+        unsafe { *p = 0x2A };
+        assert_eq!(l.latche(), 0x2A, "the API sees the externally written byte");
+
+        let mut plan = Plan::new();
+        l.resync(&mut plan).unwrap();
+        // ANROM: PRG bank = latche & 0x0F = 0x0A, mirror = MI_0 + (latche>>4)&1
+        let ops = plan.as_slice();
+        assert_eq!(ops[0].b, 0x0A);
+        assert_eq!(ops[1].a, MIRROR_MODE_0 + ((0x2A >> 4) & 1));
     }
 
     #[test]

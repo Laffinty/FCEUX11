@@ -61,7 +61,12 @@
 //   2. last frame hash
 //   3. PRG window hash     — $8000-$FFFF through ARead, at power and at the end
 //   4. CHR window hash     — $0000-$1FFF through ARead, at power and at the end
-//   5. WRAM hash           — $6000-$7FFF through ARead (cases that have WRAM)
+//   5. $6000 window hash    — $6000-$7FFF through ARead (cases that have a
+//                             WRAM window).  NOTE: on the non-NES-2 path this
+//                             window is NOT the cart WRAM (the mapper never
+//                             maps it there) — it is whatever the engine's
+//                             page table holds.  The cart WRAM is pinned by
+//                             the savestate hash instead.
 //   6. mapper state body   — Cart::save_mapper_state(), 17 bytes
 //   7. savestate hash      — FCEUSS_SaveMS to memory
 //   8. nametable layout    — the PPU-visible vnapage[] mirror mode
@@ -367,7 +372,7 @@ struct Capture {
     uint32_t prg_window = 0;
     uint32_t chr_window = 0;
     uint32_t chr_ppu = 0;
-    uint32_t wram = 0;
+    uint32_t win6000 = 0;
     uint32_t state_body = 0;
     size_t   state_body_len = 0;
     uint32_t savestate = 0;
@@ -473,9 +478,19 @@ Capture run_once(const CaseSpec& spec, const std::string& rom_path, bool probe_w
     }
 
     if (probe_wram) {
+        // NOTE: this is the **$6000-$7FFF window**, not necessarily the cart's
+        // WRAM.  Only the boards whose sync emits
+        // `setprg8r(0x10, 0x6000, 0)` (CNROM) map the WRAM there; on the
+        // non-NES-2 path `SetupCartPRGMapping` only registers the chip, so
+        // the window keeps whatever `Bus::reset_mapping` put there (the
+        // open-bus `nothing` neighbourhood, src/bus.cpp:320-331).
+        // Measured 2026-12-08: CNROM option 1 reads all-0xFF at $6000
+        // (the WRAM), ANROM option 1 reads all-0x00 (NOT the WRAM).
+        // The cart WRAM itself is pinned by the savestate hash, which
+        // carries the "WRAM" ex-state.
         std::vector<uint8_t> wram(0x8000 - 0x6000);
         for (uint32_t a = 0x6000; a <= 0x7FFF; ++a) wram[a - 0x6000] = ARead[a](a);
-        c.wram = fnv1a(wram.data(), wram.size());
+        c.win6000 = fnv1a(wram.data(), wram.size());
     }
 
     if (fceu11::g_cart) {
@@ -580,7 +595,7 @@ struct GoldenCase {
     uint32_t prg_window = 0;
     uint32_t chr_window = 0;
     uint32_t chr_ppu = 0;
-    uint32_t wram = 0;
+    uint32_t win6000 = 0;
     uint32_t state_body = 0;
     size_t   state_body_len = 0;
     uint32_t savestate = 0;
@@ -616,8 +631,8 @@ bool parse_golden(const std::string& json, std::vector<GoldenCase>& out,
             std::strtoul(field_after(json, key, "chr_window").c_str(), nullptr, 16));
         c.chr_ppu = static_cast<uint32_t>(
             std::strtoul(field_after(json, key, "chr_ppu").c_str(), nullptr, 16));
-        c.wram = static_cast<uint32_t>(
-            std::strtoul(field_after(json, key, "wram").c_str(), nullptr, 16));
+        c.win6000 = static_cast<uint32_t>(
+            std::strtoul(field_after(json, key, "win6000").c_str(), nullptr, 16));
         c.state_body = static_cast<uint32_t>(
             std::strtoul(field_after(json, key, "state_body").c_str(), nullptr, 16));
         c.state_body_len = static_cast<size_t>(
@@ -804,7 +819,7 @@ int main() {
             out += "      \"prg_window\": \"" + hex8(c.prg_window) + "\",\n";
             out += "      \"chr_window\": \"" + hex8(c.chr_window) + "\",\n";
             out += "      \"chr_ppu\": \"" + hex8(c.chr_ppu) + "\",\n";
-            out += "      \"wram\": \"" + hex8(c.wram) + "\",\n";
+            out += "      \"win6000\": \"" + hex8(c.win6000) + "\",\n";
             out += "      \"state_body\": \"" + hex8(c.state_body) + "\",\n";
             out += "      \"state_body_len\": " + std::to_string(c.state_body_len) + ",\n";
             out += "      \"savestate\": \"" + hex8(c.savestate) + "\",\n";
@@ -830,10 +845,10 @@ int main() {
                "   review it, then copy it over by hand)\n", kGoldenPath);
         for (size_t i = 0; i < caps.size(); ++i) {
             const Capture& c = caps[i];
-            printf("  %-3s frame=%s prg=%s chrppu=%s wram=%s ss=%s/%zu batt=%u/%u mirror=%s->%s\n",
+            printf("  %-3s frame=%s prg=%s chrppu=%s win6000=%s ss=%s/%zu batt=%u/%u mirror=%s->%s\n",
                    c.id.c_str(), hex8(c.frame_stream).c_str(),
                    hex8(c.prg_window).c_str(), hex8(c.chr_ppu).c_str(),
-                   hex8(c.wram).c_str(), hex8(c.savestate).c_str(),
+                   hex8(c.win6000).c_str(), hex8(c.savestate).c_str(),
                    c.savestate_len, c.battery_cartinfo, c.battery_cart,
                    c.mirror_power.c_str(), c.mirror_final.c_str());
             printf("       state(%zu) =", c.state_body_len);
@@ -883,7 +898,7 @@ int main() {
         if (c.prg_window != g->prg_window) diff_bytes("PRG window", c.prg, c.prg);
         expect_eq("CHR window (CPU side)", c.chr_window, g->chr_window);
         expect_eq("CHR window (PPU side)", c.chr_ppu, g->chr_ppu);
-        if (c.wram != 0 || g->wram != 0) expect_eq("WRAM hash", c.wram, g->wram);
+        if (c.win6000 != 0 || g->win6000 != 0) expect_eq("$6000 window hash", c.win6000, g->win6000);
         expect_len("state body length", c.state_body_len, g->state_body_len);
         expect_eq("state body hash", c.state_body, g->state_body);
         expect_len("savestate length", c.savestate_len, g->savestate_len);
