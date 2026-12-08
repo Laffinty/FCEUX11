@@ -663,14 +663,22 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    - iNES2 / 非 iNES2 的 **"WRAM" 标签分叉**（核心层断言）；
    - `power` 复位 `latche`，`resync` 不复位（**两条腿都要**）。
 
-**出口（r4 精确化）**：
+**出口（r4 精确化，r5 按实际改动修正）**：
 
-| 判据 | 命令 / 读数 |
-|---|---|
-| **C++ 侧一行未动** | `git diff --stat -- 'src/' ':!src/rust'` **为空**（Rust crate 就在 `src/rust/` 下，故要排除它；本 pathspec 已实测） |
-| Rust 单测全绿 | `cargo test --all-targets -p fceux11-mapper --manifest-path src/rust/Cargo.toml` |
-| 全量门禁不回归 | `ctest --test-dir build -LE perf` **58/58**；CI 同款 `cargo test --all-targets -p gba-core -p … -p fceux11-mapper` |
-| 既有 Rust 零改动 | `plan.rs` / `state.rs` / `nrom.rs` / `ffi.rs` / `lib.rs` **零改动**（mapper 0 零回归） |
+| 判据 | 命令 / 读数 | r5 实测 |
+|---|---|---|
+| **C++ 侧一行未动** | `git diff --stat -- 'src/' ':!src/rust'` **为空**（Rust crate 就在 `src/rust/` 下，故要排除它；本 pathspec 已实测） | ✅ **空** |
+| **mapper 0 三个文件零改动** | `git diff --stat -- .../nrom.rs .../state.rs .../ffi.rs` **为空** | ✅ **空** |
+| **`plan.rs` 只增不改** | 只允许**新增** `HANDLER_LATCH_WRITE = 1`（既有 13 个 op kind 的编号与语义一字不动；`HANDLER_CART_BR`/`HANDLER_CART_BW` 仍为 0） | ✅ **+11 行（1 常量 + 注释）** |
+| **`lib.rs` 只增声明** | 只允许新增 2 行 `pub mod` + 模块图条目 | ✅ **+5 行** |
+| Rust 单测全绿 | `cargo test --all-targets -p fceux11-mapper` | ✅ **105/0**（原 43 + 新 62） |
+| 全量门禁不回归 | `ctest --test-dir build -LE perf` **58/58**；CI 同款 `cargo test --all-targets -p gba-core -p … -p fceux11-mapper` | 见 §五 |
+
+> ⚠️ **r4 写的"`plan.rs` / `lib.rs` 零改动"在 r5 被自己推翻**：它们**必须**动
+> （前者要加第三个 handler id，否则 latch 写处理器没有编号可用；
+> 后者要声明两个新模块）。**修正为"只增不改"**，并已按上表实测。
+> 这是本批第二次出现"计划写得比现实乐观"⇒ **P2 起，出口判据一律先写"允许的改动范围"，
+> 再写"必须为空的检查"**，不要写"零改动"这种绝对句。
 
 ### P2 · C++ 执行器 + trampoline + 临时后端开关（默认 legacy）
 
@@ -887,6 +895,8 @@ P0 期间 U2 一度"装不上"，根因是**我自己的测试把 PRG-RAM 移位
 | **r2** | 2026-12-08 | **业主裁决：Q1 = C（共享核心 + 四块板各一个独立模块）· Q2 = 同批一次迁完 · Q3 = 全局一个开关。** P0 落地：新门禁 `mapper_latch_golden_test`（12 用例 / 153 断言）+ 冻结指纹 `golden_mapper_latch_fingerprint.json`，**两次捕获逐字节一致**。P0 期间实测钉死四件事（§四 P0）：bus conflict 生效可观测、存档标签分叉体现在存档长度、iNES2 强制 WRAM 生效、**CHR 探针必须走 PPU `$2007` 而非 CPU 读窗口**。⚠️ r2 当时把"NES 2.0 头字段偏移一个字节"记成了**加载器缺陷** —— 该结论在 r3 被推翻（见下）。 |
 | **r3** | 2026-12-08 | **顾问审校 P0 产出，四条意见全部落实**：① **推翻 r2 的 §8.6** —— 用业主本地 NESdev 快照（`NES 2.0 - NESdev Wiki.html`）逐条核对后确认：byte 10 = PRG-(NV)RAM、byte 11 = CHR-(NV)RAM、移位公式 `64 << shift`、指数-乘数公式 `2^E*(MM*2+1)` **本仓全部与规范逐字一致**；U2 装不上是**我的测试把 PRG-RAM 写进了 byte 9**，加载器的行为是对的 ⇒ §8.6 改写为"自我纠错 + 一条**未实测**的窄观察（byte 9 高半字节的触发条件，PRG 分支判低位而 CHR 分支判高位）"，**不再声称加载器有缺陷**。② **补电池用例**：新增 C5（非 iNES2 的 `battery` 分支）与 C6（iNES2 的 `battery_wram_size` 分支），并加**电池登记相位探针**（`CartInfo::SaveGame.size()` + `Cart::save_games().size()`）⇒ 实测 legacy 两例均 **1/0**（只落 `CartInfo::SaveGame`）⇒ 钉住"init 期登记"。③ **补 R13**（PPU `$2007` 探针只在本机验过稳定性，CI 未验，首次 CI 红须先查探针再查实现）与 **R14**（parity 只证 Rust==legacy，不证 legacy==规范）。④ 上游快照 `fceux-master` 已不在本机，无法与上游逐字比对 ⇒ 一切以本地 NESdev 快照为准。**P0 收口读数**：14 用例 / **207 断言全绿**、两次捕获逐字节一致、`ctest -LE perf` **58/58**、变异腿 V1 **202/5** 与 V2 **197/10**（14 用例指纹下重测）、legacy 源码 `git diff` 为空。 |
 | **r4** | 2026-12-08 | **CI 绿**（F11QA #186 = success，44.9 分钟；Deploy Pages #433 = success）。**顾问复审提出 6 条，全部落实**：① **"R13 已关闭"是未经证实的** —— 实测 `f11qa.yml:395` 的 ctest 步骤是 CMake 驱动的全量 `-LE perf` 且为严格版、job 绿 ⇒ 推理链完整，但 `output.summary` 为空、`/actions/jobs/{id}/steps` 对匿名返回空、job 日志需 admin ⇒ **"该测试 Passed"的直接工件读不到** ⇒ R13 降级为"**实质关闭 / 直接工件待 admin 复核**"。② **规模分母数错**：`_Init` 出现次数（270）≠ 表行数 ⇒ 真实 **236 行**（iNES **221** + UNIF/UNL 15），金标 **152** 块 ⇒ 新登记 R15（引用百分比必须写明分母）。③ **P1 设计未经顾问评审**（顾问连续三次空返回）⇒ §四 P1 改为"**我的记录与推理，非顾问裁决**"，并把设计定稿（核心不表驱动 / ABI 只一份 8 符号 / WRAM 由 Rust 拥有但**引擎登记必须在 init 相位**）+ 出口判据精确化（`git diff --stat -- 'src/' ':!src/rust'` 为空）。④ **捕获模式曾会就地覆盖已提交基线** ⇒ 已硬化：`FCEUX11_LATCH_GOLDEN_CAPTURE=1` 改写**候选文件** `golden_mapper_latch_fingerprint.captured.json`（并入 `.gitignore`），**基线永不被覆盖**（实测捕获前后基线 SHA256 不变）。⑤ **P3 的第三条变异腿（电池登记相位）预期读数写死**：V3 = 把 `addSaveGameBuf` 从 init 挪到 power ⇒ **205 passed / 2 failed**，红点必须**恰好**是 C5/C6 的 `battery (Cart)`（1/0 → 1/1）。⑥ `FCEUX11_LATCH_GOLDEN_CAPTURE` 经查**只出现在测试源码**，`f11qa.yml` 与 `tests/CMakeLists.txt` 都没有 ⇒ CI 不会触发覆盖。 |
+| **r5** | 2026-12-08 | **P1 完成**。Rust 侧新增 `latch/`（共享核心 `mod.rs` + **四个独立板模块** `uxrom/cnrom/axrom/cprom`）与 `ffi_latch.rs`（8 个 C ABI 符号）。**C++ 侧一行未动**（`git diff --stat -- 'src/' ':!src/rust'` 为空）、mapper 0 的 `nrom.rs`/`state.rs`/`ffi.rs` **零改动**、`plan.rs` **仅 +11 行**（新增 `HANDLER_LATCH_WRITE = 1`）、`lib.rs` **仅 +5 行**（2 个 `pub mod` + 模块图）。**读数**：mapper crate **105/0**（原 43 + 新 62）；CI 同款 Rust 全量（10 crate）**全部 0 failed**；GBA 隔离 **303/0**；C++ 全量构建 **exit 0**（1099 目标，cbindgen 生成头未破坏 C++）；`ctest -LE perf` **58/58**。**cbindgen 生成头已含 8 个新符号**，`LatchSpec`/`LatchInit` 为干净 C 兼容布局 ⇒ P2 可直接调用。**过程中我自己踩的三个坑**：`LatchInit` 尺寸算成 32（实际 **40**，`latche_ptr` 的 8 字节对齐插洞）；一条单测在 `close` 后又用裸指针 ⇒ use-after-free（改用 `close()` 方法不 free）；`8192 & 0xFF` 在 u8 上下文里字面量越界。⚠️ **r4 写的"plan.rs / lib.rs 零改动"被自己推翻**（它们必须动）⇒ 出口判据改为"**只增不改**"，并立规矩：**P2 起，出口判据先写"允许的改动范围"再写"必须为空的检查"，不写"零改动"这种绝对句**。 |
+
 
 
 > ⚠️ 本计划坐标以 `main` @ `4219b80` 为准；**过期以源码为准**。

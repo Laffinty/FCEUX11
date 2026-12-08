@@ -54,6 +54,17 @@ pub const HANDLER_CART_BR: u8 = 0;
 /// Handler id for the shared C++ `CartBW` write handler.
 pub const HANDLER_CART_BW: u8 = 0;
 
+/// Handler id for the latch family's own write handler.
+///
+/// The latch boards install this instead of `CartBW` on their `$8000-$FFFF`
+/// window: it forwards the write to the mapper (which computes the new latch
+/// value and hands back a plan) and the executor applies that plan.
+///
+/// **Additive only.** `HANDLER_CART_BR` and `HANDLER_CART_BW` keep their
+/// existing values, because the mapper-0 ABI is frozen — an older C++
+/// executor built against the old table must keep working.
+pub const HANDLER_LATCH_WRITE: u8 = 1;
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

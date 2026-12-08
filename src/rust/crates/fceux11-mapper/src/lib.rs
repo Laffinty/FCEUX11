@@ -16,8 +16,13 @@
 //! * [`nrom`] — mapper 0's state machine (spec, WRAM ownership, power plan).
 //! * [`state`] — the 16-byte mapper-state body, byte-for-byte with C++.
 //! * [`ffi`] — the `extern "C"` surface and its ownership rules.
+//! * [`latch`] — the datalatch family (mappers 2/3/7/13): one shared core
+//!   plus four independent board modules.
+//! * [`ffi_latch`] — the datalatch family's `extern "C"` surface.
 
 pub mod ffi;
+pub mod ffi_latch;
+pub mod latch;
 pub mod nrom;
 pub mod plan;
 pub mod state;
