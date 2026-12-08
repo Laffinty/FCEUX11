@@ -14,7 +14,7 @@
 | [cpu.md](cpu.md) | 6502/RP2A03 原理、指令表生成架构、周期账目、中断模型、非官方指令、已知近似 | 改 CPU、排查 CPU 时序 |
 | [ppu.md](ppu.md) | 2C02 原理、双引擎（scanline/dot）架构、渲染管线、Loopy scroll、quirk 与魔数 | 改渲染、调 PPU 精度 |
 | [apu.md](apu.md) | 五通道原理、帧计数器精度模型、DMC、混音公式、扩展音频 ABI | 改音频、调 APU 时序 |
-| [cartridge.md](cartridge.md) | iNES/NES 2.0/UNIF、mapper 双注册制、MMC1/MMC3/UxROM 实现要点、MMC3 IRQ 与 A12 | 加 mapper、改加载器 |
+| [cartridge.md](cartridge.md) | iNES/NES 2.0/UNIF、mapper 双注册制、**UxROM/CNROM/AxROM/CPROM 的 NESdev 规格要点（含 bus conflict 的 submapper 语义）+ 与本仓实现的逐条对照（含 4 处偏差）**、MMC1/MMC3 实现要点、MMC3 IRQ 与 A12、**NESdev 页面快照出处表（不必再下载）** | 加 mapper、改加载器、核对硬件规格 |
 | [constants.md](constants.md) | **模数与经验常数总表**：时钟频率、帧时序、APU 序列、混音公式、行为性魔数、性能约束 | 写代码/review 前速查 |
 | [precision.md](precision.md) | 精度治理：已知失败面及根因、黄金回归体系、**禁忌清单**、纪律规则、调查数据索引 | 动任何时序代码**之前必读** |
 | [F11QA.md](F11QA.md) | F11QA 测试框架：双通道、口径、CI 数字回填纪律、迁移指南 | 测试体系、CI 门禁 |
@@ -54,5 +54,6 @@
 - NESdev Wiki（nesdev.org，CC BY-SA）：PPU rendering / frame timing / scrolling /
   registers / sprite evaluation / OAM / power-up state；CPU / CPU interrupts /
   unofficial opcodes / power-up state / Cycle reference chart；APU 及其子页；
-  iNES / NES 2.0 / UNIF / MMC1 / MMC3 / UxROM。
+  iNES / NES 2.0 / UNIF / MMC1 / MMC3 / **UxROM / CNROM / AxROM / CPROM**。
+  **本地快照与版本号见 [cartridge.md](cartridge.md) §3.1（不必重新下载）**。
 - FCEUX11 源码与历史调查数据（`docs/history/`），仓库内部，随代码演进。

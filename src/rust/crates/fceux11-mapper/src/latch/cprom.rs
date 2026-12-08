@@ -15,6 +15,17 @@
 //!
 //! CPROM is the only board in the family that switches **4 KiB** CHR banks,
 //! and it has no WRAM and no bus conflict.
+//!
+//! The "4 KiB banks, `$0000` fixed" part matches the NESdev spec exactly
+//! (4 KiB CHR-RAM, four banks, `$0000-$0FFF` fixed, `$1000-$1FFF` swappable).
+//!
+//! # Deviation from the NESdev spec (D4 — registered, NOT a design choice)
+//!
+//! The spec says CPROM is **"Subject to bus conflicts: Yes"**.  Legacy passes
+//! `busc = 0` (`Latch_Init` in `datalatch.cpp:232`), so CPROM never emulates
+//! bus conflicts.  This module reproduces the legacy behaviour, because the
+//! port's contract is byte-for-byte parity with legacy, not conformance to the
+//! spec.  See `docs/tech/cartridge.md` §2.5 and the migration plan's §8.7.
 
 use crate::latch::{LatchBoard, LatchSpec};
 use crate::plan::{OpKind, Plan, PlanFull, PlanOp};

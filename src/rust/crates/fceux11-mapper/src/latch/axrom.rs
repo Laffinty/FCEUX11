@@ -25,6 +25,22 @@
 //! the old window swallowed the blargg `$6000` result-protocol writes. That is
 //! a fixed historical defect; this module reproduces the current behaviour and
 //! must not reintroduce the old window.
+//!
+//! # Deviations from the NESdev spec (D2 / D3 — registered, NOT design choices)
+//!
+//! * **D2 — PRG RAM.** The spec says AxROM has **no** PRG RAM.  Legacy gives
+//!   the board 8 KiB anyway (`Latch_Init` called with `wram = 1`), because the
+//!   blargg `$6000` result protocol needs a RAM window at `$6000-$7FFF`.
+//!   Reproduced as-is.
+//! * **D3 — bus conflicts.** The spec says NES 2.0 **submapper 2** means
+//!   AND-type bus conflicts for AxROM (submapper 0 = unknown, 1 = none).
+//!   Legacy passes `busc = 0` for every AxROM, so conflicts are never
+//!   emulated here.  (The physical ANROM board has a 74HC02 that disables the
+//!   PRG ROM during writes, so it genuinely has none — but AMROM/AOROM do.)
+//!
+//! Both reproduce the legacy behaviour on purpose: the port's contract is
+//! byte-for-byte parity, not spec conformance.  See
+//! `docs/tech/cartridge.md` §2.5 and the migration plan's §8.7.
 
 use crate::latch::{LatchBoard, LatchSpec, MIRROR_MODE_0};
 use crate::plan::{OpKind, Plan, PlanFull, PlanOp};

@@ -846,6 +846,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | **R16**（r6） | **UNIF 装载路径零覆盖**：`src/unif_bmap.h` 把 ANROM / CNROM / CPROM / UNROM / UOROM 都指向**同一批 Init 函数** ⇒ Rust 路径**天然**覆盖 UNIF，但**14 个指纹 ROM 全是 iNES** ⇒ UNIF 侧**没有任何 parity 锚** | P2 的 trampoline 是同一套 ⇒ UNIF 自动受益；UNIF 的 `info->ines2` 为假 ⇒ 走"非 iNES2"分支（无 `setprg8r(0x10,0x6000,0)`、注册 "WRAM" 标签） | **P3 必须补一个 UNIF 用例**（或明确登记为覆盖缺口并写明后果）。⚠️ mapper 0 已有先例：**UNIF 板级生命周期被顶**（§7.1，业主裁决"保持等价"）⇒ UNIF 侧**不要顺手修** |
 | **R17**（r6） | **`$6000` 窗口在非 iNES2 路径上**不是卡带 WRAM**：实测（2026-12-08）CNROM option 1 读 `$6000` 得全 `0xFF`（= WRAM），ANROM option 1 读全 `0x00`（**≠ WRAM**）⇒ 因为 `Bus::setup_prg_mapping`（`src/bus.cpp:545-573`）**只注册 chip、不装窗口**，而 `Bus::reset_mapping`（`src/bus.cpp:320-331`）把未映射页指向 `nothing` 相邻静态区 | 指纹字段已由 `wram` 改名为 **`win6000`**（**数值逐位比对完全一致**，只改键名）；卡带 WRAM 本身由**存档哈希**（"WRAM" ex-state）钉住 | **P2 的 C++ 侧必须照抄这个不对称**：非 iNES2 路径**不得**发 `setprg8r(0x10,0x6000,0)`（Rust 的 `begin()` 已经是对的：iNES2 发 3 个 op、其余 0 个 ⇒ 天然 parity） |
 | **R18**（r6） | **`HANDLER_LATCH_WRITE` 到不了 C++ 侧**：cbindgen 把 `pub const` 发成 `#define`，而 `src/rust/build.rs` 的 `extract_body` **丢掉所有 `#define`** ⇒ 生成头里查不到该常量 | P2 的执行器用**字面量 1** + 注释指回 `plan.rs`；**真正的守卫是冻结指纹**（handler id 对不上 ⇒ latch 写不生效 ⇒ 指纹必红） | Rust 侧加 `HANDLER_LATCH_WRITE == 1` 的断言，把这个数字钉在 Rust 一侧 |
+| **R19**（r8） | **本仓有 4 处与 NESdev 规格不一致**（D1–D4，见 §8.7）：CNROM 的 PRG-RAM 布局、AxROM/CPROM 的 bus conflict 支持 | 按 parity-first **一律不改**；已在 `docs/tech/cartridge.md` §2.5 登记对照表，Rust 侧注释同步标注 | 若将来要"按规范修正" ⇒ **另立专项**（改行为 ⇒ 重跑期望值评审 + 发版），**不在本批** |
 
 **总 kill criterion**：若 P3 的 A/B 出现**任何**无法用"机械且可证明等价"的改动消除的差异，
 **停止本批**，把差异登记为独立缺陷，回到 P0 重新评估范围。
@@ -854,17 +855,19 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 
 ## 八、登记项（本批不做，但不许忘）
 
-### 8.1 NESdev 四个 mapper 专页未取得
+### 8.1 【r8 已关闭】NESdev 四个 mapper 专页：**已取得并已固化进知识库**
 
-`https://www.nesdev.org/wiki/UNROM|CNROM|AxROM|CPROM` 直连与经代理
-`http://127.0.0.1:7897` 均 **HTTP 403**（Cloudflare 整站拦）。
-本地快照 `C:\Users\ikrx2\Desktop\新建文件夹\Mapper - NESdev Wiki.html`
-只是 **mapper 编号索引**（000…255 链接表），**不含特性表**。
+**取得过程**：直连与经代理 `http://127.0.0.1:7897` 均 **HTTP 403**（Cloudflare 整站拦）
+⇒ 2026-12-08 由业主下载到 `C:\Users\ikrx2\Desktop\新建文件夹\`（仓库外）：
+`UxROM`（含 UNROM 家族）、`CNROM`、`AxROM`、`CPROM`、`UNIF`、`MMC1`、`MMC3`。
+⚠️ **UNROM 的页面在 NESdev 上叫 `UxROM`**（`UNROM` 会重定向过去）。
 
-⇒ **需要业主下载这四页**（此前下载 NROM / iNES / NES 2.0 / Mapper 四页成功过）。
-**不阻塞本批**（parity 目标是现有 C++ 行为，权威页仅作交叉核对），**P4 前补齐即可**。
-若届时发现权威页与本仓行为**不一致** ⇒ 那是**另一个立项**（"按规范修正"），
-**不在本批**。
+**已固化**（**下次不用重新下载**）：知识条目进
+`docs/tech/cartridge.md` §1.5（四个 latch 家族的规格要点，含 bus conflict 的
+submapper 语义表）+ §2.5（与本仓实现的逐条对照）+ §3.1（各页 oldid / 编辑日期 /
+本地文件名）。**仓库只留 md**，HTML 快照留在仓库外。
+
+**交叉核对结论：7 处一致 + 4 处偏差** ⇒ 偏差清单见 §8.7，**本批一律不改**。
 
 ### 8.2 C++ 注释错误：`// 21 bytes`（实为 17）
 
@@ -920,6 +923,31 @@ P0 期间 U2 一度"装不上"，根因是**我自己的测试把 PRG-RAM 移位
 也不排除是刻意为之。⇒ **登记为待核项**，若要核须另立小专项（与本批无关，
 不属 mapper 面）。**本批不动它。**
 
+### 8.7 【r8】NESdev 规格 vs 本仓现状：7 处一致 + **4 处偏差（D1–D4）**
+
+来源：NESdev `UxROM`(oldid 24147) / `CNROM`(24774) / `AxROM`(24152) / `CPROM`(1200)，
+逐条核对表见 `docs/tech/cartridge.md` §2.5。
+
+**一致（7 处）**：① UxROM 的 `$8000` 可切 / `$C000` 固定末 bank；② submapper 2 =
+AND 型冲突（我们的 `ines2 && submapper==2` 规则**与规范逐字一致**）；③ 冲突定义为
+"V & 被写地址处的 PRG-ROM 内容"（= 我们的 `V & CartBR(A)`）；④ AxROM 整段 32K 可切；
+⑤ AxROM 的 bit4 选 single-screen A/B；⑥ CPROM 的 4K CHR 四 bank、`$0000` 固定；
+⑦ CPROM 的 16 KiB CHR RAM 覆盖。
+
+**偏差（4 处，一律不改）**：
+
+| # | 规范 | 本仓（legacy） | 性质 |
+|---|---|---|---|
+| **D1** | CNROM 的 PRG-RAM **仅 Hayauchi Super Igo** 有 2 KiB，且**镜像三次** | 恒给 **8 KiB 线性** WRAM | legacy **有意**（Hayauchi 兼容）；代价：`$6800` 以后不再镜像 |
+| **D2** | AxROM 的 PRG RAM **None** | 恒给 8 KiB（`wram=1`） | legacy **有意**（blargg `$6000` 结果协议需要 RAM 窗口） |
+| **D3** | AxROM 的 submapper 2 = AND 型冲突 | `busc = 0` ⇒ 恒不模拟 | 实体 ANROM 确无冲突，但 AMROM/AOROM 有 |
+| **D4** | CPROM **恒有** bus conflict | `busc = 0` ⇒ 恒不模拟 | 规范明写 "Subject to bus conflicts: Yes" |
+
+⇒ **处置口径**：本批是 **parity-first（与 legacy 逐字节一致）**，"按规范修正"会改行为
+⇒ 要另立专项、改期望值、走发版评审。⇒ **登记不改**（R19）。
+⇒ ⚠️ 但这四条**必须写进 Rust 侧的注释**：否则下一个读 Rust 代码的人会以为
+"恒不模拟 CPROM/AxROM 冲突"是设计选择，而不是历史遗留。
+
 ---
 
 ## 九、变更记录
@@ -933,6 +961,8 @@ P0 期间 U2 一度"装不上"，根因是**我自己的测试把 PRG-RAM 移位
 | **r5** | 2026-12-08 | **P1 完成**。Rust 侧新增 `latch/`（共享核心 `mod.rs` + **四个独立板模块** `uxrom/cnrom/axrom/cprom`）与 `ffi_latch.rs`（8 个 C ABI 符号）。**C++ 侧一行未动**（`git diff --stat -- 'src/' ':!src/rust'` 为空）、mapper 0 的 `nrom.rs`/`state.rs`/`ffi.rs` **零改动**、`plan.rs` **仅 +11 行**（新增 `HANDLER_LATCH_WRITE = 1`）、`lib.rs` **仅 +5 行**（2 个 `pub mod` + 模块图）。**读数**：mapper crate **105/0**（原 43 + 新 62）；CI 同款 Rust 全量（10 crate）**全部 0 failed**；GBA 隔离 **303/0**；C++ 全量构建 **exit 0**（1099 目标，cbindgen 生成头未破坏 C++）；`ctest -LE perf` **58/58**。**cbindgen 生成头已含 8 个新符号**，`LatchSpec`/`LatchInit` 为干净 C 兼容布局 ⇒ P2 可直接调用。**过程中我自己踩的三个坑**：`LatchInit` 尺寸算成 32（实际 **40**，`latche_ptr` 的 8 字节对齐插洞）；一条单测在 `close` 后又用裸指针 ⇒ use-after-free（改用 `close()` 方法不 free）；`8192 & 0xFF` 在 u8 上下文里字面量越界。⚠️ **r4 写的"plan.rs / lib.rs 零改动"被自己推翻**（它们必须动）⇒ 出口判据改为"**只增不改**"，并立规矩：**P2 起，出口判据先写"允许的改动范围"再写"必须为空的检查"，不写"零改动"这种绝对句**。 |
 | **r6** | 2026-12-08 | **顾问复审 P1 产出，6 条全部落实**，其中两条是**我的实质错误**：① **"WRAM 存档标签的不对称分叉写在 Rust 核心里"是错的** —— `AddExState` / `addSaveGameBuf` 是**只有 C++ 能调的引擎 API**（`plan.rs` 的 13 个 op kind 里没有 `AddExState`）⇒ Rust 核心只负责**决定 `wram_enabled`**（含 iNES2 强制规则），**"哪个分支注册 WRAM 标签"是 P2 的 C++ 侧规则**。⇒ P1 提交信息里的那句话作废，以本条为准。② **ANROM 的 `$6000` 窗口没有 plan op** ⇒ 实测查清：`Bus::setup_prg_mapping`（`src/bus.cpp:545-573`）**只注册 chip、不装窗口**；legacy 只在 **iNES2 分支**发 `setprg8r(0x10,0x6000,0)` ⇒ **非 iNES2 路径的 `$6000` 读的是 `reset_mapping` 指向的 `nothing` 相邻静态区**（`src/bus.cpp:320-331`）。实测佐证：CNROM option 1 读全 `0xFF`（= WRAM）、ANROM option 1 读全 `0x00`（≠ WRAM）⇒ ⇒ **Rust 侧仍可自己持有 WRAM**（P1 设计成立），且 `begin()` 与 legacy 逐条一致（iNES2 发 3 op、其余 0 op）⇒ 天然 parity。**但指纹字段名有误导** ⇒ 已把 `wram` 改名 **`win6000`**（**数值逐位比对完全一致**，只改键名），卡带 WRAM 本身由**存档哈希**钉住。③ **UNIF 零覆盖**（`src/unif_bmap.h` 把 ANROM/CNROM/CPROM/UNROM/UOROM 指向同一批 Init）⇒ Rust 路径天然覆盖 UNIF，但指纹是纯 iNES ⇒ 登记 **R16**。④ **`HANDLER_LATCH_WRITE` 到不了生成头**（cbindgen 发 `#define`，`build.rs` 的 `extract_body` 丢 `#define`）⇒ 登记 **R18**：P2 用字面量 1，守卫靠冻结指纹。⑤ **`latche_ptr` 别名**：补 Rust 单测"经裸指针写入 ⇒ API 可见"（模拟存档加载器写回）⇒ **miri 未跑**（本机无 nightly/miri 环境，标注为未实测）。⑥ 补 **`MAX_PLAN_OPS` 余量单测**（4 板 × WRAM 开关 × NES2 开关 ⇒ `power()` 为 `Ok` 且 `plan.len <= 16`）。**读数**：mapper crate **107/0**（+2 新单测）；指纹改名后 **207/207** 全绿、**数值逐位一致**。 |
 | **r7** | 2026-12-08 | **顾问复审第 5 轮**：P2 专项评审**连续两轮没有给出**（返回的是同一份"未决项清单"）⇒ 按顾问自己的指示，**先写下 P2 的全部决策并标注"未经评审"**（§四 P2 的决策表 + 出口判据）。顾问这轮的三条实质意见全部落实：① **电池两条分支判的是不同字段** —— legacy 非 iNES2 分支用 `info->battery`（`:122-124`）、iNES2 分支用 `info->battery_wram_size`（`:111-114`）⇒ **iNES2 的 trampoline 不得用 `LatchInit.battery`**（那是头的电池位）⇒ 已写进 P2 决策表，并同步改进 Rust 侧文档注释。② **`latch/mod.rs` 的文档还在说"Rust 复刻 WRAM 标签分叉"** ⇒ 已改写为"**该分叉是 C++ 侧工作**（`AddExState`/`addSaveGameBuf` 只有 C++ 能调），Rust 只决定 `wram_enabled`"；计划 §四 P1 的单测清单里同一条错误表述也一并修正。③ **R18 声称的 `HANDLER_LATCH_WRITE == 1` 断言此前只写在计划里、没真加** ⇒ **现已补上**（`plan.rs` 两条新断言：latch handler id == 1、cart handler id 仍为 0）⇒ mapper crate **109/0**。另：门禁表的 Rust 判据原写"零 ignored"，实测 GBA 隔离那条是 **303 / 0 / 20 ignored**、`fceux11-utils` 是 **249 / 0 / 2 ignored** ⇒ 判据改为"**failed 不增**"并记录既有 ignored 基线。P3 的用例矩阵从 8 条补成**实际的 14 条**。⚠️ **仍未闭环**：R13 缺直接工件、R16（UNIF）无用例无变异腿、miri 未跑 ⇒ 三项一律标注**未实测**。 |
+| **r8** | 2026-12-08 | **NESdev 页面已取得并固化进知识库**（业主下载 UxROM / CNROM / AxROM / CPROM / UNIF / MMC1 / MMC3；⚠️ **UNROM 的页面在 NESdev 上叫 `UxROM`**）。知识进 `docs/tech/cartridge.md` §1.5（四个 latch 家族的规格要点 + **bus conflict 的 submapper 语义表**）+ §2.5（与本仓逐条对照）+ §3.1（各页 oldid / 编辑日期 / 本地文件名）⇒ **下次不用重新下载**；README 索引与来源声明同步。**§8.1 关闭**。**交叉核对结论：7 处一致 + 4 处偏差** ⇒ 新增 **§8.7**（D1–D4 清单与处置口径）与 **R19**：D1 CNROM 的 PRG-RAM 布局（规范：仅 Hayauchi 有 2 KiB 且镜像三次；本仓：恒 8 KiB 线性）· D2 AxROM 的 PRG RAM（规范：None；本仓：恒 8 KiB，为 blargg `$6000` 协议）· D3 AxROM 的 submapper 2 冲突（规范：AND 型；本仓：恒不模拟）· D4 CPROM 的冲突（规范：恒有；本仓：恒不模拟）⇒ **一律不改**（parity-first），但**必须写进 Rust 侧注释**，免得后人误以为是设计选择。另：**submapper 2 = AND 型冲突**这条证实了我们的 `bus_conflict = ines2 && submapper==2` **与规范逐字一致**；CNROM 的"冲突 = V & 被写地址处的 PRG-ROM 内容"也证实了 `V & CartBR(A)` 的写法；AxROM 的"整段 32K 可切"与"bit4 选 single-screen A/B"、CPROM 的"4K 四 bank、`$0000` 固定"全部与本仓一致。 |
+
 
 
 

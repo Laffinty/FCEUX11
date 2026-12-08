@@ -16,6 +16,20 @@
 //!
 //! CNROM is the first board in the family with WRAM by default, and its
 //! `sync` is the only one that maps the WRAM chip on every update.
+//!
+//! # Deviation from the NESdev spec (D1 — registered, NOT a design choice)
+//!
+//! The NESdev "CNROM" page says the board carries **2 KiB** of PRG-RAM,
+//! **mirrored three times** across `$6000-$7FFF`, and that only the Namco
+//! game *Hayauchi Super Igo* has it at all.  The legacy C++ mapper instead
+//! always allocates **8 KiB** and maps it **linearly** over
+//! `$6000-$7FFF` (`Latch_Init:81-126`).
+//!
+//! This module reproduces the legacy behaviour, because the port's contract is
+//! byte-for-byte parity with legacy, not conformance to the spec.  "Fixing it"
+//! would be a behaviour change and belongs in a separate, separately reviewed
+//! piece of work.  See `docs/tech/cartridge.md` §2.5 and the migration
+//! plan's §8.7.
 
 use crate::latch::{LatchBoard, LatchSpec, WRAM_CHIP};
 use crate::plan::{OpKind, Plan, PlanFull, PlanOp};
