@@ -605,34 +605,72 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 并自己算 `V & bus_value`），⇒ 门禁有效，P0 可以收口。
 
 ⚠️ **这两条腿只验了 legacy 自身**；**r3 补的电池相位探针（C5/C6 的 `batt=1/0`）
-尚未配变异腿** —— P3 要补一条"把 `addSaveGameBuf` 从 init 挪到 power"的腿，
-它会令 `batt` 从 **1/0** 变成 **1/1** ⇒ 直接抓到"登记相位"这一维。
+尚未配变异腿** ⇒ P3 要补第三条：
+
+| 腿 | 变异 | **预期读数（r4 写死，P3 直接照此验收）** | 变红点 |
+|---|---|---|---|
+| **V3** | 把 `addSaveGameBuf` 从 `Latch_Init`（init 相位）挪到 `LatchPower`（power 相位） | **基线 207/207 → 少 2 项** ⇒ **205 passed / 2 failed** | C5 与 C6 的 `battery (Cart)` 探针：`1/0` → **`1/1`**（`Cart::save_games_` 也收到一条 ⇒ 双写） |
+
+⇒ 判据：**只允许恰好 2 项红，且红点必须正是 C5/C6 的 `battery (Cart)`**。
+若红点落在别处 ⇒ 变异引入的是别的问题（不是本腿要验的那一维），**要停下来查，
+不要把它当成"本腿已闭合"**。
+
+⚠️ **V3 只改 legacy 时，"电池缓冲登记在哪个相位"这一维是**正反都有**的；
+但 **Rust 路径**上它只有**正向读数**（Rust 必须自己选相位）⇒
+**P3 的 Rust 侧验收必须额外断言 `battery (Cart)` 仍是 0**，
+否则一个把 `addSaveGameBuf` 写进 power 的 Rust 实现会静默双写而不被察觉。
 
 ### P1 · Rust 核心 + 四板模块 + 纯单测（不接引擎）
 
-1. `latch/mod.rs`：
-   - `LatchSpec` / `LatchProfile` / `Latch`（**每实例私有** `latche` / `latche_init` /
-     `bus_conflict` / WRAM `Vec`）。
-   - `new()`：复刻 iNES2 强制 WRAM 规则（§1.5）。
-   - `begin(plan)`：iNES2 init 期总线效果（§1.4 表末列）。
+> ⚠️ **本节的具体设计（r4 记录）未经顾问评审**：顾问在该节点连续三次返回
+> "no advice"（`advisor` 工具空返回），故以下是**我自己的记录与推理**，
+> 不是顾问的裁决。**P1 开工前若顾问恢复可用，应回头评审本节。**
+
+**设计要点（r4 定稿）**
+
+1. **`latch/mod.rs` = 共享核心**（纯算法、**无全局状态**）：
+   - `LatchSpec`（进）/ `LatchProfile`（板描述）/ `Latch`（**每实例私有**的
+     `latche` / `latche_init` / `bus_conflict` / WRAM `Vec`）。
+   - `new()`：复刻 iNES2 强制 WRAM 规则（§1.5）与 iNES2/非 iNES2 的
+     **WRAM 分配分叉**（§1.4）——**两条分叉都在核心里写一次**，四板共用。
+   - `begin(plan)`：iNES2 init 期总线效果（§1.4 表末列，**仅 iNES2 有**）。
    - `power(plan)`：`latche = latche_init` → 调本板 `sync` → handler 安装 → cheat RAM（§1.7）。
    - `write(addr, val, bus_value, plan)`：`bus_conflict ? (val & bus_value) : val` → `sync`。
-   - `resync(plan)`：用**当前** `latche` 重放 `sync`（不复位）。
+   - `resync(plan)`：用**当前** `latche` 重放 `sync`（**不复位**）。
    - `snapshot(dst)`：17 字节体（骨架在核心，三字节由板提供）。
-2. 四个板模块各一份：`profile`（mapper 号 / 状态体三字节 / wram 默认值 /
-   bus conflict 能力 / 写窗口）+ `sync(plan)`。
-3. `ffi_latch.rs`：8 个符号，**全部 `#[unsafe(no_mangle)]` + 指针自检 + 错误码返回**
+2. **四个板模块各一份**（`latch/uxrom.rs` / `cnrom.rs` / `axrom.rs` / `cprom.rs`）：
+   各自提供 `profile`（mapper 号 / 状态体三字节 / wram 默认值 / bus conflict 能力 /
+   写窗口）与 `sync(latche, plan)`。**四块板的 sync 序列结构上互不相同**
+   （UNROM/CNROM/ANROM/CPROM 各是三句不同的 op），所以**不做表驱动**——
+   表驱动会把板的行为差异藏进字段里，与 §2.3 的裁决相反。
+3. **`ffi_latch.rs` = 8 个符号**（board 在 create 时确定）：
+   `probe` / `create` / `begin` / `power` / `write` / `resync` / `snapshot` / `close`，
+   全部 `#[unsafe(no_mangle)]` + 指针自检 + 错误码返回
    （`panic = "abort"`，跨界 panic 会带走整个模拟器）。
-4. **单测**（Rust 侧，不接引擎）：
-   - 每板：`sync` 产出的 op 序列逐条比对（kind + a + b + aux）；
-   - bus conflict：`val & bus_value` 的真值表（含 `bus_value = 0x00` / `0xFF`）；
+   **ABI 只有一份**（运行时按 board 分派）⇒ 不做 4×8=32 个符号的样板。
+4. **WRAM 归属**：Rust 侧拥有分配（沿用 mapper 0 的先例），
+   C++ 侧在 **init 相位**做引擎登记（`SetupCartPRGMapping` / `addSaveGameBuf` /
+   `AddExState("WRAM")` / `AddExState("LATC")`）。
+   ⚠️ **登记必须在 init 相位**：`addSaveGameBuf` 在 `cart_obj` 还是 null 时
+   只落 `CartInfo::SaveGame`；挪到 power 相位会变成**双写**
+   ⇒ 冻结指纹的电池探针从 **1/0** 变 **1/1** ⇒ 直接被抓（§四 P3 的第三条变异腿）。
+5. **单测**（Rust 侧，不接引擎）：
+   - 每板：`sync` 产出的 op 序列逐条比对（kind + a + b + aux）+ `plan.len` 恒定；
+   - bus conflict：`val & bus_value` 真值表（含 `bus_value = 0x00` / `0xFF`）；
    - 非冲突路径：`bus_value` 被忽略；
    - 状态体：三字节差异 + 其余 14 字节全零 + 长度恒 17；
    - iNES2 规则：`(wram_size + bat_wram_size) > 0` ⇒ WRAM 开，否则按板默认；
-   - `power` 复位 `latche`，`resync` 不复位（**两条腿都要**）；
-   - 变异的**反向断言**：`plan.len` 恒等于期望值。
+   - iNES2 / 非 iNES2 的 **"WRAM" 标签分叉**（核心层断言）；
+   - `power` 复位 `latche`，`resync` 不复位（**两条腿都要**）。
 
-**出口**：Rust 单测全绿；**C++ 侧一行未动**；`ctest` 与全量 `cargo test` 不回归。
+**出口（r4 精确化）**：
+
+| 判据 | 命令 / 读数 |
+|---|---|
+| **C++ 侧一行未动** | `git diff --stat -- 'src/' ':!src/rust'` **为空**（Rust crate 就在 `src/rust/` 下，故要排除它；本 pathspec 已实测） |
+| Rust 单测全绿 | `cargo test --all-targets -p fceux11-mapper --manifest-path src/rust/Cargo.toml` |
+| 全量门禁不回归 | `ctest --test-dir build -LE perf` **58/58**；CI 同款 `cargo test --all-targets -p gba-core -p … -p fceux11-mapper` |
+| 既有 Rust 零改动 | `plan.rs` / `state.rs` / `nrom.rs` / `ffi.rs` / `lib.rs` **零改动**（mapper 0 零回归） |
 
 ### P2 · C++ 执行器 + trampoline + 临时后端开关（默认 legacy）
 
@@ -764,8 +802,9 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | **R10** | `FCEU_CheatAddRAM` 持裸指针 ⇒ ctx 释放过早则 cheat 表悬挂 | ctx 释放时机与 mapper 0 一致（下次 Init） | 同 R7 |
 | **R11** | WRAM 初值依赖 `RAMInitOption` / `RAMInitSeed` ⇒ 双载顺序导致 PRNG 状态不对等 | 每次装载前显式播种 + `disableBatteryLoading=1`（mapper 0 铁律） | 变异腿 M6 红不出来 ⇒ 说明指纹没覆盖 ⇒ 停 |
 | **R12** | plan op 表冻结 ⇒ 新能力不能加 | 本批已确认 13 个 kind 够用 | 需要加 kind ⇒ 停并单独裁决 |
-| **R13**（r3） | **PPU `$2007` 探针只在本机验过稳定性**（两次捕获逐字节一致），**尚未在 CI 上验过** | 该探针依赖 PPU 的 VRAM 地址与读缓冲；CI 机若时序不同 ⇒ 可能读到偏移一字节的内容 | **首次 CI 跑该门禁若红**，先查"是不是探针跨机不稳"，再查实现 ⇒ **不得直接改指纹基线** |
+| **R13**（r3） | **PPU `$2007` 探针的跨机稳定性**：本机两次捕获逐字节一致；**CI 侧已由推理链关闭，但"该测试 Passed"的直接工件读不到** | 推理链：① `f11qa.yml:395` 的 ctest 步骤是 **CMake 驱动的全量 `-LE perf`**（新门禁由 `tests/CMakeLists.txt` 注册 ⇒ 必在其中）；② 该步骤是**严格版**（v2.0.9 起去掉了 `continue-on-error`）；③ **job 结论 = success** ⇒ ctest 步骤退出码 0 ⇒ 无测试失败；④ annotations 里有 `STAGE stage 0/1`（`sram_flush_test` 的看门狗标记）⇒ ctest 输出确实被产生并解析过 | **直接工件缺失**：`output.summary` 为空（`f11qa.yml:399` 自承"summary 不可靠"）、`/actions/jobs/{id}/steps` 对**匿名**请求返回空、job 日志下载需 admin ⇒ **"mapper_latch_golden_test: Passed" 这一行我读不到** | 首次 CI 若该门禁红：**先查探针跨机不稳，再查实现**，**不得直接改基线**（R13 降级记法：**实质关闭 / 直接工件待 admin 复核**） |
 | **R14**（r3） | **parity 预言机只证明"Rust == legacy"，不证明"legacy == 规范"** | NESdev 四页仍未取得（§8.1）⇒ 四块板的行为没有任何规范侧交叉核对 | 若业主想以规范为准，**须另立"按规范修正"专项**，不动本批 |
+| **R15**（r4） | **规模分母曾被数错**：r3 的盘点把 `src/ines_bmap.h` 里的 `_Init` **出现次数**（270）当成了表行数 | 实测：bmap 表**真实行数 = 236**（`{"名字", 号, Init}` 形态），其中 **UNIF/UNL 族 15** ⇒ **iNES board 条目 = 221**；另有冻结金标 **152** 块板（`tests/fixtures/golden_mapper/*.bin`） | 引用"迁移进度百分比"时**必须写明分母**：iNES 条目 221（已迁 1 + 在途 4 = 5 ⇒ **2.3%**）还是金标板 152（5 ⇒ **3.3%**）。**分母不写明 = 无效读数** |
 
 **总 kill criterion**：若 P3 的 A/B 出现**任何**无法用"机械且可证明等价"的改动消除的差异，
 **停止本批**，把差异登记为独立缺陷，回到 P0 重新评估范围。
@@ -847,6 +886,8 @@ P0 期间 U2 一度"装不上"，根因是**我自己的测试把 PRG-RAM 移位
 | **r1** | 2026-12-08 | 立项。顾问审校架构裁决；实测事实底座（§一）；给出 A/B/C 三方案与裁决建议 **C**；业主待裁决 Q1/Q2/Q3；阶段编排 P0–P5 成型。**未写任何实现代码。** |
 | **r2** | 2026-12-08 | **业主裁决：Q1 = C（共享核心 + 四块板各一个独立模块）· Q2 = 同批一次迁完 · Q3 = 全局一个开关。** P0 落地：新门禁 `mapper_latch_golden_test`（12 用例 / 153 断言）+ 冻结指纹 `golden_mapper_latch_fingerprint.json`，**两次捕获逐字节一致**。P0 期间实测钉死四件事（§四 P0）：bus conflict 生效可观测、存档标签分叉体现在存档长度、iNES2 强制 WRAM 生效、**CHR 探针必须走 PPU `$2007` 而非 CPU 读窗口**。⚠️ r2 当时把"NES 2.0 头字段偏移一个字节"记成了**加载器缺陷** —— 该结论在 r3 被推翻（见下）。 |
 | **r3** | 2026-12-08 | **顾问审校 P0 产出，四条意见全部落实**：① **推翻 r2 的 §8.6** —— 用业主本地 NESdev 快照（`NES 2.0 - NESdev Wiki.html`）逐条核对后确认：byte 10 = PRG-(NV)RAM、byte 11 = CHR-(NV)RAM、移位公式 `64 << shift`、指数-乘数公式 `2^E*(MM*2+1)` **本仓全部与规范逐字一致**；U2 装不上是**我的测试把 PRG-RAM 写进了 byte 9**，加载器的行为是对的 ⇒ §8.6 改写为"自我纠错 + 一条**未实测**的窄观察（byte 9 高半字节的触发条件，PRG 分支判低位而 CHR 分支判高位）"，**不再声称加载器有缺陷**。② **补电池用例**：新增 C5（非 iNES2 的 `battery` 分支）与 C6（iNES2 的 `battery_wram_size` 分支），并加**电池登记相位探针**（`CartInfo::SaveGame.size()` + `Cart::save_games().size()`）⇒ 实测 legacy 两例均 **1/0**（只落 `CartInfo::SaveGame`）⇒ 钉住"init 期登记"。③ **补 R13**（PPU `$2007` 探针只在本机验过稳定性，CI 未验，首次 CI 红须先查探针再查实现）与 **R14**（parity 只证 Rust==legacy，不证 legacy==规范）。④ 上游快照 `fceux-master` 已不在本机，无法与上游逐字比对 ⇒ 一切以本地 NESdev 快照为准。**P0 收口读数**：14 用例 / **207 断言全绿**、两次捕获逐字节一致、`ctest -LE perf` **58/58**、变异腿 V1 **202/5** 与 V2 **197/10**（14 用例指纹下重测）、legacy 源码 `git diff` 为空。 |
+| **r4** | 2026-12-08 | **CI 绿**（F11QA #186 = success，44.9 分钟；Deploy Pages #433 = success）。**顾问复审提出 6 条，全部落实**：① **"R13 已关闭"是未经证实的** —— 实测 `f11qa.yml:395` 的 ctest 步骤是 CMake 驱动的全量 `-LE perf` 且为严格版、job 绿 ⇒ 推理链完整，但 `output.summary` 为空、`/actions/jobs/{id}/steps` 对匿名返回空、job 日志需 admin ⇒ **"该测试 Passed"的直接工件读不到** ⇒ R13 降级为"**实质关闭 / 直接工件待 admin 复核**"。② **规模分母数错**：`_Init` 出现次数（270）≠ 表行数 ⇒ 真实 **236 行**（iNES **221** + UNIF/UNL 15），金标 **152** 块 ⇒ 新登记 R15（引用百分比必须写明分母）。③ **P1 设计未经顾问评审**（顾问连续三次空返回）⇒ §四 P1 改为"**我的记录与推理，非顾问裁决**"，并把设计定稿（核心不表驱动 / ABI 只一份 8 符号 / WRAM 由 Rust 拥有但**引擎登记必须在 init 相位**）+ 出口判据精确化（`git diff --stat -- 'src/' ':!src/rust'` 为空）。④ **捕获模式曾会就地覆盖已提交基线** ⇒ 已硬化：`FCEUX11_LATCH_GOLDEN_CAPTURE=1` 改写**候选文件** `golden_mapper_latch_fingerprint.captured.json`（并入 `.gitignore`），**基线永不被覆盖**（实测捕获前后基线 SHA256 不变）。⑤ **P3 的第三条变异腿（电池登记相位）预期读数写死**：V3 = 把 `addSaveGameBuf` 从 init 挪到 power ⇒ **205 passed / 2 failed**，红点必须**恰好**是 C5/C6 的 `battery (Cart)`（1/0 → 1/1）。⑥ `FCEUX11_LATCH_GOLDEN_CAPTURE` 经查**只出现在测试源码**，`f11qa.yml` 与 `tests/CMakeLists.txt` 都没有 ⇒ CI 不会触发覆盖。 |
+
 
 > ⚠️ 本计划坐标以 `main` @ `4219b80` 为准；**过期以源码为准**。
 > **push / tag / 建分支**须业主另行明示。

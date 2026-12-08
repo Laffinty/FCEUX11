@@ -234,3 +234,9 @@ movie_roundtrip_stages.log
 # ---------------------------------------------------------------------------
 /fceux11-v*-windows-amd64.zip
 /probe_*.txt
+
+# The datalatch golden-capture CANDIDATE (FCEUX11_LATCH_GOLDEN_CAPTURE=1
+# writes here on purpose, so it can never overwrite the committed baseline).
+# The committed baseline itself is tests/fixtures/golden_mapper_latch_fingerprint.json
+# and IS tracked -- never ignore that one.
+/tests/fixtures/golden_mapper_latch_fingerprint.captured.json

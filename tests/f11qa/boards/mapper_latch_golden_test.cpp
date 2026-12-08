@@ -17,10 +17,17 @@
 //
 // Capture mode
 // ------------
-//   FCEUX11_LATCH_GOLDEN_CAPTURE=1  rewrites fixtures/golden_mapper_latch_fingerprint.json
-// Never regenerate the fingerprint against a modified implementation: a drift is
-// a regression, not a new baseline.  The capture was taken on 2026-12-08 from
-// the untouched legacy C++ code.
+//   FCEUX11_LATCH_GOLDEN_CAPTURE=1  writes a CANDIDATE fingerprint to
+//   fixtures/golden_mapper_latch_fingerprint.captured.json
+//
+// The candidate goes to a SEPARATE file on purpose: an env var that
+// overwrites the committed baseline in place can silently destroy the parity
+// oracle (and a CI config that ever set it would do exactly that).  Review
+// the candidate, then copy it over the baseline by hand.
+//
+// Never regenerate the fingerprint against a modified implementation: a drift
+// is a regression, not a new baseline.  The capture was taken on 2026-12-08
+// from the untouched legacy C++ code.
 //
 // Why synthetic ROMs
 // ------------------
@@ -99,6 +106,10 @@ namespace {
 constexpr int kFrameW = 256;
 constexpr int kFrameH = 240;
 constexpr const char* kGoldenPath = "fixtures/golden_mapper_latch_fingerprint.json";
+// The capture writes a CANDIDATE, never the committed baseline.  See the
+// "Capture mode" note at the top of this file.
+constexpr const char* kCapturePath =
+    "fixtures/golden_mapper_latch_fingerprint.captured.json";
 constexpr const char* kCaptureEnv = "FCEUX11_LATCH_GOLDEN_CAPTURE";
 constexpr int kRamInitSeed = 0x1234;
 
@@ -807,14 +818,16 @@ int main() {
         out += "  ]\n";
         out += "}\n";
 
-        std::ofstream f(kGoldenPath, std::ios::binary | std::ios::trunc);
+        std::ofstream f(kCapturePath, std::ios::binary | std::ios::trunc);
         if (!f) {
-            printf("FAIL: cannot write %s\n", kGoldenPath);
+            printf("FAIL: cannot write %s\n", kCapturePath);
             return 1;
         }
         f.write(out.data(), static_cast<std::streamsize>(out.size()));
         f.close();
-        printf("\nCAPTURED %s (%zu cases)\n", kGoldenPath, caps.size());
+        printf("\nCAPTURED %s (%zu cases)\n", kCapturePath, caps.size());
+        printf("  (candidate only -- the committed baseline %s is untouched;\n"
+               "   review it, then copy it over by hand)\n", kGoldenPath);
         for (size_t i = 0; i < caps.size(); ++i) {
             const Capture& c = caps[i];
             printf("  %-3s frame=%s prg=%s chrppu=%s wram=%s ss=%s/%zu batt=%u/%u mirror=%s->%s\n",
