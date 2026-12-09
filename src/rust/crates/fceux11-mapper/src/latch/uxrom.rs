@@ -33,15 +33,32 @@ impl LatchBoard for Uxrom {
         2
     }
 
-    /// Legacy `UnromCart::save_mapper_state` (`datalatch.cpp:597-602`):
-    /// `(raw == 0) ? 0x00 : (raw == 1) ? 0x01 : 0xFF`, where `raw` is the
-    /// header mirror truncated to a byte.
-    fn state_mirror_byte(&self, mirror_raw: u32) -> u8 {
-        match mirror_raw as u8 {
-            0 => 0x00,
-            1 => 0x01,
-            _ => 0xFF,
-        }
+    /// Legacy `UnromCart::save_mapper_state` (`datalatch.cpp:597-602`).
+    ///
+    /// ⚠️ **The legacy derivation is dead code, and this reproduces that.**
+    ///
+    /// Legacy reads:
+    ///
+    /// ```c
+    /// uint8 mirror = 0;
+    /// switch (mirror_raw()) {
+    ///     uint8 raw = static_cast<uint8_t>(mirror_raw());   // a DECLARATION
+    ///     mirror = (raw == 0) ? 0x00 : (raw == 1) ? 0x01 : 0xFF;
+    /// }
+    /// ```
+    ///
+    /// The `uint8 raw = ...` line sits where a case label would go, so the
+    /// `switch` has **no case labels at all** and its body never runs: the
+    /// byte is therefore **always 0x00**, whatever the header says.
+    ///
+    /// The port's contract is byte-for-byte parity with legacy, so this
+    /// returns 0x00 unconditionally.  Deriving the byte from the header
+    /// instead (0x01 for vertical mirroring) was tried and is exactly what
+    /// the fingerprint caught — see the mutation leg M4 in the migration
+    /// plan.  "Fixing" the legacy bug is a behaviour change and belongs in a
+    /// separate, separately reviewed piece of work; it is registered as R20.
+    fn state_mirror_byte(&self, _mirror_raw: u32) -> u8 {
+        0x00
     }
 
     /// Legacy pushes `wram_size() & 0xFF` and `battery_wram_size() & 0xFF`
@@ -124,10 +141,12 @@ mod tests {
 
     #[test]
     fn the_mirror_byte_follows_the_header_mirror() {
+        // The legacy derivation is dead code (see state_mirror_byte), so the
+        // byte is 0x00 for every header.  This test pins THAT, not the
+        // derivation the legacy code meant to write.
         assert_eq!(Uxrom.state_mirror_byte(0), 0x00);
-        assert_eq!(Uxrom.state_mirror_byte(1), 0x01);
-        assert_eq!(Uxrom.state_mirror_byte(2), 0xFF);
-        assert_eq!(Uxrom.state_mirror_byte(3), 0xFF);
+        assert_eq!(Uxrom.state_mirror_byte(1), 0x00);
+        assert_eq!(Uxrom.state_mirror_byte(2), 0x00);
         assert_eq!(Uxrom.state_mirror_byte(0x100), 0x00);
     }
 

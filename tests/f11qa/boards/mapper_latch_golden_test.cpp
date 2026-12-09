@@ -143,15 +143,20 @@ struct CaseSpec {
     uint8_t     ram_byte;     // NES 2.0 byte 10: low nibble = PRG-RAM shift,
                                // high nibble = PRG-NVRAM (battery) shift
     bool        battery;      // header byte 6 bit 1
+    bool        vertical;     // header byte 6 bit 0 (1 = vertical mirroring)
     bool        wram;         // the case is expected to have a WRAM window
     int         option;       // RAMInitOption
     int         frames;
 };
 
-// 14 cases:
+// 15 cases:
 //   U1 UNROM iNES 1.0 baseline
 //   U2 UNROM iNES 2.0 with PRG-RAM declared -> the iNES 2.0 rule forces WRAM
 //   U3 UNROM iNES 2.0 submapper 2           -> bus conflict
+//   U4 UNROM iNES 1.0, VERTICAL mirroring   -> the state body's mirror byte
+//                                             (0x01) — the only case that
+//                                             exercises the "mirror_raw == 1"
+//                                             branch of UNROM's derivation
 //   C1 CNROM iNES 1.0 baseline
 //   C2 CNROM iNES 1.0, RAMInitOption 1       -> 0xFF WRAM fill
 //   C3 CNROM iNES 2.0                         -> the iNES 2.0 branch (no "WRAM" tag)
@@ -164,20 +169,21 @@ struct CaseSpec {
 //   A4 ANROM iNES 1.0, RAMInitOption 3       -> xoroshiro128+ WRAM fill
 //   P1 CPROM iNES 1.0 baseline
 const CaseSpec kCases[] = {
-    {"U1", Layout::Unrom, 2,  false, 0, 0x00, false, false, 0, 60},
-    {"U2", Layout::Unrom, 2,  true,  0, 0x01, false, true,  0, 60},
-    {"U3", Layout::Unrom, 2,  true,  2, 0x00, false, false, 0, 60},
-    {"C1", Layout::Cnrom, 3,  false, 0, 0x00, false, true,  0, 60},
-    {"C2", Layout::Cnrom, 3,  false, 0, 0x00, false, true,  1, 60},
-    {"C3", Layout::Cnrom, 3,  true,  0, 0x00, false, true,  0, 60},
-    {"C4", Layout::Cnrom, 3,  true,  2, 0x00, false, true,  0, 60},
-    {"C5", Layout::Cnrom, 3,  false, 0, 0x00, true,  true,  0, 60},
-    {"C6", Layout::Cnrom, 3,  true,  0, 0x71, true,  true,  0, 60},
-    {"A1", Layout::Axrom, 7,  false, 0, 0x00, false, true,  0, 60},
-    {"A2", Layout::Axrom, 7,  false, 0, 0x00, false, true,  1, 60},
-    {"A3", Layout::Axrom, 7,  true,  0, 0x00, false, true,  0, 60},
-    {"A4", Layout::Axrom, 7,  false, 0, 0x00, false, true,  3, 60},
-    {"P1", Layout::Cprom, 13, false, 0, 0x00, false, false, 0, 60},
+    {"U1", Layout::Unrom, 2,  false, 0, 0x00, false, false, false, 0, 60},
+    {"U2", Layout::Unrom, 2,  true,  0, 0x01, false, false, true,  0, 60},
+    {"U3", Layout::Unrom, 2,  true,  2, 0x00, false, false, false, 0, 60},
+    {"U4", Layout::Unrom, 2,  false, 0, 0x00, false, true,  false, 0, 60},
+    {"C1", Layout::Cnrom, 3,  false, 0, 0x00, false, false, true,  0, 60},
+    {"C2", Layout::Cnrom, 3,  false, 0, 0x00, false, false, true,  1, 60},
+    {"C3", Layout::Cnrom, 3,  true,  0, 0x00, false, false, true,  0, 60},
+    {"C4", Layout::Cnrom, 3,  true,  2, 0x00, false, false, true,  0, 60},
+    {"C5", Layout::Cnrom, 3,  false, 0, 0x00, true,  false, true,  0, 60},
+    {"C6", Layout::Cnrom, 3,  true,  0, 0x71, true,  false, true,  0, 60},
+    {"A1", Layout::Axrom, 7,  false, 0, 0x00, false, false, true,  0, 60},
+    {"A2", Layout::Axrom, 7,  false, 0, 0x00, false, false, true,  1, 60},
+    {"A3", Layout::Axrom, 7,  true,  0, 0x00, false, false, true,  0, 60},
+    {"A4", Layout::Axrom, 7,  false, 0, 0x00, false, false, true,  3, 60},
+    {"P1", Layout::Cprom, 13, false, 0, 0x00, false, false, false, 0, 60},
 };
 constexpr size_t kCaseCount = sizeof(kCases) / sizeof(kCases[0]);
 
@@ -275,7 +281,8 @@ bool write_case_rom(const CaseSpec& s, const std::filesystem::path& path) {
     hdr[4] = static_cast<uint8_t>(rl.prg_banks_16k);
     hdr[5] = static_cast<uint8_t>(rl.chr_banks_8k);
     hdr[6] = static_cast<uint8_t>(((s.mapper & 0x0F) << 4) |
-                                   (s.battery ? 0x02 : 0x00) | 0x00);  // battery bit
+                                   (s.battery ? 0x02 : 0x00) |
+                                   (s.vertical ? 0x01 : 0x00));
     if (s.nes2) {
         // NES 2.0: byte 7 bits 2-3 = 0b10; byte 8 low nibble = mapper bits
         // 8-11, high nibble = submapper.
@@ -377,6 +384,7 @@ struct Capture {
     size_t   state_body_len = 0;
     uint32_t savestate = 0;
     size_t   savestate_len = 0;
+    uint32_t roundtrip = 0;      // hash of the mapper state after a save->load round trip
     uint32_t battery_cartinfo = 0;   // currCartInfo->SaveGame.size()
     uint32_t battery_cart = 0;       // g_cart->save_games().size()
     std::string mirror_power;
@@ -522,6 +530,28 @@ Capture run_once(const CaseSpec& spec, const std::string& rom_path, bool probe_w
         const size_t slash = rom_path.find_last_of("/\\");
         if (slash != std::string::npos) mask_in_place(ss, rom_path.substr(slash + 1));
         c.savestate = fnv1a(ss.data(), ss.size());
+
+        // --- savestate round trip ----------------------------------------
+        //
+        // Saving a state proves nothing about the RESTORE path: a broken
+        // restore (e.g. a resync that resets the latch byte instead of
+        // re-applying the mapping for the restored value) would still save
+        // fine.  So load the state back and re-probe: the observable mapper
+        // state must come back unchanged.
+        EMUFILE_MEMORY reloaded(ss.data(), ss.size());
+        if (!FCEUSS_LoadFP(&reloaded, SSLOADPARAM_NOBACKUP)) {
+            printf("      FAIL: savestate reload failed\n");
+        } else {
+            std::vector<uint8_t> prg2(0x10000 - 0x8000);
+            for (uint32_t a = 0x8000; a <= 0xFFFF; ++a) prg2[a - 0x8000] = ARead[a](a);
+            std::vector<uint8_t> st2;
+            if (fceu11::g_cart) st2 = fceu11::g_cart->save_mapper_state();
+            const std::string mir = layout_name();
+            uint32_t h = fnv1a(prg2.data(), prg2.size());
+            h = fnv1a(st2.data(), st2.size(), h);
+            h = fnv1a(reinterpret_cast<const uint8_t*>(mir.data()), mir.size(), h);
+            c.roundtrip = h;
+        }
     } else {
         printf("      FAIL: savestate to memory failed\n");
         c.savestate = 0xDEADBEEF;
@@ -600,6 +630,7 @@ struct GoldenCase {
     size_t   state_body_len = 0;
     uint32_t savestate = 0;
     size_t   savestate_len = 0;
+    uint32_t roundtrip = 0;      // hash of the mapper state after a save->load round trip
     uint32_t battery_cartinfo = 0;
     uint32_t battery_cart = 0;
     std::string mirror_power;
@@ -641,6 +672,8 @@ bool parse_golden(const std::string& json, std::vector<GoldenCase>& out,
             std::strtoul(field_after(json, key, "savestate").c_str(), nullptr, 16));
         c.savestate_len = static_cast<size_t>(
             std::strtoul(field_after(json, key, "savestate_len").c_str(), nullptr, 10));
+        c.roundtrip = static_cast<uint32_t>(
+            std::strtoul(field_after(json, key, "roundtrip").c_str(), nullptr, 16));
         c.battery_cartinfo = static_cast<uint32_t>(
             std::strtoul(field_after(json, key, "battery_cartinfo").c_str(), nullptr, 10));
         c.battery_cart = static_cast<uint32_t>(
@@ -824,6 +857,7 @@ int main() {
             out += "      \"state_body_len\": " + std::to_string(c.state_body_len) + ",\n";
             out += "      \"savestate\": \"" + hex8(c.savestate) + "\",\n";
             out += "      \"savestate_len\": " + std::to_string(c.savestate_len) + ",\n";
+            out += "      \"roundtrip\": \"" + hex8(c.roundtrip) + "\",\n";
             out += "      \"battery_cartinfo\": " + std::to_string(c.battery_cartinfo) + ",\n";
             out += "      \"battery_cart\": " + std::to_string(c.battery_cart) + ",\n";
             out += "      \"mirror_power\": \"" + c.mirror_power + "\",\n";
@@ -903,6 +937,7 @@ int main() {
         expect_eq("state body hash", c.state_body, g->state_body);
         expect_len("savestate length", c.savestate_len, g->savestate_len);
         expect_eq("savestate hash", c.savestate, g->savestate);
+        expect_eq("save->load round trip", c.roundtrip, g->roundtrip);
         expect_eq("battery (CartInfo)", c.battery_cartinfo, g->battery_cartinfo);
         expect_eq("battery (Cart)", c.battery_cart, g->battery_cart);
         expect_str("nametable @power", c.mirror_power, g->mirror_power);

@@ -742,6 +742,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    | U1 | UNROM | iNES1.0 | 基线 |
    | U2 | UNROM | iNES2 + PRG-RAM | §1.5 强制 WRAM（且状态体第 2 字节 = `0x80`） |
    | U3 | UNROM | iNES2 submapper=2 | **bus conflict**（latche = `0xA0`） |
+   | **U4** | UNROM | iNES1.0 + **垂直镜像** | 状态体的 mirror 字节非零分支（`0x01`）—— 见 R20 |
    | C1 | CNROM | iNES1.0 | 基线（含 `setprg8r(0x10,…)`） |
    | C2 | CNROM | iNES1.0 | `RAMInitOption=1` |
    | C3 | CNROM | iNES2 | §1.4 iNES2 分支（**无 "WRAM" 标签**） |
@@ -754,9 +755,43 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    | A4 | ANROM | iNES1.0 | `RAMInitOption=3`（xoroshiro128+） |
    | P1 | CPROM | iNES1.0 | chr4 对 |
 
-   ⇒ 实际指纹是 **14 个用例**（不是 r1 写的 8 个），与 `tests/fixtures/golden_mapper_latch_fingerprint.json` 一致。
+   ⇒ 实际指纹是 **15 个用例**（r10 起；r1 写的 8 个、r2 写的 12 个都不准），
+   与 `tests/fixtures/golden_mapper_latch_fingerprint.json` 一致。
+
+   **⇒ r10 补了两处覆盖缺口（否则下面的变异腿是空的）**：
+
+   | 缺口 | 为什么是空的 | 补法 |
+   |---|---|---|
+   | **读档路径从未被测** | 原指纹只 `FCEUSS_SaveMS` **存**、从不**读** ⇒ 一条"读档后行为错了"的变异**一条都红不了** | 加**存档往返探针**：存 → 载回来 → 重测（PRG 窗口 + 状态体 + 镜像），哈希入基线 |
+   | **状态体 mirror 字节的非零分支从未被测** | 原 14 个用例的 header mirror 位**全是 0** ⇒ UNROM 那个字节本来就是 `0x00` ⇒ 改成任何常量都**什么都不会变** | 加 **U4 用例**（UNROM + **垂直**镜像）⇒ 覆盖 `0x01` 分支 |
+
+   ⇒ 基线重捕获：**14 → 15 用例、207 → 236 断言**；**逐值比对证明既有 14 个用例的
+   14 个字段差异数 = 0**（新增探针没扰动任何既有测量），两次捕获逐字节一致。
 
 3. **变异腿**（每条都要能真的把门禁变红，退出码非 0）：
+
+   **r10 实测的三条 Rust-only 腿**（**只改 Rust、不动 legacy** ⇒ 证明的是
+   "冻结指纹能抓到 **Rust 侧**的错误"，这与 P0 的 V1/V2/V3 证明"能抓到 legacy 侧"是两件事）：
+
+   | 腿 | 变异 | 读数（rust 档） | 红点 |
+   |---|---|---|---|
+   | **M1** | `latch/mod.rs` 的 `write()` 关掉 bus conflict 掩码 | **229 / 7** | U3（PRG 窗口 + 状态体 + 存档哈希 + 往返）+ C4（状态体 + 存档哈希 + 往返）⇒ **恰好是 bus conflict 的两个用例** |
+   | **M2** | `resync()` 改成按 bank 0 重放映射（等价于"power 复位 latche 后再重放"） | **222 / 14** | **全部落在"读档后状态"这一维**：存档往返探针 + CNROM 的 CHR 窗口（bank 0 ⇒ CHR 窗口变了）⇒ ⚠️ **在旧基线上这条腿一条都红不了** |
+   | **M4** | `uxrom.rs` 的状态体 mirror 字节改成按 header 推导 | **234 / 2** | **恰好是 U4**（状态体哈希 + 往返探针）⇒ **这条腿记录的就是我自己在 P2 引入的那个缺陷**（R20） |
+
+   ⇒ **M1/M2/M4 三条腿全部闭合**（每条都能让门禁变红、退出码非 0、还原后全绿）。
+   ⇒ **M4 的价值最高**：它把"我按正确推导写、legacy 是死代码"这个分歧**固化成了门禁**
+   ⇒ 以后谁再把那段推导"顺手修正"成按 header 推导，门禁会立刻抓住。
+
+   > ⚠️ **流程教训（r10 实录）**：M4 的变异**还原漏了一次** ⇒ 差点把"按 header 推导"
+   > 的变异版提交上去（远端未受影响，但工作区里多了一个 `MUTATION-M4` 标记，
+   > 且当时**构建产物是错的**）。⇒ **变异腿流程加一条硬规则**：
+   > **还原后必须重建 + 复验两档 + 确认无 `MUTATION-` 残留，才能提交**；
+   > 提交前自检
+   > `Select-String -Path src/rust/crates/fceux11-mapper/src/latch/*.rs -Pattern 'MUTATION-'`
+   > 为空。
+
+   **r1 写的腿表（保留作历史）**：
 
    | 腿 | 变异 | 预期红点 |
    |---|---|---|
@@ -862,6 +897,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | **R17**（r6） | **`$6000` 窗口在非 iNES2 路径上**不是卡带 WRAM**：实测（2026-12-08）CNROM option 1 读 `$6000` 得全 `0xFF`（= WRAM），ANROM option 1 读全 `0x00`（**≠ WRAM**）⇒ 因为 `Bus::setup_prg_mapping`（`src/bus.cpp:545-573`）**只注册 chip、不装窗口**，而 `Bus::reset_mapping`（`src/bus.cpp:320-331`）把未映射页指向 `nothing` 相邻静态区 | 指纹字段已由 `wram` 改名为 **`win6000`**（**数值逐位比对完全一致**，只改键名）；卡带 WRAM 本身由**存档哈希**（"WRAM" ex-state）钉住 | **P2 的 C++ 侧必须照抄这个不对称**：非 iNES2 路径**不得**发 `setprg8r(0x10,0x6000,0)`（Rust 的 `begin()` 已经是对的：iNES2 发 3 个 op、其余 0 个 ⇒ 天然 parity） |
 | **R18**（r6） | **`HANDLER_LATCH_WRITE` 到不了 C++ 侧**：cbindgen 把 `pub const` 发成 `#define`，而 `src/rust/build.rs` 的 `extract_body` **丢掉所有 `#define`** ⇒ 生成头里查不到该常量 | P2 的执行器用**字面量 1** + 注释指回 `plan.rs`；**真正的守卫是冻结指纹**（handler id 对不上 ⇒ latch 写不生效 ⇒ 指纹必红） | Rust 侧加 `HANDLER_LATCH_WRITE == 1` 的断言，把这个数字钉在 Rust 一侧 |
 | **R19**（r8） | **本仓有 4 处与 NESdev 规格不一致**（D1–D4，见 §8.7）：CNROM 的 PRG-RAM 布局、AxROM/CPROM 的 bus conflict 支持 | 按 parity-first **一律不改**；已在 `docs/tech/cartridge.md` §2.5 登记对照表，Rust 侧注释同步标注 | 若将来要"按规范修正" ⇒ **另立专项**（改行为 ⇒ 重跑期望值评审 + 发版），**不在本批** |
+| **R20**（r10） | **legacy 自己的死代码被复刻**：`datalatch.cpp:597-602` 的 `UnromCart::save_mapper_state()` 里，`switch (mirror_raw())` 的 case 位置上是**一条声明**（`uint8 raw = ...`）⇒ 该 `switch` **没有任何 case** ⇒ 体永不执行 ⇒ 状态体的 mirror 字节**恒为 `0x00`**（本意是按 header 推导 0x00/0x01/0xFF） | 本批**复刻 legacy 的实际输出**（恒 `0x00`），并在 `latch/uxrom.rs` 的文档注释里写明这段死代码的原文与后果 | ⚠️ **"修正"这个 legacy bug 是行为变更**（vertical 镜像的 UNROM 状态体字节会变）⇒ **须另立专项**，且会改 `golden_mapper/*.bin` 与本指纹 ⇒ **不在本批** |
 
 **总 kill criterion**：若 P3 的 A/B 出现**任何**无法用"机械且可证明等价"的改动消除的差异，
 **停止本批**，把差异登记为独立缺陷，回到 P0 重新评估范围。
