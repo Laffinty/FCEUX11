@@ -99,6 +99,7 @@
 #include "emufile.h"      // EMUFILE_MEMORY
 #include "bus.h"          // ARead / BWrite dispatch tables
 #include "ppu.h"          // NTARAM + vnapage aliases (bound to g_ppu members)
+#include "driver_callbacks.h"  // fceu11::register_driver (error / message sinks)
 #include "drivers/common/nes_shm.h"
 
 // File-level in fceu.cpp / cart.cpp; no header declares them.
@@ -153,10 +154,15 @@ struct CaseSpec {
 //   U1 UNROM iNES 1.0 baseline
 //   U2 UNROM iNES 2.0 with PRG-RAM declared -> the iNES 2.0 rule forces WRAM
 //   U3 UNROM iNES 2.0 submapper 2           -> bus conflict
-//   U4 UNROM iNES 1.0, VERTICAL mirroring   -> the state body's mirror byte
-//                                             (0x01) — the only case that
-//                                             exercises the "mirror_raw == 1"
-//                                             branch of UNROM's derivation
+//   U4 UNROM iNES 1.0, VERTICAL mirroring   -> the only case whose header
+//                                             mirror bit is 1, i.e. the only
+//                                             case that exercises the
+//                                             "mirror_raw == 1" INPUT of
+//                                             UNROM's derivation.  The
+//                                             OUTPUT byte is 0x00 for every
+//                                             header: legacy's derivation is
+//                                             dead code (R20) and the port
+//                                             reproduces that.
 //   C1 CNROM iNES 1.0 baseline
 //   C2 CNROM iNES 1.0, RAMInitOption 1       -> 0xFF WRAM fill
 //   C3 CNROM iNES 2.0                         -> the iNES 2.0 branch (no "WRAM" tag)
@@ -168,6 +174,21 @@ struct CaseSpec {
 //   A3 ANROM iNES 2.0                         -> the iNES 2.0 branch
 //   A4 ANROM iNES 1.0, RAMInitOption 3       -> xoroshiro128+ WRAM fill
 //   P1 CPROM iNES 1.0 baseline
+//
+// ⚠️ There is deliberately NO UNIF case here, although the UNIF loader routes
+// UNROM / CNROM / ANROM / CPROM to the very same Init functions.  A UNIF case
+// was built and measured on 2026-12-10 and it cannot work today, for three
+// reasons that are all loader defects rather than latch-family behaviour
+// (registered as R21 / R22 / R23 in the migration plan):
+//   * the Rust UNIF parser reads the chunk id's 4th byte as a BINARY chip
+//     index, so a standard file's "PRG0" / "CHR0" chunks are dropped and the
+//     cartridge ends up with no ROM at all;
+//   * the UNIF loader builds the cart for mapper 0 and never initialises it,
+//     so its power routine fails with "power without a context";
+//   * the shared mapper-init-failure flag is only cleared by NROM_Init, so
+//     one failed UNIF load poisons every load after it.
+// Fixing those is a behaviour change for every UNIF ROM and belongs to its
+// own batch — see the plan's R16 entry.
 const CaseSpec kCases[] = {
     {"U1", Layout::Unrom, 2,  false, 0, 0x00, false, false, false, 0, 60},
     {"U2", Layout::Unrom, 2,  true,  0, 0x01, false, false, true,  0, 60},
@@ -394,6 +415,17 @@ struct Capture {
     std::vector<uint8_t> chr;
 };
 
+// The engine reports loader failures through the driver callbacks, and this
+// test runs without a driver — so without these two, a cartridge that fails
+// to load is silent and the gate only says "did not load".
+void gate_print_error(const char* s) {
+    printf("      [engine error] %s\n", s ? s : "");
+}
+
+void gate_message(const char* s) {
+    printf("      [engine msg] %s\n", s ? s : "");
+}
+
 void headless_setup() {
     close_nes_shm();
     nes_shm = open_nes_shm();
@@ -404,6 +436,12 @@ void headless_setup() {
     FCEUI_SetInputFC(static_cast<ESIFC>(SIFC_NONE), nullptr, 0);
     FCEUI_SetInputFourscore(false);
     FCEUI_Sound(44100);
+    // Keep every callback the driver may already own, and only make the
+    // error / message channels visible.
+    fceu11::DriverCallbacks cb = fceu11::g_driver();
+    cb.print_error = gate_print_error;
+    cb.message = gate_message;
+    fceu11::register_driver(cb);
 }
 
 // Replace every occurrence of `needle` in `buf` with 0x00 bytes, so a path
@@ -416,6 +454,15 @@ void mask_in_place(std::vector<uint8_t>& buf, const std::string& needle) {
         }
     }
 }
+
+// The gate's counters.
+int g_pass = 0;
+int g_fail = 0;
+
+// The id of the case the comparison loop is currently in.  A failure line
+// without it cannot be attributed to a case by anything but guesswork, and
+// the mutation legs are read exactly by their red points.
+const char* g_case_id = "";
 
 Capture run_once(const CaseSpec& spec, const std::string& rom_path, bool probe_wram) {
     Capture c;
@@ -702,16 +749,13 @@ std::string hex8(uint32_t v) {
 
 // ---------------------------------------------------------------------------
 
-int g_pass = 0;
-int g_fail = 0;
-
 void expect_eq(const char* what, uint32_t got, uint32_t want) {
     if (got == want) {
         ++g_pass;
         printf("      ok: %-22s %08X\n", what, got);
     } else {
         ++g_fail;
-        printf("      FAIL: %-20s got=%08X want=%08X\n", what, got, want);
+        printf("      FAIL: [%s] %-20s got=%08X want=%08X\n", g_case_id, what, got, want);
     }
 }
 
@@ -721,7 +765,7 @@ void expect_len(const char* what, size_t got, size_t want) {
         printf("      ok: %-22s %zu bytes\n", what, got);
     } else {
         ++g_fail;
-        printf("      FAIL: %-20s got=%zu want=%zu\n", what, got, want);
+        printf("      FAIL: [%s] %-20s got=%zu want=%zu\n", g_case_id, what, got, want);
     }
 }
 
@@ -731,7 +775,7 @@ void expect_str(const char* what, const std::string& got, const std::string& wan
         printf("      ok: %-22s %s\n", what, got.c_str());
     } else {
         ++g_fail;
-        printf("      FAIL: %-20s got=%s want=%s\n", what, got.c_str(), want.c_str());
+        printf("      FAIL: [%s] %-20s got=%s want=%s\n", g_case_id, what, got.c_str(), want.c_str());
     }
 }
 
@@ -925,6 +969,7 @@ int main() {
             ++g_fail;
             continue;
         }
+        g_case_id = c.id.c_str();
         expect_eq("frame stream hash", c.frame_stream, g->frame_stream);
         expect_eq("last frame hash", c.last_frame, g->last_frame);
         expect_eq("PRG window @power", c.prg_power, g->prg_power);
