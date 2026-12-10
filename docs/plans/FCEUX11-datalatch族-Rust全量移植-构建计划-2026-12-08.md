@@ -742,7 +742,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    | U1 | UNROM | iNES1.0 | 基线 |
    | U2 | UNROM | iNES2 + PRG-RAM | §1.5 强制 WRAM（且状态体第 2 字节 = `0x80`） |
    | U3 | UNROM | iNES2 submapper=2 | **bus conflict**（latche = `0xA0`） |
-   | **U4** | UNROM | iNES1.0 + **垂直镜像** | 状态体的 mirror 字节非零分支（`0x01`）—— 见 R20 |
+   | **U4** | UNROM | iNES1.0 + **垂直镜像** | 状态体 mirror 字节的**输入**分支（`mirror_raw == 1`）；**输出恒 `0x00`**（legacy 死代码，见 R20） |
    | C1 | CNROM | iNES1.0 | 基线（含 `setprg8r(0x10,…)`） |
    | C2 | CNROM | iNES1.0 | `RAMInitOption=1` |
    | C3 | CNROM | iNES2 | §1.4 iNES2 分支（**无 "WRAM" 标签**） |
@@ -763,7 +763,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    | 缺口 | 为什么是空的 | 补法 |
    |---|---|---|
    | **读档路径从未被测** | 原指纹只 `FCEUSS_SaveMS` **存**、从不**读** ⇒ 一条"读档后行为错了"的变异**一条都红不了** | 加**存档往返探针**：存 → 载回来 → 重测（PRG 窗口 + 状态体 + 镜像），哈希入基线 |
-   | **状态体 mirror 字节的非零分支从未被测** | 原 14 个用例的 header mirror 位**全是 0** ⇒ UNROM 那个字节本来就是 `0x00` ⇒ 改成任何常量都**什么都不会变** | 加 **U4 用例**（UNROM + **垂直**镜像）⇒ 覆盖 `0x01` 分支 |
+   | **状态体 mirror 字节的"输入"分支从未被测** | 原 14 个用例的 header mirror 位**全是 0** ⇒ UNROM 那个字节本来就是 `0x00` ⇒ 改成任何常量都**什么都不会变** | 加 **U4 用例**（UNROM + **垂直**镜像）⇒ 覆盖 `mirror_raw == 1` 的**输入**分支（⚠️ **输出恒 `0x00`**：legacy 的推导是死代码，见 R20 —— r2/r10 写的"覆盖 `0x01` 分支"是**错的措辞**，r12 已更正） |
 
    ⇒ 基线重捕获：**14 → 15 用例、207 → 236 断言**；**逐值比对证明既有 14 个用例的
    14 个字段差异数 = 0**（新增探针没扰动任何既有测量），两次捕获逐字节一致。
@@ -802,6 +802,26 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    > ⇒ **硬规则**：**改任何 Rust 源码 ⇒ 必须单独跑 `cargo test`（含全 workspace）**，
    > **不能只重建 C++ 目标**；C++ 目标重建 ≠ Rust 代码被编译。
 
+   **r12 实测的四条腿**（**打的是"新实现"**：`src/mapper_latch_rust.cpp` 与
+   `latch/mod.rs` ⇒ **P4 删掉 legacy 之后依然有效**，是 P4 的前置安全网）：
+
+   | 腿 | 变异点 | 读数（rust 档） | 红点 |
+   |---|---|---|---|
+   | **M3** | `mapper_latch_rust.cpp:305` 的 `AddExState(g_wram,…,"WRAM")` 挪进 iNES2 分支 | **226 / 10** | **恰好是 5 个 iNES2+WRAM 用例**（U2 / C3 / C4 / C6 / A3）的 savestate 长度 + 哈希，每例 savestate **+8200 字节**（8192 数据 + 8 字节 ex-state 头） |
+   | **M5** | `latch/mod.rs` 的 `power()` **不装 latch 写窗口**（`InstallWrite` / `HANDLER_LATCH_WRITE`） | **177 / 59** | 15 例全红：PRG 窗口 @final / CHR 窗口（PPU 侧）/ 状态体哈希 / savestate 哈希 / 存读往返 ⇒ latch 恒 0 ⇒ 映射不切换 |
+   | **M6** | `mapper_latch_rust.cpp:275` 的 `FCEU_MemoryRand(g_wram,…)` 去掉 | **232 / 4** | **恰好是 3 个 `RAMInitOption≠0` 的 WRAM 用例**：C2（option 1，CNROM，+$6000 窗口哈希）+ A2（option 1）+ A4（option 3） |
+   | **M7** | 电池登记从 **init 相位挪到 power 相位**（`addSaveGameBuf`） | **234 / 2** | **恰好是 C5 / C6 的 `battery (Cart)`**（0 → 1）⇒ 与 r4 写下的 V3 预期（"1/0 → 1/1"）**逐字一致** |
+
+   ⇒ **M1/M2/M3/M4/M5/M6/M7 七条腿全部闭合**（每条都能让门禁变红、退出码非 0、
+   还原后两档全绿 236/0）。
+   ⇒ **M7 的机制**：`CartInfo::addSaveGameBuf` 在**有 cart 对象时**会转发到
+   `cart_obj->addSaveGameBuf`（`src/cart.h:70-89`）⇒ init 相位 `cart_obj` 还是
+   null ⇒ 只落 `CartInfo::SaveGame`（1/0）；power 相位 `cart_obj` 已存在 ⇒
+   **双写**（1/1）⇒ 电池登记的**相位**因此可被门禁钉住。
+   ⇒ ⚠️ **M5 的两个候选里只有一个能红**：漏装 `CartBW`（`$6000` 写窗口）**红不了**
+   —— 15 个用例的程序只写 `$8000`，**从不写 `$6000`** ⇒ 该 op 目前**无覆盖**
+   （登记为 §8.8 的窄观察，不在本批修）。
+
    **r1 写的腿表（保留作历史）**：
 
    | 腿 | 变异 | 预期红点 |
@@ -812,11 +832,13 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    | **M4** | UNROM 状态体 mirror 字节推导改成 `0x00` 恒定 | U1 状态体红 |
    | **M5** | power 期少装一个 handler（漏 `CartBW` 或漏 latch 写窗口） | 对应用例红 |
    | **M6** | 去掉 WRAM 填充（`FCEU_MemoryRand`） | WRAM 哈希红（`RAMInitOption=1/3`） |
+   | **M7** | （r12 新增）电池登记相位 init → power | C5 / C6 的 `battery (Cart)` 红 |
 
 4. 全量门禁：`ctest -LE perf` 不回归（**含** `mapper_byte_diff` 的 175 案）、
    Rust 全量 `cargo test --all-targets`、F11QA 123 项矩阵 grade 不退化。
 
-**出口**：所有用例在两档下**逐字节一致**；6 条变异腿全部能变红并还原。
+**出口**：所有用例在两档下**逐字节一致**；**7 条变异腿（M1–M7）**全部能变红并还原。
+⚠️ **UNIF 用例不在出口里**（R16 改为"登记为覆盖缺口"，理由见 §七 R16/R21/R22/R23）。
 
 ### P4 · 删除 legacy（这四个 mapper 的）+ 删临时开关
 
@@ -828,9 +850,12 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 5. `Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` / `StateRestore` /
    全部共享静态量 **保留**，供其余 26 块板使用（**这是本批最关键的一条红线**）。
 
-**出口**：`grep -c "Latch_Init(" src/boards/datalatch.cpp` = **26**；
+**出口**：`grep -c "Latch_Init(" src/boards/datalatch.cpp` = **27 行**
+（= **1 处定义 + 26 处调用**；⚠️ r12 实测：当前是 **31 行** = 1 定义 + 30 调用，
+删掉本族 4 处调用后应是 27 行 ⇒ **r1 写的"= 26"差一**，那是把"调用数"当成了
+"grep 行数"，r12 已更正）；
 `grep "fceux11_mapper_latch_" src/` 只命中 `src/mapper_latch_rust.cpp` 一个文件；
-`ctest -LE perf` 与 Rust 门禁全绿；变异腿全部能变红。
+`ctest -LE perf` 与 Rust 门禁全绿；**7 条腿（M1–M7）**全部能变红。
 
 ### P5 · 收口
 
@@ -848,9 +873,9 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | Rust 侧 | `cargo test --all-targets -p gba-core -p fceux11-core -p … -p fceux11-mapper --manifest-path src/rust/Cargo.toml` | 全绿，**0 failed**（⚠️ **ignored 有既有基线**：GBA 隔离那条 `cargo test -p fceux11-rust --no-default-features --features gba` 实测 **303 / 0 failed / 20 ignored**，`fceux11-utils` 那条 **249 / 0 / 2 ignored** ⇒ 判据是"**failed 不增**"，不是"ignored 为零"——**ignored 非零是既有状态**，不是本批引入） |
 | GBA 隔离 | 同上（`fceux11-rust --no-default-features --features gba`） | 不回归 |
 | 175 案状态体 | `mapper_byte_diff`（Rust 版） | 四条用例仍 PASS，**金标零改动** |
-| 新冻结指纹 | `mapper_latch_golden_test` | 四板 × 12 用例，legacy/rust 两档逐字节一致 |
+| 新冻结指纹 | `mapper_latch_golden_test` | 四板 × **15 用例**（r10 起），legacy/rust 两档逐字节一致（236 断言） |
 | 存档金标 | `golden_savestate_hashes.json` | **零漂移**（不更新基线） |
-| 变异腿 | 2 条（P0，已闭合） + 6 条（P3） | 每条能变红（退出码非 0），还原后全绿 |
+| 变异腿 | 2 条（P0，已闭合，**14 用例基线下测得，legacy 删除后自动作废**） + **7 条（P3：M1/M2/M4 于 r10，M3/M5/M6/M7 于 r12，全部在 15 用例基线上闭合）** | 每条能变红（退出码非 0），还原后全绿 |
 
 **P0 收口时的实测读数（2026-12-08）**：
 
@@ -860,7 +885,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | `ctest -LE perf` | **58/58 全绿**（57 → 58，新增 `mapper_latch_golden_test`） |
 | Rust 全量门禁 | **全绿，0 failed**（f11qa 184/0 · f11qa-utils 249/0/2 ignored · mapper crate 43/0 · 其余各 crate 全绿） |
 | `mapper_latch_golden_test` | **207/207 全绿**（14 用例），两次捕获逐字节一致 |
-| 变异腿 V1 / V2 | **202/5** 与 **197/10** ⇒ 已闭合，还原后 207/207 |
+| 变异腿 V1 / V2 | **202/5** 与 **197/10** ⇒ 已闭合，还原后 207/207（⚠️ **14 用例旧基线**上的读数；当前基线是 15 用例 / 236 断言 ⇒ **这两个数不是现基线的读数**，且 legacy 删除后这两条腿**自动作废** ⇒ **不重测**，理由见 r12） |
 | legacy 源码残留 | `git diff src/boards/datalatch.cpp` **为空** |
 
 ⚠️ **门禁形态的教训**（来自 v2.0.9 审计）：CI 里"黄金存档漂移 / 布局对比 / 总线派发点漂移 /
@@ -874,7 +899,7 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 
 | 编号 | 守卫 | 形式 |
 |---|---|---|
-| **G1** | 共享机制的用户数只许从 30 变到 26 | `grep -c "Latch_Init(" src/boards/datalatch.cpp` == 26 |
+| **G1** | 共享机制的用户数只许从 30 变到 26 | `grep -c "Latch_Init(" src/boards/datalatch.cpp` == **27**（1 定义 + 26 调用；r12 实测当前 31） |
 | **G2** | C ABI 调用点唯一 | `grep -rn "fceux11_mapper_latch_" src/` 只命中 `src/mapper_latch_rust.cpp`（仿 GBA 三条守卫的写法） |
 | **G3** | op kind 编号冻结 1..13 | Rust 单测 `op_kinds_are_stable_numbers()` 扩展到 13 个（本批不新增） |
 | **G4** | `HANDLER_CART_BR` / `HANDLER_CART_BW` 仍为 0 | Rust 单测断言 |
@@ -904,11 +929,14 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 | **R13**（r3，**r9 由 CI 关闭**） | **PPU `$2007` 探针的跨机稳定性** | 本机两次捕获逐字节一致；**CI F11QA #187（run `48043785604`，head `bc6cfcf`）= success** ⇒ 该门禁在 CI 上通过（`f11qa.yml:395` 的 ctest 是**严格版**，任一测试红则 job 红）⇒ **R13 关闭**。仍读不到"该测试 Passed"那一行（`output.summary` 为空、`/actions/jobs/{id}/steps` 对匿名返回空、job 日志需 admin），但**整个 job 绿**是更强的证据 | 若将来该门禁在 CI 上红：**先查探针跨机不稳，再查实现**，**不得直接改基线** |
 | **R14**（r3） | **parity 预言机只证明"Rust == legacy"，不证明"legacy == 规范"** | NESdev 四页仍未取得（§8.1）⇒ 四块板的行为没有任何规范侧交叉核对 | 若业主想以规范为准，**须另立"按规范修正"专项**，不动本批 |
 | **R15**（r4） | **规模分母曾被数错**：r3 的盘点把 `src/ines_bmap.h` 里的 `_Init` **出现次数**（270）当成了表行数 | 实测：bmap 表**真实行数 = 236**（`{"名字", 号, Init}` 形态），其中 **UNIF/UNL 族 15** ⇒ **iNES board 条目 = 221**；另有冻结金标 **152** 块板（`tests/fixtures/golden_mapper/*.bin`） | 引用"迁移进度百分比"时**必须写明分母**：iNES 条目 221（已迁 1 + 在途 4 = 5 ⇒ **2.3%**）还是金标板 152（5 ⇒ **3.3%**）。**分母不写明 = 无效读数** |
-| **R16**（r6） | **UNIF 装载路径零覆盖**：`src/unif_bmap.h` 把 ANROM / CNROM / CPROM / UNROM / UOROM 都指向**同一批 Init 函数** ⇒ Rust 路径**天然**覆盖 UNIF，但**14 个指纹 ROM 全是 iNES** ⇒ UNIF 侧**没有任何 parity 锚** | P2 的 trampoline 是同一套 ⇒ UNIF 自动受益；UNIF 的 `info->ines2` 为假 ⇒ 走"非 iNES2"分支（无 `setprg8r(0x10,0x6000,0)`、注册 "WRAM" 标签） | **P3 必须补一个 UNIF 用例**（或明确登记为覆盖缺口并写明后果）。⚠️ mapper 0 已有先例：**UNIF 板级生命周期被顶**（§7.1，业主裁决"保持等价"）⇒ UNIF 侧**不要顺手修** |
+| **R16**（r6 立项，**r12 改判**） | **UNIF 装载路径零覆盖**：`src/unif_bmap.h` 把 ANROM / CNROM / CPROM / UNROM / UOROM 都指向**同一批 Init 函数** ⇒ Rust 路径**天然**覆盖 UNIF，但 **15 个指纹 ROM 全是 iNES** ⇒ UNIF 侧**没有任何 parity 锚** | r12 **实测做了**：在 `mapper_latch_golden_test` 里造了一枚标准 UNIF 容器（32 字节头 + MAPR/MIRR/BATR/PRG chunk）⇒ **装不上 / 装出来是空壳** ⇒ 三条 loader 缺陷（R21/R22/R23）**当场钉死** ⇒ UNIF 用例**在本批做不成** | ⇒ **r12 改判为"明确登记为覆盖缺口并写明后果"**（R16 原文允许的两条路之一）。**后果**：① 本批的 parity 锚**只覆盖 iNES 装载路径**；② UNIF 侧的 loader 行为**完全无锚** ⇒ 将来若有人改 UNIF 装载器，**本门禁不会红**；③ UNIF 的三处缺陷**必须另立专项**才能修（见 R21–R23）。⚠️ mapper 0 已有先例：**UNIF 板级生命周期被顶**（§7.1，业主裁决"保持等价"）⇒ UNIF 侧**不要顺手修** |
 | **R17**（r6） | **`$6000` 窗口在非 iNES2 路径上**不是卡带 WRAM**：实测（2026-12-08）CNROM option 1 读 `$6000` 得全 `0xFF`（= WRAM），ANROM option 1 读全 `0x00`（**≠ WRAM**）⇒ 因为 `Bus::setup_prg_mapping`（`src/bus.cpp:545-573`）**只注册 chip、不装窗口**，而 `Bus::reset_mapping`（`src/bus.cpp:320-331`）把未映射页指向 `nothing` 相邻静态区 | 指纹字段已由 `wram` 改名为 **`win6000`**（**数值逐位比对完全一致**，只改键名）；卡带 WRAM 本身由**存档哈希**（"WRAM" ex-state）钉住 | **P2 的 C++ 侧必须照抄这个不对称**：非 iNES2 路径**不得**发 `setprg8r(0x10,0x6000,0)`（Rust 的 `begin()` 已经是对的：iNES2 发 3 个 op、其余 0 个 ⇒ 天然 parity） |
 | **R18**（r6） | **`HANDLER_LATCH_WRITE` 到不了 C++ 侧**：cbindgen 把 `pub const` 发成 `#define`，而 `src/rust/build.rs` 的 `extract_body` **丢掉所有 `#define`** ⇒ 生成头里查不到该常量 | P2 的执行器用**字面量 1** + 注释指回 `plan.rs`；**真正的守卫是冻结指纹**（handler id 对不上 ⇒ latch 写不生效 ⇒ 指纹必红） | Rust 侧加 `HANDLER_LATCH_WRITE == 1` 的断言，把这个数字钉在 Rust 一侧 |
 | **R19**（r8） | **本仓有 4 处与 NESdev 规格不一致**（D1–D4，见 §8.7）：CNROM 的 PRG-RAM 布局、AxROM/CPROM 的 bus conflict 支持 | 按 parity-first **一律不改**；已在 `docs/tech/cartridge.md` §2.5 登记对照表，Rust 侧注释同步标注 | 若将来要"按规范修正" ⇒ **另立专项**（改行为 ⇒ 重跑期望值评审 + 发版），**不在本批** |
 | **R20**（r10） | **legacy 自己的死代码被复刻**：`datalatch.cpp:597-602` 的 `UnromCart::save_mapper_state()` 里，`switch (mirror_raw())` 的 case 位置上是**一条声明**（`uint8 raw = ...`）⇒ 该 `switch` **没有任何 case** ⇒ 体永不执行 ⇒ 状态体的 mirror 字节**恒为 `0x00`**（本意是按 header 推导 0x00/0x01/0xFF） | 本批**复刻 legacy 的实际输出**（恒 `0x00`），并在 `latch/uxrom.rs` 的文档注释里写明这段死代码的原文与后果 | ⚠️ **"修正"这个 legacy bug 是行为变更**（vertical 镜像的 UNROM 状态体字节会变）⇒ **须另立专项**，且会改 `golden_mapper/*.bin` 与本指纹 ⇒ **不在本批** |
+| **R21**（r12 实测） | **UNIF 解析器丢弃标准 PRG/CHR chunk**：`src/rust/crates/fceux11-formats/src/unif.rs:856-871` 把 chunk id 的**第 4 字节当二进制下标**（`chunk_id[3] as usize` 且 `idx < 32`）⇒ 标准 UNIF 文件写的 `"PRG0"`（ASCII `'0'` = **48**）**不满足 `idx < 32`** ⇒ **整块 PRG/CHR 数据被静默丢弃** ⇒ 卡带**没有 ROM**。实测证据：装载日志里的 ROM MD5 = `d41d8cd98f00b204e9800998ecf8427e`（**空内容**的 MD5） | **登记，不在本批修**：修它 = 改**每一个 UNIF ROM** 的装载结果（从"装不上"变成"能装"）⇒ 是**用户可见的行为变更**，须另立专项 + 走发版评审 | ⚠️ 本仓**零个 `.unf` 夹具**（`glob **/*.unf` 无命中）⇒ 这条缺陷**至今没有任何门禁覆盖**。若将来修 UNIF 装载器，**必须同时补 `.unf` 夹具**，否则改完仍然无锚 |
+| **R22**（r12 实测） | **UNIF 路径建了 mapper-0 cart 却从不初始化它**：`src/unif.cpp:74-80` 在 UNIF 装载末尾 `create_cart_for_mapper(0, …)` 并把 `Power/Reset/Close` 换成 Cartograph forwarder ⇒ 但 **mapper 0 的 Rust init（`NROM_Init`）从未跑过**（板级 Init 是 `UNROM_Init` 等）⇒ 该 cart 没有 ctx ⇒ 上电时报 **"mapper 0 rust: power without a context"** ⇒ **没有任何 PRG 映射** ⇒ 卡带跑不起来 | 同 R21：**登记，不在本批修**（修它 = 板级生命周期语义变更）。⚠️ 这也解释了**为什么 UNIF 侧的 latch 行为根本没法测**：板自己的 `Power` 被 forwarder 顶掉 ⇒ latch 写窗口从未安装 | ⚠️ 与 §7.1 的 mapper-0 先例同源（业主当时裁决"保持等价"）⇒ **但本次是三条缺陷叠加，不是单点** ⇒ 建议**整条 UNIF 装载路径一起立项** |
+| **R23**（r12 实测） | **共享的 init 失败标志只由 `NROM_Init` 清零**：`mapper_init_failed()` 返回的是 mapper-0 Rust 的全局 `g_init_failed`（`src/mapper0_rust.cpp:244`），而 `clear_mapper_init_failed()` **只在 `NROM_Init` 里调**（`:144`）⇒ 任何**非 NROM** 板级 init 都不清它 ⇒ 一次失败装载会把标志留给**之后每一次装载** ⇒ `unif_load.cpp:121` 的 `if (mapper_init_failed()) return 1;` ⇒ **后续所有 UNIF 装载直接失败**（实测：C7/A5/P2 三个用例全部报 `UNIF board "…" failed to initialise.`） | **登记，不在本批修**（它改的是"装载失败会不会传染"的语义）。⚠️ 影响面**不限于 UNIF**：任何非 NROM 板级 init 失败后，下一次装载都会被判失败 ⇒ **一条失败可以连锁毒化整个会话** |
 
 **总 kill criterion**：若 P3 的 A/B 出现**任何**无法用"机械且可证明等价"的改动消除的差异，
 **停止本批**，把差异登记为独立缺陷，回到 P0 重新评估范围。
@@ -1010,6 +1038,16 @@ AND 型冲突（我们的 `ines2 && submapper==2` 规则**与规范逐字一致*
 ⇒ ⚠️ 但这四条**必须写进 Rust 侧的注释**：否则下一个读 Rust 代码的人会以为
 "恒不模拟 CPROM/AxROM 冲突"是设计选择，而不是历史遗留。
 
+### 8.8 【r12】M5 实测带出的一条窄观察：`$6000` 写窗口（`CartBW`）**无覆盖**
+
+- M5 的两个候选里，**漏装 `CartBW`（`$6000-$7FFF` 写窗口）这条腿红不了** ——
+  15 个用例的 6502 程序只写 `$8000`（latch），**从不写 `$6000`** ⇒
+  `power()` 里那个 `InstallWrite(CART_BW, 0x6000, 0x7FFF)` op **目前没有任何断言钉住它**。
+- ⇒ **登记，不在本批修**：要钉住它，就得让程序往 `$6000` 写一次；而那会改动**既有 15 个
+  用例的行为** ⇒ 冻结指纹要整体重捕获 ⇒ 违反"只增不改" ⇒ 只能**新增**一个写 `$6000`
+  的用例，但程序模板是所有用例共用的 ⇒ **工作量与收益都要另议**。
+- ⇒ 影响：若将来有人误删那个 op，**门禁不会红**。属"窄"，登记备查。
+
 ---
 
 ## 九、变更记录
@@ -1025,11 +1063,14 @@ AND 型冲突（我们的 `ines2 && submapper==2` 规则**与规范逐字一致*
 | **r7** | 2026-12-08 | **顾问复审第 5 轮**：P2 专项评审**连续两轮没有给出**（返回的是同一份"未决项清单"）⇒ 按顾问自己的指示，**先写下 P2 的全部决策并标注"未经评审"**（§四 P2 的决策表 + 出口判据）。顾问这轮的三条实质意见全部落实：① **电池两条分支判的是不同字段** —— legacy 非 iNES2 分支用 `info->battery`（`:122-124`）、iNES2 分支用 `info->battery_wram_size`（`:111-114`）⇒ **iNES2 的 trampoline 不得用 `LatchInit.battery`**（那是头的电池位）⇒ 已写进 P2 决策表，并同步改进 Rust 侧文档注释。② **`latch/mod.rs` 的文档还在说"Rust 复刻 WRAM 标签分叉"** ⇒ 已改写为"**该分叉是 C++ 侧工作**（`AddExState`/`addSaveGameBuf` 只有 C++ 能调），Rust 只决定 `wram_enabled`"；计划 §四 P1 的单测清单里同一条错误表述也一并修正。③ **R18 声称的 `HANDLER_LATCH_WRITE == 1` 断言此前只写在计划里、没真加** ⇒ **现已补上**（`plan.rs` 两条新断言：latch handler id == 1、cart handler id 仍为 0）⇒ mapper crate **109/0**。另：门禁表的 Rust 判据原写"零 ignored"，实测 GBA 隔离那条是 **303 / 0 / 20 ignored**、`fceux11-utils` 是 **249 / 0 / 2 ignored** ⇒ 判据改为"**failed 不增**"并记录既有 ignored 基线。P3 的用例矩阵从 8 条补成**实际的 14 条**。⚠️ **仍未闭环**：R13 缺直接工件、R16（UNIF）无用例无变异腿、miri 未跑 ⇒ 三项一律标注**未实测**。 |
 | **r8** | 2026-12-08 | **NESdev 页面已取得并固化进知识库**（业主下载 UxROM / CNROM / AxROM / CPROM / UNIF / MMC1 / MMC3；⚠️ **UNROM 的页面在 NESdev 上叫 `UxROM`**）。知识进 `docs/tech/cartridge.md` §1.5（四个 latch 家族的规格要点 + **bus conflict 的 submapper 语义表**）+ §2.5（与本仓逐条对照）+ §3.1（各页 oldid / 编辑日期 / 本地文件名）⇒ **下次不用重新下载**；README 索引与来源声明同步。**§8.1 关闭**。**交叉核对结论：7 处一致 + 4 处偏差** ⇒ 新增 **§8.7**（D1–D4 清单与处置口径）与 **R19**：D1 CNROM 的 PRG-RAM 布局（规范：仅 Hayauchi 有 2 KiB 且镜像三次；本仓：恒 8 KiB 线性）· D2 AxROM 的 PRG RAM（规范：None；本仓：恒 8 KiB，为 blargg `$6000` 协议）· D3 AxROM 的 submapper 2 冲突（规范：AND 型；本仓：恒不模拟）· D4 CPROM 的冲突（规范：恒有；本仓：恒不模拟）⇒ **一律不改**（parity-first），但**必须写进 Rust 侧注释**，免得后人误以为是设计选择。另：**submapper 2 = AND 型冲突**这条证实了我们的 `bus_conflict = ines2 && submapper==2` **与规范逐字一致**；CNROM 的"冲突 = V & 被写地址处的 PRG-ROM 内容"也证实了 `V & CartBR(A)` 的写法；AxROM 的"整段 32K 可切"与"bit4 选 single-screen A/B"、CPROM 的"4K 四 bank、`$0000` 固定"全部与本仓一致。 |
 | **r9** | 2026-12-08 | **P2 完成**（业主指示"不等 CI，继续推进 P2"）。新增 `src/mapper_latch_rust.{h,cpp}`（**唯一** `fceux11_mapper_latch_*` 调用点）+ `src/boards/datalatch.cpp` 的四个 `*_Init` 分派 + 注册表四个 factory 按开关选 Cart + `Latch_Init` 顶部释放残留 Rust 上下文 + 导出 `LatchReleaseLegacyWram()` + `src/CMakeLists.txt` 加源文件。**读数：legacy 档 207/207、rust 档 207/207** ⇒ **Rust 路径与 legacy 在同一份冻结指纹上逐字节一致**（P3 的核心验收提前达成）；Rust 门禁全部 0 failed（mapper crate 109/0）。**一处对 r7 决策表的修正**：r7 写的是"四个 Rust Cart 子类"，实际实现**只做一个 `RustLatchCart`** —— 板身份在 Rust 上下文里，C++ 侧再分四份只是样板；`RustLatchCart` 继承 `MapperStrategyA`（于是 `on_reset` 与 legacy 的四个 Cart 一样转发到同一个 legacy Reset 指针；装载器在 Init **之后**才建 Cart ⇒ 捕获到的 `Power/Reset` 与 legacy 一致）。**自查修掉的编译错误**：`RustLatchWrite` 在 `apply_op` 之后才定义 ⇒ 补前置声明。**P3 仍未完成**：缺 6 条变异腿（M1–M6，证明 Rust 侧每条能力有牙）与 R16 的 UNIF 用例。 |
+| **r10** | 2026-12-09 | **P3 双载核心达成**：补**两处覆盖缺口**（① **存档往返探针**：原指纹只存不读 ⇒ 读档缺陷一条都红不了；② **U4 用例**：原 14 用例的 header mirror 位全 0 ⇒ UNROM 状态体那个字节的**非零分支从未被测**）⇒ 基线重捕获 **14 → 15 用例、207 → 236 断言**，**逐值比对证明既有 14 个用例的 14 个字段差异数 = 0**。**Rust-only 变异腿 M1（bus conflict 掩码）= 229/7 · M2（resync 语义）= 222/14 · M4（UNROM mirror 字节按 header 推导）= 234/2**，全闭合。⚠️ **M4 抓到我在 P2 引入的一个真实 parity 缺陷**：Rust 按"正确推导"给 `0x01`，legacy 的 `switch (mirror_raw())` 是一条**声明**顶在 case 位置 ⇒ 体永不执行 ⇒ 恒 `0x00` ⇒ 按 parity-first **复刻 legacy**（恒 `0x00`）+ 注释写明 + 新登记 **R20**。**流程教训**：M4 的变异**还原漏了一次** ⇒ 立硬规则"还原后必须重建 + 复验两档 + 确认无 `MUTATION-` 残留，才能提交"。 |
+| **r11** | 2026-12-10 | **CI 抓出本地流程的漏洞**：F11QA **#190** 红在 `cargo test` 步（`latch::tests::the_unrom_mirror_byte_follows_the_header_mirror` 仍断言 `0x01`），而同轮 ctest 58/88、R4 gate、F11QA 矩阵 grade B / pass_to_fail=0 全绿 ⇒ 根因是**Rust 的 `#[cfg(test)]` 代码不在 C++ 目标的编译路径里** ⇒ 改 Rust 源码后只重建 C++ 目标 ⇒ 该单测**在本地从未被编译**。⇒ 修法：单测期望改 `0x00` 并改名 `the_unrom_mirror_byte_is_pinned_to_zero`；**立硬规则：改任何 Rust 源码 ⇒ 必须单独跑 `cargo test`（含全 workspace）**。本地读数：mapper crate 109/0、Rust 全量 10 crate 全部 0 failed、ctest **58/58**。 |
+| **r12** | 2026-12-10 | **P3b（P3 收口补完）**，业主授权"按 P3b 全做"。① **基线复核**：`ctest -LE perf` **58/58**（30.65 s）、Rust 全量 **0 failed**（mapper crate 109/0）、双档 **236/0**。② **四条新腿全部闭合**（打的是**新实现** ⇒ P4 后依然有效）：**M3**（iNES2 分支也注册 "WRAM" 标签）= **226/10**，红点恰是 U2/C3/C4/C6/A3 的 savestate（每例 +8200 字节）；**M5**（power 期不装 latch 写窗口）= **177/59**，15 例全红；**M6**（去掉 WRAM 填充）= **232/4**，红点恰是 C2/A2/A4；**M7**（电池登记 init → power，**新增**）= **234/2**，红点恰是 C5/C6 的 `battery (Cart)`（0 → 1）⇒ **与 r4 写下的 V3 预期逐字一致**（V3 因此作废，由 M7 承接）。⇒ **P3 出口达成：M1–M7 七条腿全闭合**。③ ⚠️ **R16 改判**：UNIF 用例**实测做不成** —— 造了标准 UNIF 容器后当场钉死三条 loader 缺陷：**R21**（Rust UNIF 解析器把 chunk id 第 4 字节当**二进制下标** ⇒ 标准 `"PRG0"`（ASCII 48）被丢弃 ⇒ **整卡无 ROM**，实测 ROM MD5 = 空内容的 MD5）、**R22**（UNIF 路径建 mapper-0 cart 却**从不初始化**它 ⇒ 上电报 "power without a context" ⇒ 无任何 PRG 映射）、**R23**（共享 init 失败标志**只由 `NROM_Init` 清零** ⇒ 一次失败装载**连锁毒化**后续所有装载）⇒ **R16 改为"登记为覆盖缺口并写明后果"**（R16 原文允许的两条路之一）⇒ **UNIF 用例已从测试里撤除**，缺陷登记在案，**修它须另立专项**（改行为 ⇒ 走发版评审）。④ **账对齐**：V1/V2 标注为"14 用例旧基线读数 + legacy 删除后自动作废"（**不重测**，理由入档）；`Latch_Init(` 计数口径由 "26" 更正为 **27 行**（1 定义 + 26 调用，r12 实测当前 31）；U4 的表述由"覆盖 `0x01` 分支"更正为"覆盖 `mirror_raw == 1` 的**输入**分支，**输出恒 `0x00`**"（R20）；新增 §8.8（`$6000` 写窗口 `CartBW` op **无覆盖**的窄观察）。⑤ **门禁自身两处改进**（都随本批提交）：失败行**带用例 ID**（此前只能靠猜归属红点）、把**引擎错误消息接到 stdout**（此前 loader 失败是**无声**的 —— R21–R23 就是靠这条才看清的）。 |
 
 
 
 
 
 
-> ⚠️ 本计划坐标以 `main` @ `4219b80` 为准；**过期以源码为准**。
+> ⚠️ 本计划坐标以 `main` @ `d1e7dfa` 为准（r12）；**过期以源码为准**。
 > **push / tag / 建分支**须业主另行明示。
