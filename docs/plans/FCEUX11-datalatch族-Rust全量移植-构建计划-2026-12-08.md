@@ -791,6 +791,17 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
    > `Select-String -Path src/rust/crates/fceux11-mapper/src/latch/*.rs -Pattern 'MUTATION-'`
    > 为空。
 
+   > ⚠️ **流程教训二（r11，CI 抓出来的）**：**Rust 的 `#[cfg(test)]` 代码不在 C++
+   > 目标的编译路径里** ⇒ 改完 Rust 源码后**只重建 C++ 目标，Rust 单测根本不会被
+   > 编译到** ⇒ 我在本地把"改 `uxrom.rs`（复刻 legacy 死代码）"做完之后，
+   > **只重建了 C++ 目标、没重跑 `cargo test`** ⇒ `latch/mod.rs` 里一条仍断言
+   > `0x01` 的核心层单测**在本地从未被编译**。
+   > ⇒ **CI F11QA #190 的 `cargo test` 步抓到了它**（108 passed / 1 failed），
+   > 而同一轮里 **ctest 58/58、R4 gate、F11QA 矩阵（grade B / pass_to_fail=0）
+   > 全绿** ⇒ 即"**CI 的 Rust 门禁比我的本地流程更严**"。
+   > ⇒ **硬规则**：**改任何 Rust 源码 ⇒ 必须单独跑 `cargo test`（含全 workspace）**，
+   > **不能只重建 C++ 目标**；C++ 目标重建 ≠ Rust 代码被编译。
+
    **r1 写的腿表（保留作历史）**：
 
    | 腿 | 变异 | 预期红点 |

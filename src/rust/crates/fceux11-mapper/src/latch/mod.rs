@@ -765,14 +765,17 @@ mod tests {
     }
 
     #[test]
-    fn the_unrom_mirror_byte_follows_the_header_mirror() {
-        for (raw, want) in [(0u32, 0x00u8), (1, 0x01), (2, 0xFF), (3, 0xFF)] {
+    fn the_unrom_mirror_byte_is_pinned_to_zero() {
+        // The legacy derivation is dead code (see uxrom::Uxrom::state_mirror_byte),
+        // so UNROM's mirror byte is 0x00 for every header.  This test pins THAT
+        // -- not the derivation the legacy code meant to write.
+        for raw in [0u32, 1, 2, 3] {
             let mut s = spec(2);
             s.mirror = raw;
             let l = Latch::new(s).unwrap();
             let mut dst = [0u8; STATE_LEN];
             l.snapshot(&mut dst).unwrap();
-            assert_eq!(dst[1], want, "mirror_raw={raw}");
+            assert_eq!(dst[1], 0x00, "mirror_raw={raw}");
         }
     }
 
