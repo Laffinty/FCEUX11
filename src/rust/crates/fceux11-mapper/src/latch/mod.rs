@@ -162,6 +162,15 @@ pub struct LatchSpec {
     /// Which board: 2, 3, 7 or 13 (see [`Board::from_code`]).
     pub board: u32,
     /// `CartInfo::mirror` verbatim — the header's mirroring value.
+    ///
+    /// ⚠️ **This is NOT `Cart::mirror_raw()`**, which is what the legacy state
+    /// body read.  The two differ on the iNES path: `Cart::set_mirror()` is
+    /// only ever called from `src/unif.cpp`, so for an iNES cartridge
+    /// `mirror_raw()` stays at its default 0 while this field carries the
+    /// header value.  Harmless today — UNROM's state mirror byte is pinned to
+    /// `0x00` (see `uxrom::Uxrom::state_mirror_byte`, R20) — but if that
+    /// legacy dead code is ever "fixed", the two sources would produce
+    /// different bytes.
     pub mirror: u32,
     pub battery: u8,
     pub ines2: u8,

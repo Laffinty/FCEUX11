@@ -140,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mirror_byte_follows_the_header_mirror() {
+    fn the_state_mirror_byte_ignores_the_header_mirror() {
         // The legacy derivation is dead code (see state_mirror_byte), so the
         // byte is 0x00 for every header.  This test pins THAT, not the
         // derivation the legacy code meant to write.
