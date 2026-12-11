@@ -786,9 +786,9 @@ int  fceuWrapperInit( int argc, char *argv[] )
 		fceux11::LogSink::instance().set_enabled(logToFile != 0);
 	}
 
-	// v2.0.10 mapper0→Rust P4: the mapper backend option (SDL.MapperBackend)
-	// was removed together with the legacy mapper 0. Mapper 0 has exactly one
-	// implementation now.
+	// v2.0.10 mapper0→Rust P4: the mapper-0 backend config option was removed
+	// together with the legacy mapper 0. Mapper 0 has exactly one
+	// implementation now.  The option's name is recorded in CHANGELOG.md.
 
 	// initialize the infrastructure
 	error = fceu11::Initialize();

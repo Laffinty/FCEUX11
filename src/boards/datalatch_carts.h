@@ -32,13 +32,10 @@
 
 namespace fceu11 {
 
-// v1.8 Masonry Phase E.2 step 2a: UNROM/CNROM/ANROM/CPROM each capture the
-// shared latche byte so mapper_byte_diff_test detects accidental latch
-// register regressions.  Override body lives in datalatch.cpp.
-class UnromCart    : public MapperStrategyA { public: explicit UnromCart(Bus& bus) noexcept    : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class CnromCart    : public MapperStrategyA { public: explicit CnromCart(Bus& bus) noexcept    : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class AnromCart    : public MapperStrategyA { public: explicit AnromCart(Bus& bus) noexcept    : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class CpromCart    : public MapperStrategyA { public: explicit CpromCart(Bus& bus) noexcept    : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
+// v2.1.1 datalatch P4: the UnromCart / CnromCart / AnromCart / CpromCart
+// subclasses were deleted together with the legacy implementation.  The four
+// boards use RustLatchCart (src/mapper_latch_rust.h), which captures the same
+// 17-byte body from the Rust context.
 class Mapper28Cart : public MapperStrategyA { public: explicit Mapper28Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} };
 
 } // namespace fceu11

@@ -20,13 +20,12 @@
 // Plan: docs/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md (§四 P2)
 //
 // This header's implementation file is the ONLY C++ translation unit that
-// calls the `fceux11_mapper_latch_*` ABI.  The four legacy Init functions stay
-// in src/boards/datalatch.cpp (so the loader tables need no edit) and dispatch
-// here through latch_rust_backend_enabled().
+// calls the `fceux11_mapper_latch_*` ABI.  The four Init functions stay in
+// src/boards/datalatch.cpp (so the loader tables need no edit) and call
+// straight into this file.
 //
-// The backend switch is temporary scaffolding: it is introduced in P2 and
-// deleted together with the legacy implementation in P4.  The end state has
-// no switch at all, exactly like mapper 0.
+// P4 removed the backend switch together with the legacy implementation: the
+// four boards always run on the Rust path, exactly like mapper 0.
 //
 // Two rules this file exists to enforce:
 //   * Rust decides, C++ executes.  Every bus effect arrives as a plan op; the
@@ -47,20 +46,13 @@ struct CartInfo;
 
 namespace fceu11 {
 
-// True when the Rust backend is selected for the datalatch family.
-//
-// The switch is read from the environment: FCEUX11_MAPPER_BACKEND=rust (or =1).
-// It is deliberately NOT a config option: the switch only has to survive two
-// phases, and an environment variable can be injected straight into ctest for
-// the P3 dual-backend A/B run.
-bool latch_rust_backend_enabled() noexcept;
-
 // Release the live Rust latch context, if any.
 //
 // The legacy path frees the previous WRAM at every latch load (the file-scope
 // `WRAM_owner` is reassigned, and reassigning a unique owner frees the old
 // block).  The Rust context holds a WRAM too, so it is released at the same
-// points, otherwise switching backends would leak it.
+// points — a legacy board (the other 26 latch boards) may still be loaded
+// before or after one of these four.
 void LatchRustReleaseContext() noexcept;
 
 // Release the legacy file-scope WRAM owner.
@@ -85,19 +77,19 @@ void LatchRustStateRestore(int version);
 // One class serves all four mappers: the board identity lives in the Rust
 // context, not in the C++ subclass.  The class derives from MapperStrategyA so
 // that on_reset() keeps forwarding to the same legacy Reset pointer the
-// legacy cart subclasses forward to (the loader installs the Cart object AFTER
-// the board Init, so the capture in MapperStrategyA's constructor sees the
-// Init-installed Power/Reset).
+// deleted legacy cart subclasses forwarded to (the loader installs the Cart
+// object AFTER the board Init, so the capture in MapperStrategyA's constructor
+// sees the Init-installed Power/Reset).
 class RustLatchCart : public MapperStrategyA {
 public:
     explicit RustLatchCart(Bus& bus) noexcept : MapperStrategyA(bus) {}
 
     void on_power() noexcept override;   // -> LatchRustPower
-    // on_close() is NOT overridden: the legacy cart subclasses inherit
+    // on_close() is NOT overridden: the legacy cart subclasses inherited
     // MapperStrategyA::on_close (release_mapper_resources), and the Rust
     // context is released at the next init, not at close -- same as legacy.
 
-    // 17 bytes, byte-for-byte with the legacy cart subclasses
+    // 17 bytes, byte-for-byte with the legacy cart subclasses P4 deleted
     // (UnromCart / CnromCart / AnromCart / CpromCart).
     std::vector<uint8_t> save_mapper_state() const noexcept override;
 };

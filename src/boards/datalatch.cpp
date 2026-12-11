@@ -153,64 +153,36 @@ static void Latch_Init(CartInfo *info, void (*proc)(void), uint8 init, uint16 ad
 
 //------------------ Map 2 ---------------------------
 
-static void UNROMSync(void) {
-//	static uint32 mirror_in_use = 0;
-//	if (PRGsize[0] <= 128 * 1024) {
-//		setprg16(0x8000, latche & 0x7);
-//		if (latche & 8) mirror_in_use = 1;
-//		if (mirror_in_use)
-//			setmirror(((latche >> 3) & 1) ^ 1);	// Higway Star Hacked mapper, disabled till new mapper defined
-//	} else
-	setprg16(0x8000, latche);
-	setprg16(0xc000, ~0);
-	setchr8(0);
-}
-
 void UNROM_Init(CartInfo *info) {
-	// v2.1.1 datalatch P2: the Rust backend is a temporary scaffold (P2 in,
-	// P4 out).  The dispatch lives here so the loader tables need no edit.
-	if (fceu11::latch_rust_backend_enabled()) {
-		fceu11::LatchRustInit(info, 2);
-		return;
-	}
-	Latch_Init(info, UNROMSync, 0, 0x8000, 0xFFFF, 0, info->ines2 && info->submapper == 2);
+	// v2.1.1 datalatch P4: the legacy UNROMSync / Latch_Init path is gone.
+	// The symbol stays here so the loader tables (ines_bmap.h /
+	// unif_bmap.h) need no edit.
+	fceu11::LatchRustInit(info, 2);
 }
 
 //------------------ Map 3 ---------------------------
 
-static void CNROMSync(void) {
-	setchr8(latche);
-	setprg32(0x8000, 0);
-	setprg8r(0x10, 0x6000, 0);	// Hayauchy IGO uses 2Kb or RAM
-}
-
 void CNROM_Init(CartInfo *info) {
-	if (fceu11::latch_rust_backend_enabled()) {
-		fceu11::LatchRustInit(info, 3);
-		return;
-	}
-	Latch_Init(info, CNROMSync, 0, 0x8000, 0xFFFF, 1, info->ines2 && info->submapper == 2);
+	// v2.1.1 datalatch P4: the legacy CNROMSync / Latch_Init path is gone.
+	// The symbol stays here so the loader tables (ines_bmap.h /
+	// unif_bmap.h) need no edit.
+	fceu11::LatchRustInit(info, 3);
 }
 
 //------------------ Map 7 ---------------------------
-
-static void ANROMSync() {
-	setprg32(0x8000, latche & 0xF);
-	setmirror(MI_0 + ((latche >> 4) & 1));
-	setchr8(0);
-}
 
 // AxROM decodes PRG bank/mirroring on $8000-$FFFF only. The previous
 // 0x4020-0xFFFF window swallowed $6000 blargg-protocol writes as latch
 // updates (bntest saw open-bus $6000 and never completed).
 // wram=1 maps $6000-$7FFF as RAM so the blargg $6000 result protocol works
 // (header typically has no WRAM; this is emulator-side compatibility RAM).
+// P4 moved the board to the Rust path: latch/axrom.rs reproduces this
+// (default_wram() == true) -- do not "simplify" it away.
 void ANROM_Init(CartInfo *info) {
-	if (fceu11::latch_rust_backend_enabled()) {
-		fceu11::LatchRustInit(info, 7);
-		return;
-	}
-	Latch_Init(info, ANROMSync, 0, 0x8000, 0xFFFF, 1, 0);
+	// v2.1.1 datalatch P4: the legacy ANROMSync / Latch_Init path is gone.
+	// The symbol stays here so the loader tables (ines_bmap.h /
+	// unif_bmap.h) need no edit.
+	fceu11::LatchRustInit(info, 7);
 }
 
 //------------------ Map 8 ---------------------------
@@ -242,18 +214,11 @@ void Mapper144_Init(CartInfo *info) {
 
 //------------------ Map 13 ---------------------------
 
-static void CPROMSync(void) {
-	setchr4(0x0000, 0);
-	setchr4(0x1000, latche & 3);
-	setprg32(0x8000, 0);
-}
-
 void CPROM_Init(CartInfo *info) {
-	if (fceu11::latch_rust_backend_enabled()) {
-		fceu11::LatchRustInit(info, 13);
-		return;
-	}
-	Latch_Init(info, CPROMSync, 0, 0x8000, 0xFFFF, 0, 0);
+	// v2.1.1 datalatch P4: the legacy CPROMSync / Latch_Init path is gone.
+	// The symbol stays here so the loader tables (ines_bmap.h /
+	// unif_bmap.h) need no edit.
+	fceu11::LatchRustInit(info, 13);
 }
 
 //------------------ Map 29 ---------------------------	//Used by Glider, http://www.retrousb.com/product_info.php?cPath=30&products_id=58
@@ -621,74 +586,10 @@ void LatchReleaseLegacyWram() noexcept {
 	WRAM = nullptr;
 }
 
-// v1.8 Masonry Phase E.2 step 2a: UNROM/CNROM/ANROM/CPROM all read the
-// shared file-scope `latche` byte.  Capture: mapper_number + mirror +
-// WRAM (4 metadata bytes from CartStrategyA) + latche (1 byte) + padding
-// to keep body size aligned.  Total 21 bytes.  Replaces the
-// MapperStrategyA default for these four mappers.
-std::vector<uint8_t> UnromCart::save_mapper_state() const noexcept {
-	std::vector<uint8_t> out;
-	out.reserve(21);
-	out.push_back(0x02);                              // mapper 2
-	uint8 mirror = 0;
-	switch (mirror_raw()) {
-		uint8 raw = static_cast<uint8_t>(mirror_raw());
-		mirror = (raw == 0) ? 0x00 : (raw == 1) ? 0x01 : 0xFF;
-	}
-	out.push_back(mirror);
-	out.push_back(static_cast<uint8_t>(wram_size() & 0xFF));
-	out.push_back(static_cast<uint8_t>(battery_wram_size() & 0xFF));
-	// 4 bytes of header so far -- pad to 8 for 8-byte alignment of state.
-	for (int i = 0; i < 4; ++i) out.push_back(0x00);
-	// 12 bytes used.  bank + aux registers...
-	out.push_back(latche);                            // 12: bank
-	for (int i = 0; i < 8; ++i) out.push_back(0x00);   // 13..20: future IRQs/reserved
-	return out;  // 21 bytes
-}
-
-std::vector<uint8_t> CnromCart::save_mapper_state() const noexcept {
-	std::vector<uint8_t> out;
-	out.reserve(21);
-	out.push_back(0x03);                              // mapper 3
-	out.push_back(0x00);                              // mirror: NROM-style (CNROM is fixed)
-	out.push_back(0x00);                              // WRAM size
-	out.push_back(0x00);                              // battery WRAM size
-	for (int i = 0; i < 4; ++i) out.push_back(0x00);
-	out.push_back(latche);                            // CHR bank
-	for (int i = 0; i < 8; ++i) out.push_back(0x00);
-	return out;  // 21 bytes
-}
-
-std::vector<uint8_t> AnromCart::save_mapper_state() const noexcept {
-	std::vector<uint8_t> out;
-	out.reserve(21);
-	out.push_back(0x07);                              // mapper 7
-	out.push_back(0xFF);                              // mirror: ANROM does its own
-	out.push_back(0x00);
-	out.push_back(0x00);
-	for (int i = 0; i < 4; ++i) out.push_back(0x00);
-	out.push_back(latche);                            // PRG bank + mirror high bit
-	for (int i = 0; i < 8; ++i) out.push_back(0x00);
-	return out;  // 21 bytes
-}
-
-std::vector<uint8_t> CpromCart::save_mapper_state() const noexcept {
-	std::vector<uint8_t> out;
-	out.reserve(21);
-	out.push_back(0x0D);                              // mapper 13
-	out.push_back(0x00);
-	out.push_back(0x00);
-	out.push_back(0x00);
-	for (int i = 0; i < 4; ++i) out.push_back(0x00);
-	out.push_back(latche);                            // CHR bank register
-	for (int i = 0; i < 8; ++i) out.push_back(0x00);
-	return out;  // 21 bytes
-}
-
 // v1.8 Masonry Phase E.2 step 9.1: ColorDreams (mapper 11) and GNROM
 // (mapper 66) share datalatch.cpp's Latch infrastructure.  Their
-// save_mapper_state bodies mirror the UNROM/CNROM/ANROM/CPROM pattern from
-// step 2a (MapperStrategyA 16-byte default + 1-byte latche = 17 bytes).
+// save_mapper_state bodies follow the same shape the (now Rust-owned)
+// UNROM/CNROM/ANROM/CPROM boards used (MapperStrategyA 16-byte default + 1-byte latche = 17 bytes).
 // The Cart subclass declarations live in src/boards/simple_carts.h.
 std::vector<uint8_t> ColorDreamsCart::save_mapper_state() const noexcept {
 	std::vector<uint8_t> out;
@@ -811,39 +712,30 @@ static MapperEntryRegister kNromRegister{
 // pending a build break fix; the cart.h forward decl added in Phase D.11
 // closes the gap so the registration compiles cleanly).
 //
-// v2.1.1 datalatch P2: the factory picks the cart subclass by the backend
-// switch.  One Rust class serves all four boards (the board identity lives in
-// the Rust context), so the choice is binary.
+// v2.1.1 datalatch P4: the backend switch is gone.  One Rust class serves all
+// four boards (the board identity lives in the Rust context).
 static MapperEntryRegister kUnromRegister{
     MapperEntry{2, "UNROM", &UNROM_Init,
         [](Bus& bus) -> std::unique_ptr<Mapper> {
-            if (latch_rust_backend_enabled())
-                return std::make_unique<RustLatchCart>(bus);
-            return std::make_unique<UnromCart>(bus);
+            return std::make_unique<RustLatchCart>(bus);
         }}
 };
 static MapperEntryRegister kCnromRegister{
     MapperEntry{3, "CNROM", &CNROM_Init,
         [](Bus& bus) -> std::unique_ptr<Mapper> {
-            if (latch_rust_backend_enabled())
-                return std::make_unique<RustLatchCart>(bus);
-            return std::make_unique<CnromCart>(bus);
+            return std::make_unique<RustLatchCart>(bus);
         }}
 };
 static MapperEntryRegister kAnromRegister{
     MapperEntry{7, "ANROM", &ANROM_Init,
         [](Bus& bus) -> std::unique_ptr<Mapper> {
-            if (latch_rust_backend_enabled())
-                return std::make_unique<RustLatchCart>(bus);
-            return std::make_unique<AnromCart>(bus);
+            return std::make_unique<RustLatchCart>(bus);
         }}
 };
 static MapperEntryRegister kCpromRegister{
     MapperEntry{13, "CPROM", &CPROM_Init,
         [](Bus& bus) -> std::unique_ptr<Mapper> {
-            if (latch_rust_backend_enabled())
-                return std::make_unique<RustLatchCart>(bus);
-            return std::make_unique<CpromCart>(bus);
+            return std::make_unique<RustLatchCart>(bus);
         }}
 };
 

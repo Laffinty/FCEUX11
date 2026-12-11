@@ -18,7 +18,7 @@
 // Rust backend.
 //
 // Layout of this file:
-//   1. backend switch + live context
+//   1. live context
 //   2. the plan executor — the single place that writes to the bus
 //   3. the latch write handler (the only place that reads the bus)
 //   4. init / power / close / state-restore thunks
@@ -54,7 +54,6 @@
 
 #include "mapper_latch_rust.h"
 
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -64,7 +63,7 @@
 namespace {
 
 // ---------------------------------------------------------------------------
-// 1. Backend switch + live context
+// 1. Live context
 // ---------------------------------------------------------------------------
 
 // The handler id of the latch write handler.  It is the literal 1 because the
@@ -213,12 +212,6 @@ void RustLatchWrite(uint32 A, uint8 V) {
 // ---------------------------------------------------------------------------
 // 4. Init / power / close / state-restore thunks
 // ---------------------------------------------------------------------------
-
-bool fceu11::latch_rust_backend_enabled() noexcept {
-    const char* v = std::getenv("FCEUX11_MAPPER_BACKEND");
-    if (!v) return false;
-    return std::strcmp(v, "rust") == 0 || std::strcmp(v, "1") == 0;
-}
 
 void fceu11::LatchRustReleaseContext() noexcept {
     if (!g_ctx) return;

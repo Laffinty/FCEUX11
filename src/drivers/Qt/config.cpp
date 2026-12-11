@@ -708,9 +708,9 @@ InitConfig()
 	// disables the periodic flush (the close-time save still happens).
 	config->addOption("sramFlushInterval", "SDL.SRAMFlushInterval", 30);
 
-	// v2.0.10 mapper0→Rust: the SDL.MapperBackend option was removed in P4
-	// together with the legacy mapper 0 — mapper 0 now has exactly one
-	// implementation (Rust).
+	// v2.0.10 mapper0→Rust: the mapper-0 backend config option was removed in
+	// P4 together with the legacy mapper 0 — mapper 0 now has exactly one
+	// implementation (Rust).  The option's name is recorded in CHANGELOG.md.
 
 	// Trace Logger Options
 	config->addOption("SDL.TraceLogSaveToFile", 0);

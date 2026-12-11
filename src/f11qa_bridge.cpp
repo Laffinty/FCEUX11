@@ -373,8 +373,8 @@ int kagami_bridge_save_mapper_state(uint8_t *dst, uint32_t cap,
 //
 // P2 added a runtime backend switch here so the legacy and the Rust mapper 0
 // could coexist. P4 deleted the legacy implementation, so the switch has no
-// meaning left and was removed together with SDL.MapperBackend and the
-// FCEUX11_MAPPER_BACKEND environment override.
+// meaning left and was removed together with the mapper-0 config option and
+// its environment override (both names are recorded in CHANGELOG.md).
 //
 // A page-pointer "mapping signature" used to live here too. It was removed in
 // P3: Page[] entries are biased pointers (page_[i] + (i<<11) is the real base,

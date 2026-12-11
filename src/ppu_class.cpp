@@ -59,8 +59,8 @@ void Ppu::reset() noexcept {
     // SetupCartMirroring during load (ines_load.cpp). Resetting all 4
     // pages to ntaram_ (1-nametable) here wipes the header mirroring
     // for mappers whose Power() does not re-apply it: CNROM (mapper 3)
-    // LatchPower only calls CNROMSync (setchr8/setprg32/setprg8r),
-    // which never touches mirroring. Net effect on blargg
+    // whose power path (legacy CNROMSync, now the Rust plan) only does
+    // setchr8/setprg32/setprg8r, which never touches mirroring. Net effect on blargg
     // ppu_read_buffer: header vertical (Mirroring=1) collapses to
     // 1-nametable at power-on, so $23FF reads back $DD (last write to
     // $2FFF landing in the same 2 KiB block) and
