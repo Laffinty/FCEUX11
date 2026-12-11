@@ -1,10 +1,11 @@
 # FCEUX11 — datalatch 一族（mapper 2/3/7/13）全量移植 Rust · 构建计划
 
-> **STATUS: 在途（2026-12-08 立项，r1 → r13）** —— 业主已裁决 §二.4 的三个方案点（r2：Q1=C ·
-> Q2=同批 · Q3=全局一个开关）。**P0 / P1 / P2 / P3 已完成**（P3 出口 = 15 用例 / 236 断言
-> 双档逐字节一致 + M1–M7 七条变异腿全闭合）；**P4（删 legacy + 删临时开关）待执行**。
+> **STATUS: 在途（2026-12-08 立项，r1 → r14）** —— 业主已裁决 §二.4 的三个方案点（r2：Q1=C ·
+> Q2=同批 · Q3=全局一个开关）。**P0 / P1 / P2 / P3 / P4 已完成**（P3 出口 = 15 用例 / 236 断言
+> + M1–M7 七条变异腿全闭合；**P4 已删 legacy C++ 实现与临时后端开关，七条腿在删除后复核仍全部变红**）；
+> **P5（归档 + CHANGELOG + AGENTS 治理表）待执行**。
 > **坐标口径**：立项时按 `main` @ `4219b80`（v2.1.0 发布收口提交）读码，2026-12-08 实测；
-> **r13 起以 `main` @ `6d459d1` 为准**（P3b 收口提交）。
+> **r14 起以 `main` @ `0cf0f03` 为准**（P4 删除提交）。
 > **前置成果**：mapper 0（NROM）全量移植已完成并随 v2.1.0 发布
 > （`docs/history/plans/FCEUX11-mapper0-Rust全量移植-构建计划-2026-12-06.md`），
 > 本批**完全复用**其 crate / C ABI / plan op 表 / 冻结指纹 / 变异腿范式。
@@ -866,6 +867,33 @@ P1 之后所有 Rust 实现都会"照着一张没有牙齿的表"自证通过。
 `grep "fceux11_mapper_latch_" src/` 只命中 `src/mapper_latch_rust.cpp` 一个文件；
 `ctest -LE perf` 与 Rust 门禁全绿；**7 条腿（M1–M7）**全部能变红。
 
+#### P4 实测读数（r14，2026-12-12）
+
+| 判据 | 读数 |
+|---|---|
+| 全量构建（`-j 1` 串行） | **exit 0**（两次：删除后一次、变异腿跑完后复验一次） |
+| `ctest -LE perf` | **58/58**（项数不减） |
+| `mapper_latch_golden_test` | **236 / 0**（默认即 rust 档；legacy 档已不存在） |
+| 开关确已消失 | 设 `FCEUX11_MAPPER_BACKEND=legacy` 结果同为 236/0 ⇒ 环境变量已无任何作用 |
+| G1 | `grep -c "Latch_Init("` = **27** ✅ |
+| G8 | `grep -rn "MapperBackend\|MAPPER_BACKEND" src/` = **空** ✅ |
+| G2 | **调用点唯一**：`src/mapper_latch_rust.cpp`。⚠️ 字面 grep 另有 3 处非调用点命中（`.h` 的文档注释 + `src/rust/fceux11_rust.h` + `src/rust/target/fceux11_rust_mapper.h` 两个**生成头**）⇒ 该守卫的**字面写法自 P2 起就不可能为空**，判据应读作"只有一个 .cpp 调用它" |
+| CI 同款 Rust 门禁 | **两条命令全绿**：10 crate `--all-targets` 全部 0 failed（mapper **109/0** · f11qa 184/0 · formats 160/0 · gba-core 249/0/**2 ignored** · debug 94/0 · media 52/0 · lua 54/0 · utils 51/0 · core 33/0 · rom-tests 2/0）+ GBA 隔离 **303/0/20 ignored** |
+| **M1–M7 复核** | **七条全部变红（退出码 1），还原后均回到 236/0**，读数与 r10/r12 记录**逐字一致**：M1 **229/7**（U3+C4）· M2 **222/14**（读档后状态 + CNROM/CPROM CHR）· M3 **226/10**（恰 U2/C3/C4/C6/A3，每例 +8200 字节）· M4 **234/2**（恰 U4）· M5 **177/59**（15 例全红）· M6 **232/4**（恰 C2/A2/A4）· M7 **234/2**（恰 C5/C6 的 `battery (Cart)` 0→1） |
+| 金标 | `golden_mapper/` · `golden_savestate_hashes.json` · `tests.json` **零改动** |
+| 变异残留 | `grep -rn "MUTATION-" src/ tests/` **空**；工作树干净 |
+
+**为满足 G8 额外改写的 4 处纯注释**（超出"只删 legacy"的字面范围，如实登记）：
+`src/f11qa_bridge.cpp`、`src/drivers/Qt/config.cpp`、`src/drivers/Qt/fceuWrapper.cpp` 里
+mapper 0 时期提到旧开关名的历史注释 + `src/ppu_class.cpp` 里引用 `CNROMSync` 的注释。
+**只改措辞、零逻辑改动**；旧开关的确切名字保留在 `CHANGELOG.md` 与 mapper 0 的归档计划里。
+
+⚠️ **流程教训（r14 新增）**：第一次跑自动化变异脚本时，**脚本崩在"变异已应用、还原未执行"之间**
+（MSVC 构建输出的非 UTF-8 字节让 `subprocess` 解码抛异常）⇒ 工作树一度带着 `MUTATION-M1`，
+靠 `git status` + `grep MUTATION-` 才发现并还原。⇒ **硬规则升级**：自动化变异脚本**必须**用
+`try/finally` 保证还原（本次已改），且**提交前必须**再查一次 `MUTATION-` 残留与工作树洁净度；
+这条是 r10"还原漏了一次"的**自动化变体**——手工流程会漏，脚本流程会崩，两者都要有兜底。
+
 ### P5 · 收口
 
 - 计划移入 `docs/history/plans/`（内容冻结）。
@@ -1095,11 +1123,12 @@ AND 型冲突（我们的 `ines2 && submapper==2` 规则**与规范逐字一致*
 | **r11** | 2026-12-10 | **CI 抓出本地流程的漏洞**：F11QA **#190** 红在 `cargo test` 步（`latch::tests::the_unrom_mirror_byte_follows_the_header_mirror` 仍断言 `0x01`），而同轮 ctest 58/88、R4 gate、F11QA 矩阵 grade B / pass_to_fail=0 全绿 ⇒ 根因是**Rust 的 `#[cfg(test)]` 代码不在 C++ 目标的编译路径里** ⇒ 改 Rust 源码后只重建 C++ 目标 ⇒ 该单测**在本地从未被编译**。⇒ 修法：单测期望改 `0x00` 并改名 `the_unrom_mirror_byte_is_pinned_to_zero`；**立硬规则：改任何 Rust 源码 ⇒ 必须单独跑 `cargo test`（含全 workspace）**。本地读数：mapper crate 109/0、Rust 全量 10 crate 全部 0 failed、ctest **58/58**。 |
 | **r12** | 2026-12-10 | **P3b（P3 收口补完）**，业主授权"按 P3b 全做"。① **基线复核**：`ctest -LE perf` **58/58**（30.65 s）、Rust 全量 **0 failed**（mapper crate 109/0）、双档 **236/0**。② **四条新腿全部闭合**（打的是**新实现** ⇒ P4 后依然有效）：**M3**（iNES2 分支也注册 "WRAM" 标签）= **226/10**，红点恰是 U2/C3/C4/C6/A3 的 savestate（每例 +8200 字节）；**M5**（power 期不装 latch 写窗口）= **177/59**，15 例全红；**M6**（去掉 WRAM 填充）= **232/4**，红点恰是 C2/A2/A4；**M7**（电池登记 init → power，**新增**）= **234/2**，红点恰是 C5/C6 的 `battery (Cart)`（0 → 1）⇒ **与 r4 写下的 V3 预期逐字一致**（V3 因此作废，由 M7 承接）。⇒ **P3 出口达成：M1–M7 七条腿全闭合**。③ ⚠️ **R16 改判**：UNIF 用例**实测做不成** —— 造了标准 UNIF 容器后当场钉死三条 loader 缺陷：**R21**（Rust UNIF 解析器把 chunk id 第 4 字节当**二进制下标** ⇒ 标准 `"PRG0"`（ASCII 48）被丢弃 ⇒ **整卡无 ROM**，实测 ROM MD5 = 空内容的 MD5）、**R22**（UNIF 路径建 mapper-0 cart 却**从不初始化**它 ⇒ 上电报 "power without a context" ⇒ 无任何 PRG 映射）、**R23**（共享 init 失败标志**只由 `NROM_Init` 清零** ⇒ 一次失败装载**连锁毒化**后续所有装载）⇒ **R16 改为"登记为覆盖缺口并写明后果"**（R16 原文允许的两条路之一）⇒ **UNIF 用例已从测试里撤除**，缺陷登记在案，**修它须另立专项**（改行为 ⇒ 走发版评审）。④ **账对齐**：V1/V2 标注为"14 用例旧基线读数 + legacy 删除后自动作废"（**不重测**，理由入档）；`Latch_Init(` 计数口径由 "26" 更正为 **27 行**（1 定义 + 26 调用，r12 实测当前 31）；U4 的表述由"覆盖 `0x01` 分支"更正为"覆盖 `mirror_raw == 1` 的**输入**分支，**输出恒 `0x00`**"（R20）；新增 §8.8（`$6000` 写窗口 `CartBW` op **无覆盖**的窄观察）。⑤ **门禁自身两处改进**（都随本批提交）：失败行**带用例 ID**（此前只能靠猜归属红点）、把**引擎错误消息接到 stdout**（此前 loader 失败是**无声**的 —— R21–R23 就是靠这条才看清的）。 |
 | **r13** | 2026-12-11 | **P4 前置清理 + 一项裁决**（业主点头"先清理、再执行 P4 删除"）。① **计划陈旧头更正**：STATUS 由"业主待裁决 / 本批尚未写任何实现代码"改为"P0–P3 已完成、P4 待执行"；§二.4 表头改为"业主裁决（r2 已定）"；P0 与 P2 的 **207/207 读数标注为 14 用例旧基线的历史读数**（现基线 **15 用例 / 236 断言**，2026-12-11 本机复核 legacy 与 rust 两档均 236/0）；坐标口径补 `main @ 6d459d1`。② **`latch/uxrom.rs` 的一条单测名与断言相反** —— `the_mirror_byte_follows_the_header_mirror` 断言的全是 `0x00`；CI #190 当时抓出并改名的是 `latch/mod.rs` 那条，**这条漏了** ⇒ 改名 `the_state_mirror_byte_ignores_the_header_mirror`。③ **`LatchSpec.mirror` 补注释**：它**不是** `Cart::mirror_raw()`，而 `Cart::set_mirror()` 全仓**只有 `src/unif.cpp:88` 调用** ⇒ iNES 路径上 `mirror_raw()` 恒为默认 0、本字段是头值；今天无害（输出钉死 `0x00`，R20），但若将来"修 R20"，两条输入源会给出不同字节。④ **新登记 §8.9**：Rust latch 的 init 失败**不会让装载失败**（`g_init_failed` 只写不读），与 mapper 0 的契约不一致；**业主裁决 P4 不接线**（接线会放大 R23 的毒化、且该分支无门禁覆盖），登记为独立小项并写明三条前置条件。**本轮未动任何引擎行为。** |
+| **r14** | 2026-12-12 | **P4 完成**（业主点头"先清理、再执行 P4 删除"）。① **删除**：四个 legacy sync（`UNROMSync`/`CNROMSync`/`ANROMSync`/`CPROMSync`）+ 四个 legacy Cart 子类（`UnromCart`/`CnromCart`/`AnromCart`/`CpromCart` 及其 `save_mapper_state()`）+ 后端开关（`latch_rust_backend_enabled()` 与 `FCEUX11_MAPPER_BACKEND`，含 `<cstdlib>`）；四个 `*_Init` 变纯 trampoline（loader 表 `ines_bmap.h`/`unif_bmap.h` **零改动**），四个 factory 直接产 `RustLatchCart`。**保留**：`Latch_Init`/`LatchPower`/`LatchWrite`/`LatchClose`/`StateRestore` + 全部共享静态量 + 两处跨后端 WRAM 释放（其余 26 块板仍走 legacy）。② **门禁**：全量构建 exit 0、`ctest -LE perf` **58/58**、指纹 **236/0**（默认即 rust 档）、G1 = **27**、G8 = 空、CI 同款两条 `cargo test` 全绿（mapper 109/0 · GBA 隔离 303/0/20 ignored）、金标零改动。③ **M1–M7 七条腿在删除后复核全部变红（退出码 1）且读数与 r10/r12 逐字一致**（229/7 · 222/14 · 226/10 · 234/2 · 177/59 · 232/4 · 234/2），还原后均 236/0 ⇒ **legacy 删除没有削弱任何一条腿的判别力**。④ **两处出口判据口径如实登记**：**G2 的字面 grep 自 P2 起就不可能为空**（`.h` 文档注释 + 两个**生成头**）⇒ 判据应读作"只有一个 .cpp 调用它"；**G8 需额外改写 4 处 mapper 0 时期的历史注释**（`f11qa_bridge.cpp` / Qt `config.cpp` / Qt `fceuWrapper.cpp` / `ppu_class.cpp`，纯注释零逻辑）。⑤ **§8.9 的裁决已执行**：P4 **未**把 Rust latch 的 init 失败接到 loader。⑥ **流程教训**：自动化变异脚本崩在"变异已应用、还原未执行"之间（构建输出非 UTF-8 致 `subprocess` 解码异常）⇒ 工作树一度带 `MUTATION-M1` ⇒ 已改 `try/finally` 必还原，并重申提交前必查 `MUTATION-` 残留。**提交 `9c03b05`（前置清理）+ `0cf0f03`（P4 删除）；未 push。P5（归档 + CHANGELOG + AGENTS 治理表）待业主指示。** |
 
 
 
 
 
 
-> ⚠️ 本计划坐标以 `main` @ `d1e7dfa` 为准（r12）；**过期以源码为准**。
+> ⚠️ 本计划坐标以 `main` @ `0cf0f03` 为准（r14，P4 删除提交）；**过期以源码为准**。
 > **push / tag / 建分支**须业主另行明示。
