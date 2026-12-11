@@ -17,7 +17,7 @@
 // mapper_latch_rust.h — the datalatch family (mappers 2 / 3 / 7 / 13) on the
 // Rust backend.
 //
-// Plan: docs/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md (§四 P2)
+// Plan: docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md (§四 P2/P4)
 //
 // This header's implementation file is the ONLY C++ translation unit that
 // calls the `fceux11_mapper_latch_*` ABI.  The four Init functions stay in

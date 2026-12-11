@@ -37,6 +37,7 @@ FCEUX11 是 NES 模拟器。`wip2.0` 分支上并行着 **GBAEUX11 v2.0**：把�
 | `docs/history/plans/FCEUX11-v2.0.8-批3-观测能力-构建计划.md` | **已收口归档（2026-11-23 立项 r1 → 2026-11-24 批 3 收口 r10/r11；主计划 r8/r9；2026-11-24 移入本目录）**：批 3 专项细化（观测能力）——**O1** 日志 sink 升级（`log_sink.{h,cpp}` **零 Qt 依赖独立库**：路径迁 `<base>/logs/fceux11_log.txt`、`"w+"`→`"a"` 不截断、**延迟打开+InitConfig 后重定向**、互斥量、轮转 5 MB×3 代、错误级 urgent、`SDL.LogToFile` 开关；**环形缓冲改内存持有**⇒关文件后 log 视图仍可用）/ **O2** 诊断对话框（`diagnostics_report.{h,cpp}` 数据组装 Qt-free + `DiagnosticsDialog.{h,cpp}`；**计数器全部已存在**⇒零新增埋点）/ **O3** Advanced 下新增 **Diagnostics 二级菜单**（D2 裁决；`AdvancedSub`/`advancedSubTitle` 各 +1；**i18n 全流程**：14 源串×12 语言手写 .ts（本机无 lupdate）；三门禁 `check_menu_slots`/`i18n_coverage`/`check_simp_trad` 全绿）。**落地读数**：P1 `7557afa` / P2 `78d329c` / P3 `807f572` / P4 `7c23b2a`+`3cb06dd` 全部已推；门禁 **ctest 52→54**、`log_sink_test` 26 腿 + `diagnostics_report_test` 12 腿（**变异腿全闭合**） |
 | `docs/history/plans/FCEUX11-v2.0.9_第三方审计V2整改与CI收敛-构建计划.md` | **已收口归档（2026-11-25 立项 r1 → 同日 r4 收口；随 v2.0.9 发布归档，内容冻结）**：第三方二次审计 V2 的整改线——**P1** Rust crate 锁测试进 CI（此前 CI **完全没有 cargo 环节**，约 1197 项锁测试只在本地跑）、**P2** 崩溃报告一次性化（一次崩溃 ⇒ 恰好 1 个 dump + 1 行摘要；转储文件名不再互相覆盖）、**P3**（核实中新发现，报告未提）v2.0.8 静默废掉 `fceux_diag` 背迹（`std::set_terminate` 单槽被顶替；且实测证明 SEH filter 抢在 terminate 之前 ⇒ 单靠串联不够，须走 **pre-report hook**）、**P4** CI 收敛（**删除 `ci.yml`**，独有检查移植进 `f11qa.yml`；ctest 换严格版——旧的带 `continue-on-error` 会吞掉所有失败）。**r4 = 发版前的 F11QA 权威性复核（§八）**：绿 run `45519067047`（HEAD `78737b4`）逐项取证 ⇒ **NES 侧权威性达到发版要求**（ctest 55/55 + Rust 1197/0 + 矩阵 123 项 grade B / `pass_to_fail=0`；10 条失败 = 冻结基线 13 条 − 本轮修好的 3 条），**登记 5 条残留项 G1–G5**（G1 三份期望值文件本身无门禁保护 / G2 `total_min=120` 比 123 松 3 条 / G3 advisory 占 41% / G4 GBA 无外部 oracle / G5 blargg 46 条已知失败）⇒ **均不阻塞发版**。⚠️ **required check 名会从 `CI / build-windows` 变成 `F11QA / f11qa`**；⚠️ 本仓**无分支保护**（业主 2026-11-25 裁决）⇒ 门槛由 `release.yml` 的依赖链承担，**期望值文件的改动只能靠人工复核 diff**。全部结论以**实测**为准，探针脚本在 `Research_only/audit_v2_probe/`（gitignored） |
 | `docs/history/plans/FCEUX11-mapper0-Rust全量移植-构建计划-2026-12-06.md` | **已收口归档（2026-12-06 立项 r1 → 2026-12-07 r6 收口）**：**mapper 0（NROM）全量移植 Rust** —— NES 侧 mapper"规范化重构"的第一块。① Rust 侧是**零依赖叶子 crate** `crates/fceux11-mapper`（`plan` / `nrom` / `state` / `ffi`）的**纯状态机**，产出效果计划（`Plan`）；C++ 侧 `src/mapper0_rust.cpp` 是**唯一**的执行器与 C ABI 调用点。② **legacy C++ mapper 0 已删除**（`NromInitLegacy` / `NromPowerLegacy` / `NromCart` / `nrom_cart.h`），并存期的后端开关（`SDL.MapperBackend` / `FCEUX11_MAPPER_BACKEND`）一并移除；`NROM_Init` 符号与 loader 表（`ines_bmap.h` / `unif_bmap.h`）**零改动**。③ **parity 预言机换形态**：从"活着的另一实现"改为**冻结指纹** `tests/fixtures/golden_mapper0_fingerprint.json`（2026-12-06 从 legacy 捕获），`mapper0_golden_test` 逐项比对逐帧缓冲 / WRAM / PRG 窗口 / 16 字节状态体 / 存档哈希，**4 档 `RAMInitOption` × 2 个真实 ROM**。④ 顺带钉住两个此前零覆盖的隐蔽点：**WRAM 初值不是恒 0**（`FCEU_MemoryRand`，取决于 `RAMInitOption` ⇒ Rust 只拥有分配，填充图案留在 C++）、**双载顺序会让 PRNG 状态不对等**（须显式播种）。⑤ 三条变异腿（M3 WRAM 尺寸 / M4 登记相位 / M5 去掉 WRAM 填充）实测均能让门禁变红。⚠️ **P4 期间的两处自我更正**：r1 写的「登记挪到 power ⇒ 电池永不写」**不成立**（`Cart::addSaveGameBuf` 双写，R2 由高降中）；r1 的出口判据 `grep NROMPower src/` **字面不可能为空**（`famicombox.cpp` 的 `SSSNROMPower` 属另一块板），已改为"mapper 0 的 legacy 实现符号清零"。 || `src/rust/crates/gba-core/ATTRIBUTION.md` | 上游出处、本地补丁集**逐处**说明、重新 vendor 流程 |
+| `docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md` | **已收口归档（2026-12-08 立项 r1 → 2026-12-12 r15 收口；内容冻结）**：**datalatch 一族（mapper 2 UNROM / 3 CNROM / 7 ANROM / 13 CPROM）全量移植 Rust** —— mapper 规范化重构的第二块（第一块是 mapper 0）。① Rust 侧 `crates/fceux11-mapper` 新增 `latch/`（**共享核心 `mod.rs` + 四个独立板模块** `uxrom.rs`/`cnrom.rs`/`axrom.rs`/`cprom.rs` —— 方案 C：**共享代码、不共享状态**）+ `ffi_latch.rs`（8 个 C ABI 符号）；C++ 侧 `src/mapper_latch_rust.cpp` 是**唯一**调用点与计划执行器。② **legacy 已删除**（四个 `*Sync` + 四个 Cart 子类 + 临时后端开关 `FCEUX11_MAPPER_BACKEND`）；四个 `*_Init` 保留为 trampoline ⇒ loader 表**零改动**；`Latch_Init`/`LatchPower`/`LatchWrite`/共享静态量**保留**（其余 26 块共用 `Latch_Init` 的板一字未动）。③ **parity 锚** = 冻结指纹 `tests/fixtures/golden_mapper_latch_fingerprint.json`（**15 用例 / 236 断言**，2026-12-08 从 legacy 捕获），`mapper_latch_golden_test` 是 ctest 项（**每次 push 都跑**）。④ **M1–M7 七条变异腿**在删除 legacy 后复核仍全部变红、读数与删除前**逐字一致**。⑤ **登记不改的项**：**R20**（legacy 死代码被复刻：UNROM 状态体 mirror 字节恒 `0x00`）· **R16/R21–R23**（UNIF 路径无锚 + 三条 loader 缺陷）· **§8.7 D1–D4**（与 NESdev 的四处偏差，parity-first 一律不改）· **§8.8**（`$6000` 写窗口 op 无覆盖）· **§8.9**（Rust latch 的 init 失败不会让装载失败，业主裁决不接线）。⚠️ **两处判据口径**：**G2 的字面 grep 不可能为空**（`.h` 文档注释 + 两个生成头）⇒ 判据应读作"只有一个 .cpp 调用它" · **G8 需改写 4 处 mapper 0 时期的历史注释**（纯注释）。**版本号未动；未 push / 未 tag。** |
 | `COPYRIGHT_AUDIT.md` §5 | Rust vendor 树在 `src/` C/C++ 扫描范围之外的归属声明 |
 
 > **NES 侧**（v2.0.2 线）的计划文档已重组为两份，**均在 `docs/history/plans/`**：
@@ -45,7 +46,7 @@ FCEUX11 是 NES 模拟器。`wip2.0` 分支上并行着 **GBAEUX11 v2.0**：把�
 > **未完成**部分见 `docs/history/plans/FCEUX11-v2.0.2_残留精度与调试待办-review报告.md`
 > ——⚠️ **那份是 2026-11-08 的快照**，已在 v2.0.3 收口后逐条复核，
 > **当前状态以 `docs/history/plans/FCEUX11-v2.0.4_残留精度与调试待办-构建计划.md` 为准**（已随 v2.0.4 发布归档，内容冻结）。
-> ⚠️ **`docs/plans/` 现已清空**：v2.0.9 的构建计划（第三方审计 V2 整改 + CI 收敛）已于 2026-11-25 随 v2.0.9 收口归档至 `docs/history/plans/`（见治理文档表）；此前 v2.0.8 的三份计划（主计划 + 批 2 / 批 3 专项）已于 2026-11-24 随 v2.0.8 收口归档。此前已清空（v2.0.5 已随发布归档，2026-11-18；遗留问题盘点 / F11QA 评审稿 / PGO 立项材料三份已于 2026-11-19 归档；v2.0.5 音视频稳定性两份亦于同日阶段 3 收口后归档）；在途计划放 `docs/plans/`，收口即移 `docs/history/plans/`。
+> ⚠️ **`docs/plans/` 现已清空**：datalatch 族（mapper 2/3/7/13）Rust 移植计划已于 2026-12-12 收口归档至 `docs/history/plans/`（见治理文档表）；此前 v2.0.9 的构建计划（第三方审计 V2 整改 + CI 收敛）已于 2026-11-25 随 v2.0.9 收口归档；v2.0.8 的三份计划（主计划 + 批 2 / 批 3 专项）已于 2026-11-24 随 v2.0.8 收口归档。更早已清空（v2.0.5 已随发布归档，2026-11-18；遗留问题盘点 / F11QA 评审稿 / PGO 立项材料三份已于 2026-11-19 归档；v2.0.5 音视频稳定性两份亦于同日阶段 3 收口后归档）；在途计划放 `docs/plans/`，收口即移 `docs/history/plans/`。
 > 三者与 GBA 线无关，别混。
 
 ## GBA 与本体的关系（用户裁决 2026-10-01，动 GBA 之前先读这段）
@@ -510,13 +511,19 @@ src/state.cpp                即时存档：仅 `FCEUSS_Save` / `FCEUSS_Load` �
 src/drivers/Qt/ConsoleViewerSDL.{h,cpp}   GBA 的呈现分支（NES 那一侧逐字不动）
 src/drivers/Qt/fceuWrapper.cpp            每帧分支 + 限速/音量/音频排空
 src/rust/crates/gba-core/    vendor 的 GBA 硬件核心（clementine, MIT）
-src/rust/crates/fceux11-mapper/  mapper core（**零依赖叶子 crate**）：mapper 0（NROM）已全量迁入
+src/rust/crates/fceux11-mapper/  mapper core（**零依赖叶子 crate**）：mapper 0（NROM）与 datalatch 族（2/3/7/13）已全量迁入
   plan.rs                    13 个冻结 op 编号 + 定长 `Plan`（满则拒绝，不截断）
   nrom.rs                    mapper 0 状态机：spec 校验、WRAM 所有权、power 8 条 op、16 字节快照
   state.rs                   mapper 状态体编解码（短缓冲不写，避免与短金标假性相等）
   ffi.rs                     6 个 `extern "C"`；自检空指针、返回错误码、**不 panic**
+  latch/mod.rs               datalatch 共享核心（纯算法、无全局状态）：latche / bus conflict / 17 字节状态体骨架 / WRAM 与 iNES2 规则
+  latch/{uxrom,cnrom,axrom,cprom}.rs   四个独立板模块（各自 profile + sync + 状态体三字节）
+  ffi_latch.rs               本族 8 个 C ABI 符号（运行时按 board 分派，不做 4×8 样板）
 src/mapper0_rust.{h,cpp}     mapper 0 的 C++ 侧：**唯一**的 fceux11_mapper0_* 调用点
                               （trampoline `NROM_Init` + 计划执行器 `apply_plan` + `RustNromCart`）
+src/mapper_latch_rust.{h,cpp} datalatch 族的 C++ 侧：**唯一**的 fceux11_mapper_latch_* 调用点
+                              （四个 `*_Init` trampoline + 执行器 + `RustLatchWrite` + `RustLatchCart`；
+                               P4 后已无后端开关）
 src/rust/build.rs            cbindgen → fceux11_rust.h（GBA 的 C ABI 是**手写**的）
 ```
 

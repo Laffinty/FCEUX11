@@ -1,6 +1,6 @@
 // FCEUX11 — datalatch family (mapper 2 / 3 / 7 / 13) behavioural golden.
 //
-// Plan: docs/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md, P0.
+// Plan: docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md, P0.
 //
 // Purpose
 // -------
@@ -874,7 +874,7 @@ int main() {
         out += "    \"to memory, with the ROM path masked out so the fingerprint stays\",\n";
         out += "    \"machine-independent.\",\n";
         out += "    \"\",\n";
-        out += "    \"See docs/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md\",\n";
+        out += "    \"See docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md\",\n";
         out += "    \"for the case list and the mutation map.\"\n";
         out += "  ],\n";
         out += "  \"ram_init_seed\": ";

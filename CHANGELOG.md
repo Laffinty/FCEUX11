@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+> **本段未发版**：`src/version.h` **不动**（本批不提升版本号，口径由业主另行决定）。
+>
+> **本段主线：mapper 规范化重构的第二块** —— **datalatch 一族（mapper 2 UNROM / 3 CNROM /
+> 7 ANROM / 13 CPROM）已全量移植到 Rust**（第一块是 mapper 0，见 `[2.1.0]`）。
+>
+> **形态**：Rust 侧仍是零依赖叶子 crate `crates/fceux11-mapper`，新增 `latch/`
+> （**共享核心 `mod.rs` + 四个独立板模块** `uxrom.rs` / `cnrom.rs` / `axrom.rs` / `cprom.rs`
+> —— 方案 C：**共享代码、不共享状态**）与 `ffi_latch.rs`（8 个 C ABI 符号）。C++ 侧
+> `src/mapper_latch_rust.cpp` 是**唯一**的调用点与计划执行器；Rust 不读总线、不回调 C++。
+>
+> **等价性证明**：冻结指纹 `tests/fixtures/golden_mapper_latch_fingerprint.json`
+> （**15 个用例 / 236 条断言**，2026-12-08 从 legacy 捕获；覆盖 bus conflict、iNES 2.0 两条
+> 分支、两条电池分支、三档 `RAMInitOption`、存档往返），由 ctest 项 `mapper_latch_golden_test`
+> **每次 push 都跑**。**M1–M7 七条变异腿**在删除 legacy 之后复核仍全部变红，读数与删除前
+> 逐字一致 ⇒ 删除没有削弱任何一条腿的判别力。
+>
+> **删除范围**：四个 legacy `*Sync`、四个 legacy Cart 子类、并存期的后端开关。
+> `Latch_Init` / `LatchPower` / `LatchWrite` / 全部共享静态量**保留**（其余 26 块共用
+> `Latch_Init` 的板一字未动）。**对外行为逐字节不变。**
+
+### Changed
+
+- **mapper 2 / 3 / 7 / 13 由 Rust 实现**（`crates/fceux11-mapper` 的 `latch/` +
+  `src/mapper_latch_rust.cpp`）。四个 `*_Init` 保留为 trampoline，loader 表（`ines_bmap.h` /
+  `unif_bmap.h`）**零改动**。
+
+### Removed
+
+- `UNROMSync` / `CNROMSync` / `ANROMSync` / `CPROMSync` 与 `UnromCart` / `CnromCart` /
+  `AnromCart` / `CpromCart`（datalatch 一族的 legacy C++ 实现）。
+- `FCEUX11_MAPPER_BACKEND` 环境变量（datalatch 一族并存期的后端开关；legacy 删除后已无意义）。
+
+### Known limitations
+
+- **Rust 路径的 init 失败不会让装载失败**：`src/mapper_latch_rust.cpp` 的失败标志只写不读
+  （与 mapper 0 "失败即装载失败"的契约不一致）。业主裁决本批不接线 —— 接线会放大"失败标志
+  只由 `NROM_Init` 清零"的既有缺陷，且该分支无门禁覆盖 ⇒ 登记为独立小项。
+- **UNIF 装载路径无 parity 锚**：15 个指纹用例全是 iNES。实测钉死三条 UNIF loader 缺陷
+  （标准 `PRG0`/`CHR0` chunk 被静默丢弃 · UNIF 路径建了 mapper-0 cart 却从不初始化 ·
+  共享 init 失败标志只由 `NROM_Init` 清零 ⇒ 一次失败可连锁毒化后续装载）⇒ **须另立专项**。
+- **legacy 死代码被复刻**：UNROM 状态体的 mirror 字节在 legacy 里因 `switch` 没有 case 而恒为
+  `0x00`，本批按 parity-first 复刻该行为（"修正"它会改 `golden_mapper/*.bin` 与本指纹）⇒ 登记不改。
+- **与 NESdev 规格的四处偏差（D1–D4）不改**：CNROM 的 PRG-RAM 布局 · AxROM 的 8 KB 兼容 RAM ·
+  AxROM / CPROM 的 bus conflict 恒不模拟 ⇒ 按规范修正须另立专项。
+- **`$6000` 写窗口（`CartBW`）op 无覆盖**：15 个用例的程序只写 `$8000`，误删该 op 门禁不会红。
+
+详见 `docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md`（r1–r15）。
+
 ## [2.1.0] — 2026-12-07
 
 > **已发布（2026-12-07）**：`src/version.h` 提升到 2.1.0（NUMERIC **20100**，

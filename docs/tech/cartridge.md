@@ -171,7 +171,7 @@ VRC6/VRC7/FDS/N163/5B 等 mapper 音源经 `ExpansionAudio` 基类（`src/expans
 ⇒ **偏差一律不改**：本仓的迁移口径是 **parity-first（与 legacy 逐字节一致）**，
 "按规范修正"是**另立专项**的事（会改行为 ⇒ 要重跑期望值评审）。
 ⇒ 偏差登记在
-`docs/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md` §8.7。
+`docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md` §8.7。
 
 ---
 
@@ -220,6 +220,6 @@ VRC6/VRC7/FDS/N163/5B 等 mapper 音源经 `ExpansionAudio` 基类（`src/expans
 - mapper 号清单与板文件对照：`src/ines_bmap.h`（权威）
 - 测试治理（MMC3 18 条 ROM）：[F11QA.md](F11QA.md)
 - datalatch 族（mapper 2/3/7/13）迁移到 Rust 的计划与 parity 基线：
-  `docs/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md`
+  `docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md`
   （冻结指纹 `tests/fixtures/golden_mapper_latch_fingerprint.json`；
   D1–D4 四处偏差的登记在 §8.7）
