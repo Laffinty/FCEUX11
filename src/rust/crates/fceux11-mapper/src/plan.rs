@@ -91,12 +91,14 @@ impl PlanOp {
 /// A fixed-capacity plan. `len` ops are meaningful; the tail is zeroed.
 ///
 /// The array length is written as a **literal** rather than as
-/// [`MAX_PLAN_OPS`] on purpose. `src/rust/build.rs`'s `extract_body` drops
-/// every `#define` line while merging per-crate headers into
-/// `fceux11_rust.h`, so a header that says `ops[MAX_PLAN_OPS]` would not
-/// compile on the C++ side (`MAX_PLAN_OPS` undeclared). The literal keeps the
-/// generated header self-contained; `plan_array_length_matches_the_constant`
-/// is what keeps the two from drifting.
+/// [`MAX_PLAN_OPS`] on purpose. This declaration is generated from the
+/// per-crate cbindgen header, and `src/rust/build.rs`'s `extract_body` drops
+/// every `#define` while merging those headers — so `ops[MAX_PLAN_OPS]` would
+/// arrive in `fceux11_rust.h` with the constant undefined. The merged header
+/// does define `FCEUX11_MAPPER_MAX_PLAN_OPS`, but only further down, after the
+/// mapper body, so the struct cannot use it. The literal keeps the generated
+/// header self-contained; `plan_array_length_matches_the_constant` here and a
+/// `static_assert` on the C++ side are what keep the two in step.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -208,12 +210,73 @@ mod tests {
 
     #[test]
     fn the_latch_write_handler_id_is_one() {
-        // The C++ executor cannot see this constant: cbindgen emits Rust
-        // `const` items as `#define`, and `src/rust/build.rs`'s `extract_body`
-        // drops every `#define` while merging the per-crate headers into
-        // `fceux11_rust.h`.  The C++ side therefore uses the literal 1, and
-        // THIS assertion is what keeps the two from drifting apart.
+        // P1 made this constant reach C++ (see
+        // `the_mapper_constants_reach_the_generated_header`), but the value
+        // itself is still frozen: the C++ handler table and every frozen
+        // fingerprint were captured against 1.
         assert_eq!(HANDLER_LATCH_WRITE, 1);
+    }
+
+    /// The generated header must carry the op kinds, the handler ids and the
+    /// plan capacity the C++ executor switches on.
+    ///
+    /// `src/rust/build.rs` writes that list by hand — `extract_body` strips
+    /// every `#define` while merging the per-crate headers, so cbindgen's own
+    /// constants never reach the merged file — and this test is what keeps the
+    /// two from drifting.
+    ///
+    /// ⚠️ The header is written by the **root** crate's build script, so
+    /// `cargo test -p fceux11-mapper` on its own can read a stale one. Run it
+    /// after (or in the same command as) a root-crate build; the failure
+    /// message says so too.
+    #[test]
+    fn the_mapper_constants_reach_the_generated_header() {
+        let header = header();
+        for (name, value) in [
+            ("FCEUX11_MAPPER_OP_SETPRG8", OpKind::SetPrg8 as u32),
+            ("FCEUX11_MAPPER_OP_SETPRG8R", OpKind::SetPrg8r as u32),
+            ("FCEUX11_MAPPER_OP_SETPRG16", OpKind::SetPrg16 as u32),
+            ("FCEUX11_MAPPER_OP_SETPRG32", OpKind::SetPrg32 as u32),
+            ("FCEUX11_MAPPER_OP_SETCHR1", OpKind::SetChr1 as u32),
+            ("FCEUX11_MAPPER_OP_SETCHR4", OpKind::SetChr4 as u32),
+            ("FCEUX11_MAPPER_OP_SETCHR8", OpKind::SetChr8 as u32),
+            ("FCEUX11_MAPPER_OP_SETMIRROR", OpKind::SetMirror as u32),
+            ("FCEUX11_MAPPER_OP_SETMIRRORW", OpKind::SetMirrorW as u32),
+            ("FCEUX11_MAPPER_OP_SETNTAMEM", OpKind::SetNtaMem as u32),
+            ("FCEUX11_MAPPER_OP_INSTALL_READ", OpKind::InstallRead as u32),
+            ("FCEUX11_MAPPER_OP_INSTALL_WRITE", OpKind::InstallWrite as u32),
+            ("FCEUX11_MAPPER_OP_CHEAT_RAM", OpKind::CheatRam as u32),
+            ("FCEUX11_MAPPER_HANDLER_CART_BR", HANDLER_CART_BR as u32),
+            ("FCEUX11_MAPPER_HANDLER_CART_BW", HANDLER_CART_BW as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_LATCH_WRITE",
+                HANDLER_LATCH_WRITE as u32,
+            ),
+            ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
+        ] {
+            let expected = format!("#define {name} {value}\n");
+            assert!(
+                header.contains(&expected),
+                "the generated header is missing `{}`, or defines it differently -- \
+                 src/rust/build.rs writes the list by hand and this test is what \
+                 notices when the two disagree. If the header looks current in the \
+                 repo but not here, it is stale: it is written by the ROOT crate's \
+                 build script, so run a root-crate build first",
+                expected.trim()
+            );
+        }
+    }
+
+    /// The merged header, as `src/rust/build.rs` wrote it.
+    ///
+    /// Line endings are normalised because the file is checked into the repo
+    /// and `core.autocrlf` can hand the worktree a CRLF copy; only the
+    /// constants matter here.
+    fn header() -> String {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fceux11_rust.h");
+        std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("the merged header at {path} must exist: {e}"))
+            .replace("\r\n", "\n")
     }
 
     #[test]

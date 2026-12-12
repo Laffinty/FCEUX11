@@ -68,15 +68,12 @@ namespace {
 // 1. Live context
 // ---------------------------------------------------------------------------
 
-// The handler id of the latch write handler.  It is the literal 1 because the
-// Rust constant HANDLER_LATCH_WRITE cannot reach the generated header:
-// cbindgen emits Rust `const` items as `#define`, and src/rust/build.rs's
-// `extract_body` drops every `#define` while merging the per-crate headers
-// into fceux11_rust.h.  The Rust side pins the number with an assertion
-// (plan.rs: the_latch_write_handler_id_is_one), and the frozen fingerprint is
-// the real guard: a mismatched id would leave the latch window unwired and
-// the fingerprint would go red.
-constexpr uint8_t kLatchWriteHandlerId = 1;
+// The handler id of the latch write handler.  P1 made the Rust constant reach
+// the generated header: src/rust/build.rs appends the mapper constant block by
+// hand, because `extract_body` strips the `#define`s cbindgen emits.  A
+// mismatched id would leave the latch window unwired and the frozen
+// fingerprint would go red, which is still the real guard.
+constexpr uint8_t kLatchWriteHandlerId = FCEUX11_MAPPER_HANDLER_LATCH_WRITE;
 
 bool g_init_failed = false;
 int  g_last_plan_len = 0;

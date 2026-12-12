@@ -254,6 +254,36 @@ fn merge_headers(
         output.push('\n');
     }
     output.push_str(&mapper_body);
+
+    // mapper Rust P1: the op kinds, the handler ids and the plan capacity must
+    // be visible to the C++ executor.  cbindgen DOES emit Rust `const` items as
+    // `#define`, but `extract_body` strips every `#define` (it exists to drop
+    // the per-crate header guards, and matches the prefix blindly), so they
+    // cannot come from the per-crate header.  They are written here by hand,
+    // and `the_mapper_constants_reach_the_generated_header` (plan.rs) is what
+    // keeps this list and `plan.rs` from drifting apart.
+    //
+    // The names are prefixed because the merged header is shared by eight
+    // crates; the per-crate constants (WRAM_SIZE, STATE_LEN, ...) stay out of
+    // it for the same reason.
+    output.push_str("\n/* === mapper C ABI constants (see crates/fceux11-mapper/src/plan.rs) === */\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETPRG8 1\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETPRG8R 2\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETPRG16 3\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETPRG32 4\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR1 5\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR4 6\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR8 7\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETMIRROR 8\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETMIRRORW 9\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETNTAMEM 10\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_INSTALL_READ 11\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_INSTALL_WRITE 12\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_CHEAT_RAM 13\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BR 0\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BW 0\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_LATCH_WRITE 1\n");
+    output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 16\n\n");
     if !mapper_body.is_empty() && !f11qa_body.is_empty() {
         output.push('\n');
     }

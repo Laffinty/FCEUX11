@@ -31,6 +31,35 @@ namespace mapper_exec {
 
 namespace {
 
+// The op numbering is frozen in `plan.rs` and reaches C++ through the
+// generated header. These assertions turn a numbering drift into a build
+// failure instead of a silently mis-applied op, which is the whole reason the
+// executor no longer spells the kinds as literals.
+static_assert(FCEUX11_MAPPER_OP_SETPRG8 == 1, "op kind 1 must stay SETPRG8");
+static_assert(FCEUX11_MAPPER_OP_SETPRG8R == 2, "op kind 2 must stay SETPRG8R");
+static_assert(FCEUX11_MAPPER_OP_SETPRG16 == 3, "op kind 3 must stay SETPRG16");
+static_assert(FCEUX11_MAPPER_OP_SETPRG32 == 4, "op kind 4 must stay SETPRG32");
+static_assert(FCEUX11_MAPPER_OP_SETCHR1 == 5, "op kind 5 must stay SETCHR1");
+static_assert(FCEUX11_MAPPER_OP_SETCHR4 == 6, "op kind 6 must stay SETCHR4");
+static_assert(FCEUX11_MAPPER_OP_SETCHR8 == 7, "op kind 7 must stay SETCHR8");
+static_assert(FCEUX11_MAPPER_OP_SETMIRROR == 8, "op kind 8 must stay SETMIRROR");
+static_assert(FCEUX11_MAPPER_OP_SETMIRRORW == 9, "op kind 9 must stay SETMIRRORW");
+static_assert(FCEUX11_MAPPER_OP_SETNTAMEM == 10, "op kind 10 must stay SETNTAMEM");
+static_assert(FCEUX11_MAPPER_OP_INSTALL_READ == 11, "op kind 11 must stay INSTALL_READ");
+static_assert(FCEUX11_MAPPER_OP_INSTALL_WRITE == 12, "op kind 12 must stay INSTALL_WRITE");
+static_assert(FCEUX11_MAPPER_OP_CHEAT_RAM == 13, "op kind 13 must stay CHEAT_RAM");
+static_assert(FCEUX11_MAPPER_HANDLER_CART_BR == 0, "handler id 0 must stay CartBR");
+static_assert(FCEUX11_MAPPER_HANDLER_CART_BW == 0, "handler id 0 must stay CartBW");
+static_assert(FCEUX11_MAPPER_HANDLER_LATCH_WRITE == 1,
+              "handler id 1 must stay the latch write handler");
+
+// `Plan::ops` is generated with a literal length (the per-crate header loses
+// the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.
+constexpr size_t kPlanOpsInHeader =
+    (sizeof(Plan) - sizeof(uint32_t)) / sizeof(PlanOp);
+static_assert(kPlanOpsInHeader == FCEUX11_MAPPER_MAX_PLAN_OPS,
+              "the generated Plan does not hold FCEUX11_MAPPER_MAX_PLAN_OPS ops");
+
 // The engine's own handlers, which every family shares under id 0.
 readfunc engine_read_handler() noexcept { return CartBR; }
 writefunc engine_write_handler() noexcept { return CartBW; }
@@ -55,39 +84,42 @@ writefunc find_write(const Env& env, uint8_t id) noexcept {
 
 bool apply_op(const PlanOp& op, const Env& env) noexcept {
     switch (op.kind) {
-        case 1:  // SETPRG8
+        case FCEUX11_MAPPER_OP_SETPRG8:
             setprg8(op.a, op.b);
             return true;
-        case 2:  // SETPRG8R (aux = chip)
+        case FCEUX11_MAPPER_OP_SETPRG8R:  // aux = chip
             setprg8r(op.aux, op.a, op.b);
             return true;
-        case 3:  // SETPRG16
+        case FCEUX11_MAPPER_OP_SETPRG16:
             setprg16(op.a, op.b);
             return true;
-        case 4:  // SETPRG32
+        case FCEUX11_MAPPER_OP_SETPRG32:
             setprg32(op.a, op.b);
             return true;
-        case 5:  // SETCHR1
+        case FCEUX11_MAPPER_OP_SETCHR1:
             setchr1(op.a, op.b);
             return true;
-        case 6:  // SETCHR4
+        case FCEUX11_MAPPER_OP_SETCHR4:
             setchr4(op.a, op.b);
             return true;
-        case 7:  // SETCHR8
+        case FCEUX11_MAPPER_OP_SETCHR8:
             setchr8(op.b);
             return true;
-        case 8:  // SETMIRROR
+        case FCEUX11_MAPPER_OP_SETMIRROR:
             setmirror(op.a);
             return true;
-        case 9:  // SETMIRRORW — c/d are not representable in one op yet.
+        // c/d are not representable in one op yet.
+        case FCEUX11_MAPPER_OP_SETMIRRORW:
             FCEU_PrintError("%s: SETMIRRORW is not implemented", env.tag);
             return false;
-        case 10:  // SETNTAMEM — the memory pointer is not representable in one op.
+        // The memory pointer is not representable in one op.
+        case FCEUX11_MAPPER_OP_SETNTAMEM:
             FCEU_PrintError("%s: SETNTAMEM is not implemented", env.tag);
             return false;
-        case 11: {  // INSTALL_READ
-            const readfunc fn = (op.aux == 0) ? engine_read_handler()
-                                              : find_read(env, op.aux);
+        case FCEUX11_MAPPER_OP_INSTALL_READ: {
+            const readfunc fn = (op.aux == FCEUX11_MAPPER_HANDLER_CART_BR)
+                                    ? engine_read_handler()
+                                    : find_read(env, op.aux);
             if (!fn) {
                 FCEU_PrintError("%s: unknown read handler id %u", env.tag,
                                 static_cast<unsigned>(op.aux));
@@ -96,9 +128,10 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
             SetReadHandler(static_cast<int32>(op.a), static_cast<int32>(op.b), fn);
             return true;
         }
-        case 12: {  // INSTALL_WRITE
-            const writefunc fn = (op.aux == 0) ? engine_write_handler()
-                                               : find_write(env, op.aux);
+        case FCEUX11_MAPPER_OP_INSTALL_WRITE: {
+            const writefunc fn = (op.aux == FCEUX11_MAPPER_HANDLER_CART_BW)
+                                     ? engine_write_handler()
+                                     : find_write(env, op.aux);
             if (!fn) {
                 FCEU_PrintError("%s: unknown write handler id %u", env.tag,
                                 static_cast<unsigned>(op.aux));
@@ -107,7 +140,7 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
             SetWriteHandler(static_cast<int32>(op.a), static_cast<int32>(op.b), fn);
             return true;
         }
-        case 13:  // CHEAT_RAM (a = pages, b = addr)
+        case FCEUX11_MAPPER_OP_CHEAT_RAM:  // a = pages, b = addr
             FCEU_CheatAddRAM(static_cast<int>(op.a), op.b, env.wram);
             return true;
         default:
