@@ -1,11 +1,12 @@
 # FCEUX11 — mapper Rust 移植：框架化与 datalatch 族收口 · 构建计划
 
-> **STATUS: 在途（2026-12-12 立项，r1 → r6）** —— **业主原则（r4）：Rust 迁移尽量不保留 legacy 代码**。
+> **STATUS: 在途（2026-12-12 立项，r1 → r7）** —— **业主原则（r4）：Rust 迁移尽量不保留 legacy 代码**。
 > 由此 **P3 的出口从"迁 N 板"改为"整族清零"**（26/26 迁完 + `Latch_Init` 与共享静态量删除），
-> **P3 暂停**，直到两个前置完成：**前置 A** 扩 `setchr8r` op kind（**推翻 r2 的 Q2**）·
-> **前置 B** UNIF 装载器专项（C 类两板可迁的前提）。
-> **P0 已收口**（§十 附录 A，r3）· **P1 已收口**（r5，五个提交）· **P2 已收口**（r6，两个提交，
-> 见 §四 P2 的收口块与 §九 r6）。**P3-0 / P3 / P4 未开始。**
+> **P3 暂停**，直到两个前置完成：**前置 A** 扩 `setchr8r` op kind（**推翻 r2 的 Q2**，**已落地 r7**）·
+> **前置 B** UNIF 装载器专项（C 类两板可迁的前提，**未开始**）。
+> **P0 已收口**（§十 附录 A，r3）· **P1 已收口**（r5，五个提交）· **P2 已收口**（r6，两个提交）·
+> **P3-0 前置 A 已落地**（r7，一个提交，见 §四 P3-0 的收口块与 §九 r7）。
+> **前置 B / P3 / P4 未开始** —— P3 仍被前置 B 卡住。
 > **坐标口径**：`main` @ `4281c68`（v2.1.1 发布后）读码，2026-12-12 实测。
 > **前置成果**：mapper 0（NROM）随 **v2.1.0** 发布、datalatch 族四板（2/3/7/13）随 **v2.1.1** 发布；
 > 两次迁移的范式（零依赖叶子 crate + 冻结指纹 + 变异腿 + 唯一 C ABI 调用点）见
@@ -312,8 +313,24 @@ CI 同款两条 cargo **全 0 failed**（mapper 115/0 · GBA 隔离 303/0/20 ign
 
 | 前置 | 内容 | 为什么是硬前置 |
 |---|---|---|
-| **A** | **扩 `setchr8r` op kind**（`plan.rs` 常量 `SetChr8r = 14` + 生成头常量块 + 执行器 + 守卫断言 + `MAX_PLAN_OPS` 余量复核）· **单独提交、单独评审**（跨家族契约） | mapper 29 不迁 ⇒ 达不到"整族清零"（r4 推翻 r2 的 Q2） |
-| **B** | **UNIF 装载器专项**（R21 标准 `PRG0`/`CHR0` chunk 被丢弃 · R22 UNIF 建 mapper-0 cart 并把 `Power` 换成 forwarder · R23 失败标志毒化）+ **补 `.unf` 夹具**（仓内目前零个） | C 类两板（`A65AS` / `11160`）今天不工作、无 legacy 行为可对齐、无锚 ⇒ 不修 UNIF 就迁 = 迁一段永不执行的代码 |
+| **A** ✅ **已落地（r7）** | **扩 `setchr8r` op kind**（`plan.rs` 常量 `SetChr8r = 14` + 生成头常量块 + 执行器 + 守卫断言 + `MAX_PLAN_OPS` 余量复核）· **单独提交、单独评审**（跨家族契约） | mapper 29 不迁 ⇒ 达不到"整族清零"（r4 推翻 r2 的 Q2） |
+| **B** ⬜ | **UNIF 装载器专项**（R21 标准 `PRG0`/`CHR0` chunk 被丢弃 · R22 UNIF 建 mapper-0 cart 并把 `Power` 换成 forwarder · ~~R23 失败标志毒化~~ **已由 P2 修掉**）+ **补 `.unf` 夹具**（仓内目前零个） | C 类两板（`A65AS` / `11160`）今天不工作、无 legacy 行为可对齐、无锚 ⇒ 不修 UNIF 就迁 = 迁一段永不执行的代码 |
+
+**前置 A 收口（r7，提交 `4c71ee2`，本地提交、未 push）**：
+
+- `OpKind::SetChr8r = 14`（`setchr8r(aux /*chip*/, b /*bank*/)`，无地址参数）· 生成头常量 +1 ·
+  执行器 case + `static_assert` · 编号锁扩到 14 · 新增「1..=14 连续无洞无重号」与
+  「`MAX_PLAN_OPS` 余量复核」两条 Rust 锁
+- ⚠️ **这个 kind 目前没有任何板在用**（mapper 29 要等 P3）⇒ 新增 ctest 项
+  `mapper_op_setchr8r_test`（59 → **60**）直接驱动共享执行器：手工注册两个 CHR chip，
+  用 hand-built plan 断言 bank 跟随 `b`（`$0000-$1FFF` 八个槽全部跟随）· chip 跟随 `aux` ·
+  op 被施加而非拒绝 · 未知 kind 仍然硬错误并置共享失败标志
+- **门禁（终态实测）**：构建 exit 0 · `ctest -LE perf` **60/60** · 指纹 64/0 与 252/0 ·
+  phase 8/0 · `mapper_load_test` 10/10 · 新锁 8/0 · CI 同款两条 cargo 全 0 failed（mapper 117/0）·
+  许可证头 EXIT=0 · 金标与 `src/boards/` 零改动
+- **变异腿 M6**：执行器删掉 `SetChr8r` 的 case ⇒ **2/6**（所有「op 被施加」类断言全红，
+  未知 kind 的两条仍绿）⇒ 还原后 8/0
+- **登记**：mapper 29 的真实指纹要到 P3 才会有；本前置只保证这个 kind 的**契约与执行器**是对的
 
 ⚠️ 前置 B 属**行为变更**（改每个 UNIF ROM 的装载结果）⇒ 须另立计划文档 + 发版评审；本计划只登记依赖。
 
@@ -424,6 +441,7 @@ CI 同款两条 cargo **全 0 failed**（mapper 115/0 · GBA 隔离 303/0/20 ign
 | **r4** | 2026-12-12 | **业主原则：Rust 迁移尽量不保留 legacy 代码** ⇒ **P3 出口由"迁 N 板"改为"整族清零"**（26/26 迁完 + `Latch_Init` 与 8 个共享静态量删除 + 26 板**全部注册为单一拓扑**），**P3 暂停**至两个前置完成（**前置 A** 扩 `setchr8r` op kind ⇒ **推翻 r2 的 Q2**；**前置 B** UNIF 装载器专项 ⇒ C 类两板可迁）。**Q4 = C 类暂不迁**；**Q5 = B 类注册 + 统一 17 字节体**（状态体不进存档 ⇒ 零用户可见影响）。新增 **§2.8 框架设计工程合理性核查**（6 条实测：递归守卫已存在 / 统一 ABI 可行 / op 容量充裕 / 注册的两处语义变化 / 状态体安全 / **不需要双拓扑过渡设计**）；P1 增"单一拓扑"要求；§三 增拓扑不变式；§五 增 A1 门禁行；§六 G6 收紧为清零 + 新增 G9/G10；§七 新增 R8/R9/R10；§八 登记项更新；**P0 收口（附录 A.7）**。**仍无实现代码。** |
 | **r5** | 2026-12-12 | **P1 完成（框架收敛，不迁新板）**，五个提交本地提交、**未 push**：① `2075a8e` 单一计划执行器（两套 `apply_op`/`apply_plan` 合一，Env 参数化；**失败标志故意保持每族各自存储** ⇒ 不提前引入 P2 的语义变更与 R23 毒化）· ② `a9fe6f1` 统一 C ABI（`fceux11_mapper_*` 8 符号，板在 create 时按 `spec.board` 解析一次）+ crate 按 §三 重组（`core/` + `boards/` + 删 `ffi_latch.rs`，`Mapper0Error`/`LatchError` 改别名 ⇒ 既有单测断言一字未改；NROM 的 `begin`/`resync` = **空 plan**，C++ 不调用）· ③ `2761202` 常量进生成头（build.rs 手工常量块 17 条 + 执行器 16 条 `static_assert` + Rust 头锁 ⇒ datalatch 计划 R18 根因消除）· ④ `df95b0a` board profile 扩展（`write_window()` / `latch_init()` + 测试板证明核心真读 profile）· ⑤ `7ad9697` `golden_common.h` 抽公共夹具 + G1/G2 源码扫描守卫。**终态门禁**：构建 exit 0 · `ctest -LE perf` 58/58 · 两份指纹 64/0 与 236/0（逐字不变）· phase 8/0 · `mapper_load_test` 10/10 · CI 同款两条 cargo 全 0 failed（mapper 115/0）· 许可证头 EXIT=0 · `tests/fixtures/` 与 `src/boards/` 零改动；**5 条变异腿全闭合**（G4 头锁 / 写窗口硬编码 / 初值硬编码 / G1+G2 双腿）。**三处口径更正与登记**：G1 字面写法应读作「只有一个文件**定义**执行器」（桥接是调用方）；新登记「改 build.rs 后首次构建撞生成头竞态 ⇒ 重跑即绿，根治属构建系统改动、不在 P1」；两条既有夹具诊断缺陷只登记不修。**版本号未动；P2 / P3-0 / P3 / P4 均未开始。** |
 | **r6** | 2026-12-12 | **P2 完成（失败语义与覆盖洞）**，两个提交本地提交、**未 push**：① `d72786f` —— 失败标志由「mapper 0 私有 + latch 私有且无人读」收敛为 `mapper_rust_exec` 里的**唯一**标志（`init_failed` / `clear_init_failed` / `set_init_failed`，`mapper0_rust.h` 的两个访问器改为转发 ⇒ loader 与 phase lock 的调用点一字未改）；**R23 修复**把清零放在两个 loader 的**入口**（`iNES_Init` / `InitializeBoard`）而不是每个板级 init 开头（**与本计划字面不同，理由见 §四 P2 的收口块**）；失败路径做成**可触发**（`FCEUX11_TEST_MAPPER_INIT_FAIL` 探针，每板每进程只触发一次）；新增 ctest 项 `mapper_init_failure_test`（58 → **59**）· ② `ff5fb3c` —— datalatch 指纹新增第 16 个用例 **W1**（CNROM + 写 `$6000` 的程序变体），指纹文件 **+24/−0 行纯追加**，15 个既有用例逐字段比对 **0 处差异**，断言数 236 → **252**。**终态门禁**：构建 exit 0 · `ctest -LE perf` **59/59** · mapper0 指纹 64/0 · latch 指纹 252/0 · phase 8/0 · `mapper_load_test` 10/10 · `mapper_init_failure_test` 8/0 · CI 同款两条 cargo 全 0 failed（mapper 115/0 · GBA 隔离 303/0/20 ignored）· 许可证头 EXIT=0 · 金标零改动。**三条变异腿全闭合**（M3 删 CartBW op ⇒ 250/2 且红点恰是 W1 · M4 latch 不再上报 ⇒ 7/1 · M5 去掉 loader 清零 ⇒ 4/4）。⇒ datalatch 计划的 §8.8（`$6000` 写窗口零覆盖）与 §8.9（init 失败不让装载失败）**两条登记项就此关闭**。**版本号未动；P3-0 / P3 / P4 未开始。** |
+| **r7** | 2026-12-12 | **P3-0 前置 A 落地（扩 `setchr8r` op kind）**，一个提交本地提交、**未 push**（`4c71ee2`，按计划要求**单独提交、单独评审**）：`OpKind::SetChr8r = 14`（`setchr8r(aux /*chip*/, b /*bank*/)`，无地址参数 —— 剩余 26 板里唯一超出原 13 kind 的引擎调用，即 mapper 29 的 `M29Sync`；「不留 legacy 岛」不允许把那块板留在 C++ 侧）· 生成头常量 +1 · 执行器 case + `static_assert` · 编号锁扩到 14 · 新增两条 Rust 锁（**1..=14 连续无洞无重号** · **`MAX_PLAN_OPS` 余量复核**：op 表变长不会让 plan 变长，8+1 op 仍装得下）。⚠️ **这个 kind 目前没有任何板在用**（mapper 29 要等 P3）⇒ 新增 ctest 项 `mapper_op_setchr8r_test`（59 → **60**）**直接驱动共享执行器**（手工注册两个 CHR chip + hand-built plan）：bank 跟随 `b`（`$0000-$1FFF` 八个槽全部跟随）· chip 跟随 `aux` · op 被施加而非拒绝 · 未知 kind 仍然硬错误并置共享失败标志（否则「被施加」可能只是「被忽略」）。**终态门禁**：构建 exit 0 · `ctest -LE perf` **60/60** · 指纹 64/0 与 252/0 · phase 8/0 · `mapper_load_test` 10/10 · 新锁 8/0 · CI 同款两条 cargo 全 0 failed（mapper 117/0 · GBA 隔离 303/0/20 ignored）· 许可证头 EXIT=0 · 金标与 `src/boards/` 零改动。**变异腿 M6**：执行器删掉该 case ⇒ **2/6**（所有「op 被施加」类断言全红，未知 kind 的两条仍绿）⇒ 还原后 8/0。**登记**：mapper 29 的真实指纹要到 P3 才会有，本前置只保证该 kind 的**契约与执行器**正确。**版本号未动；前置 B / P3 / P4 未开始（P3 仍被前置 B 卡住）。** |
 
 ---
 
