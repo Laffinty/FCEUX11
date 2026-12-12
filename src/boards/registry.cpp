@@ -158,4 +158,29 @@ const MapperEntry* find_mapper_by_name(const char* name) noexcept {
     return nullptr;
 }
 
+// UNIF 装载器专项 P3 / D2: the UNIF board table has a NAME and an Init
+// function but no mapper number, and the registry is keyed by number. The
+// Init pointer is the one thing both sides share exactly -- `unif_bmap.h`'s
+// `{"UNROM", UNROM_Init}` and the registry's `legacy_init = &UNROM_Init` are
+// the same symbol -- so resolving through it needs no hand-written
+// name-to-number table, and it cannot drift from either side.
+//
+// If several entries ever share one Init, the lowest mapper number wins, so
+// the answer is deterministic rather than "whichever slot the scan hit first".
+const MapperEntry* find_mapper_by_init(void (*init)(CartInfo*)) noexcept {
+    if (!init) {
+        return nullptr;
+    }
+    MapperEntry* reg = registry_storage();
+    const MapperEntry* best = nullptr;
+    for (size_t i = 0; i < kRegistrySize; ++i) {
+        if (reg[i].legacy_init == init && reg[i].factory) {
+            if (!best || reg[i].mapper_number < best->mapper_number) {
+                best = &reg[i];
+            }
+        }
+    }
+    return best;
+}
+
 }  // namespace fceu11

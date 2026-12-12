@@ -54,6 +54,10 @@ inline constexpr uint8_t BMCFLAG_FORCE4 = 0x01;
 static int mirrortodo;
 static uint8 *boardname;
 static uint8 *sboardname;
+// UNIF 装载器专项 P3 / D2: the Init the board table picked, so the caller can
+// resolve the right registry cart (the table has no mapper number). Reset by
+// ResetUNIF, so a load that never reached a board cannot resolve a stale one.
+static void (*sboardinit)(CartInfo *);
 static uint32 CHRRAMSize;
 static uint8 *malloced[32];
 static uint32 mallocedsizes[32];
@@ -72,6 +76,11 @@ extern CartInfo UNIFCart;
 void FreeUNIF(void) {
 	if (UNIFchrrama) { FCEU_free(UNIFchrrama); UNIFchrrama = 0; }
 	if (boardname) { FCEU_free(boardname); boardname = 0; }
+	// UNIF 装载器专项 P3 / N1: `sboardname` points INTO `boardname` (possibly
+	// past a stripped "NES-"/"UNL-"/… prefix), so leaving it set after the
+	// free made the next load's `strcmp` read freed memory.
+	sboardname = 0;
+	sboardinit = nullptr;
 	for (int x = 0; x < 32; x++)
 		if (malloced[x]) { FCEU_free(malloced[x]); malloced[x] = 0; }
 }
@@ -79,7 +88,16 @@ void FreeUNIF(void) {
 void ResetUNIF(void) {
 	for (int x = 0; x < 32; x++) malloced[x] = 0;
 	boardname = 0; mirrortodo = 0;
+	sboardname = 0;   // N1: same dangling-pointer fix on the reset path
+	sboardinit = nullptr;
 	UNIFCart.clear(); UNIFchrrama = 0;
+}
+
+// The Init the board table picked for this load, or null when no board init
+// ran. The UNIF loader has a name and an Init but no mapper number, so this is
+// what `unif.cpp` resolves the registry cart through (D2).
+void (*UNIFBoardInit(void))(CartInfo *) {
+	return sboardinit;
 }
 
 void MooMirroring(void) {
@@ -102,7 +120,13 @@ int InitializeBoard(void) {
 		if (!strcmp((char*)sboardname, (char*)bmap[x].name)) {
 			int flags = fceux11_rust_unif_board_flags((const char*)sboardname);
 			if (flags < 0) return 1;
-			if (!malloced[16]) {
+			// UNIF 装载器专项 P3 / N2: CHR-RAM used to be allocated
+			// unconditionally at chip 0, because its guard read `malloced[16]`
+			// — an array nothing in the tree ever writes. With R21 fixed, a
+			// `CHR0` chunk is mapped at chip 0 too, so the CHR-RAM allocation
+			// clobbered real CHR-ROM. The condition is now the one legacy
+			// meant: allocate only when the cartridge has no CHR-ROM.
+			if (!fceu11::g_bus.chr_ptr()[0]) {
 				// v2.0.4 V10 note: the CHR-RAM <8k heap overflow was fixed at
 				// the iNES allocation site (ines_init.cpp pads to 8k). This
 				// UNIF site has no padding of its own and relies on the Rust
@@ -119,6 +143,7 @@ int InitializeBoard(void) {
 			}
 			if (flags & BMCFLAG_FORCE4) mirrortodo = 4;
 			MooMirroring();
+			sboardinit = bmap[x].init;   // D2: lets unif.cpp resolve the cart
 			bmap[x].init(&UNIFCart);
 			// v2.0.10 mapper0→Rust P2: same contract as ines_init.cpp — a board
 			// init that reported failure must fail the load.

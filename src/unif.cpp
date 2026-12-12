@@ -29,6 +29,7 @@
 #include "unif.h"
 #include "ines.h"
 #include "file.h"
+#include "boards/registry.h"   // fceu11::find_mapper_by_init (UNIF 专项 P3)
 
 #include <cstring>
 
@@ -39,6 +40,7 @@ uint8 *UNIFchrrama = 0;
 // Forward declarations for functions in unif_load.cpp
 extern void FreeUNIF(void);
 extern int UNIFLoadCore(const char *name, FCEUFILE *fp, CartInfo& UNIFCart);
+extern void (*UNIFBoardInit(void))(CartInfo *);
 
 static void UNIFGI(GI h) {
 	switch (h) {
@@ -71,12 +73,36 @@ int UNIFLoad(const char *name, FCEUFILE *fp) {
 	GameInterface = UNIFGI;
 	currCartInfo = &UNIFCart;
 
-	if (auto cart = fceu11::create_cart_for_mapper(0, fceu11::g_bus)) {
+	// UNIF 装载器专项 P3 / D2: this used to build a **mapper-0** cart
+	// unconditionally, which replaced the board's own Power/Reset/Close with
+	// forwarders that then ran mapper 0's power routine against a context that
+	// was never created ("power without a context"), so the board's own Power
+	// never ran at all (R22).
+	//
+	// It is now shaped like the iNES loader (src/ines.cpp:97-107): build the
+	// cart for the board that was actually initialised, and when the registry
+	// has no entry for it, leave the board's own pointers in place.
+	//
+	// The UNIF board table carries a name and an Init but no mapper number, so
+	// the entry is resolved through the Init pointer both sides share.
+	uint32_t mapper_no = 0;
+	std::unique_ptr<fceu11::Cart> cart;
+	if (const fceu11::MapperEntry* entry =
+	        fceu11::find_mapper_by_init(UNIFBoardInit())) {
+		mapper_no = entry->mapper_number;
+		cart = fceu11::create_cart_for_mapper(mapper_no, fceu11::g_bus);
+	}
+	// No entry (an unregistered board, or a file with no MAPR chunk) must NOT
+	// fall back to mapper 0 — that is exactly the R22 defect.
+	if (cart) {
 		fceu11::assign_cart(std::move(cart));
 		UNIFCart.cart_obj = fceu11::g_cart;
 		UNIFCart.Power = CartInfo_PowerForward;
 		UNIFCart.Reset = CartInfo_ResetForward;
 		UNIFCart.Close = CartInfo_CloseForward;
+	} else {
+		fceu11::assign_cart(nullptr);
+		UNIFCart.cart_obj = fceu11::g_cart;
 	}
 
 	if (currCartInfo && currCartInfo->cart_obj)
@@ -88,7 +114,7 @@ int UNIFLoad(const char *name, FCEUFILE *fp) {
 		fceu11::g_cart->set_mirror(UNIFCart.mirror);
 		fceu11::g_cart->set_mirror_as_2bits(UNIFCart.mirrorAs2Bits);
 		fceu11::g_cart->set_battery(UNIFCart.battery != 0);
-		fceu11::g_cart->set_mapper_number(0);
+		fceu11::g_cart->set_mapper_number(mapper_no);
 	}
 
 	return LOADER_OK;

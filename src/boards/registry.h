@@ -76,6 +76,17 @@ const MapperEntry* find_mapper(uint32_t number) noexcept;
 // registry; UNIF board count is small so the cost is negligible.
 const MapperEntry* find_mapper_by_name(const char* name) noexcept;
 
+// Look up by the Init function the board table calls (UNIF 装载器专项 P3).
+// The UNIF table has a name and an Init but no mapper number, and the registry
+// is keyed by number; the Init pointer is what both sides share exactly
+// (`unif_bmap.h`'s `{"UNROM", UNROM_Init}` and the registry's
+// `legacy_init = &UNROM_Init` are the same symbol), so this needs no
+// hand-written name-to-number table and cannot drift from either side.
+// Lowest mapper number wins when several entries register the same Init.
+// Returns nullptr when no registered entry uses that Init — that is how an
+// unregistered board stays on the legacy function-pointer path.
+const MapperEntry* find_mapper_by_init(void (*init)(CartInfo*)) noexcept;
+
 // Constructor helper: each board file declares a static instance of this
 // type.  The constructor appends the entry to the Meyers-singleton registry.
 // Defined in registry.cpp.

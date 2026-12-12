@@ -104,14 +104,41 @@ std::vector<uint8_t> make_unif(const char* board, const std::vector<uint8_t>& pr
     out.insert(out.end(), version, version + 4);
     out.resize(0x20, 0);
 
-    const std::string name = std::string(board) + '\0';
-    append_chunk(out, "MAPR", reinterpret_cast<const uint8_t*>(name.data()),
-                 static_cast<uint32_t>(name.size()));
+    if (board) {
+        const std::string name = std::string(board) + '\0';
+        append_chunk(out, "MAPR", reinterpret_cast<const uint8_t*>(name.data()),
+                     static_cast<uint32_t>(name.size()));
+    }
     const uint8_t mirror = 0;   // horizontal
     append_chunk(out, "MIRR", &mirror, 1);
     append_chunk(out, "PRG0", prg.data(), static_cast<uint32_t>(prg.size()));
     append_chunk(out, "CHR0", chr.data(), static_cast<uint32_t>(chr.size()));
     return out;
+}
+
+// A 64 KiB PRG whose four 16 KiB banks are distinguishable, so a latch write
+// can be observed switching banks.
+std::vector<uint8_t> make_banked_prg() {
+    std::vector<uint8_t> prg(4 * 16384);
+    for (int b = 0; b < 4; ++b) {
+        std::memset(prg.data() + b * 16384, static_cast<int>(0x10 + b), 16384);
+    }
+    // A program in the last bank ($C000, fixed on UNROM) that writes 1 to
+    // $8000 and then spins.
+    const size_t base = 3 * 16384;
+    prg[base + 0] = 0xA9;   // LDA #$01
+    prg[base + 1] = 0x01;
+    prg[base + 2] = 0x8D;   // STA $8000
+    prg[base + 3] = 0x00;
+    prg[base + 4] = 0x80;
+    prg[base + 5] = 0x4C;   // JMP $C005
+    prg[base + 6] = 0x05;
+    prg[base + 7] = 0xC0;
+    const size_t vec = prg.size() - 6;
+    prg[vec + 0] = 0x00; prg[vec + 1] = 0xC0;   // NMI
+    prg[vec + 2] = 0x00; prg[vec + 3] = 0xC0;   // RESET
+    prg[vec + 4] = 0x00; prg[vec + 5] = 0xC0;   // IRQ
+    return prg;
 }
 
 bool write_file(const std::filesystem::path& path, const std::vector<uint8_t>& bytes) {
@@ -183,6 +210,12 @@ int main() {
         check(ARead[0xA000](0xA000) == 0xEA,
               "the middle of the bank is the NOP fill");
 
+        // N2: CHR-RAM used to be allocated at chip 0 unconditionally, which
+        // overwrote the `CHR0` chunk. The CHR chip must carry our data.
+        const uint8_t* chr0 = fceu11::g_bus.chr_ptr()[0];
+        check(chr0 != nullptr, "CHR0 is mapped");
+        check(chr0 && chr0[0] == 0x5A, "CHR0 carries the fixture's data (not CHR-RAM)");
+
         bool saw_power_error = false;
         for (const std::string& e : g_engine_errors) {
             if (e.find("power without a context") != std::string::npos) {
@@ -191,6 +224,66 @@ int main() {
         }
         check(!saw_power_error, "no 'power without a context' at power-on");
         fceu11::CloseGame();
+    }
+
+    // ---- R22: a non-NROM board must get ITS cart, not a mapper-0 one --------
+    printf("[board UNROM — the board's own Power must run]\n");
+    const std::filesystem::path unrom_path = dir / "std_unrom.unf";
+    if (!write_file(unrom_path, make_unif("UNROM", make_banked_prg(), chr))) {
+        printf("FAIL: cannot write the UNROM fixture\n");
+        return 1;
+    }
+    g_engine_errors.clear();
+    gi = fceu11::LoadGame(unrom_path.string().c_str(), 1, true);
+    check(gi != nullptr, "a UNROM container loads");
+    if (gi) {
+        bool saw_power_error = false;
+        for (const std::string& e : g_engine_errors) {
+            if (e.find("power without a context") != std::string::npos) {
+                saw_power_error = true;
+            }
+        }
+        check(!saw_power_error, "the board's own Power ran (no mapper-0 context)");
+
+        // The registry cart must be the latch one: its mapper-state body is
+        // 17 bytes, where the mapper-0 cart the old code always built has 16.
+        const size_t state_len =
+            fceu11::g_cart ? fceu11::g_cart->save_mapper_state().size() : 0;
+        check(state_len == 17, "the cart is the latch family's (17-byte state body)");
+
+        // And the latch write window must be installed: a write to $8000
+        // switches the PRG window to another bank.
+        const uint8_t before = ARead[0x8000](0x8000);
+        check(before == 0x10, "power maps PRG bank 0 at $8000");
+        BWrite[0x8000](0x8000, 0x01);
+        check(ARead[0x8000](0x8000) == 0x11,
+              "a write to $8000 switches the latch window to bank 1");
+        fceu11::CloseGame();
+    }
+
+    // ---- N1: a MAPR-less container after a previous load must not touch
+    // freed memory (`sboardname` used to keep pointing into a freed name).
+    printf("[no MAPR chunk, loaded after another UNIF load]\n");
+    const std::filesystem::path nomapr_path = dir / "no_mapr.unf";
+    if (!write_file(nomapr_path, make_unif(nullptr, prg, chr))) {
+        printf("FAIL: cannot write the MAPR-less fixture\n");
+        return 1;
+    }
+    g_engine_errors.clear();
+    gi = fceu11::LoadGame(nomapr_path.string().c_str(), 1, true);
+    // Whether it loads or is rejected is a policy question (N4, registered and
+    // not changed here); what must not happen is a crash or a read of freed
+    // memory, and no board init may be invented for it.
+    printf("      (MAPR-less load result: %s)\n", gi ? "loaded" : "rejected");
+    if (gi) {
+        const size_t state_len =
+            fceu11::g_cart ? fceu11::g_cart->save_mapper_state().size() : 0;
+        check(state_len == 0,
+              "no board init ran, so no mapper-0 cart was invented");
+        fceu11::CloseGame();
+    } else {
+        ++g_gate.pass;
+        printf("      ok: the MAPR-less container was rejected without touching freed memory\n");
     }
 
     std::filesystem::remove_all(dir, ec);
