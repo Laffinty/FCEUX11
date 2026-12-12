@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">กำลังพัฒนา · ยังไม่เผยแพร่</div>
+      <h2>เวอร์ชันถัดไป</h2>
+      <div class="sub">mapper ทั้งสี่ชนิด UNROM / CNROM / ANROM / CPROM เขียนด้วย Rust แล้ว โดยพฤติกรรมภายนอกเหมือนเดิมทุกไบต์</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>ย้ายการตัดสินใจการแมปไปที่ Rust</h3>
+          <p>คำนวณหน้าต่าง PRG/CHR และการมิเรอร์ทั้งตอนเปิดเครื่องและทุกครั้งที่เขียนรีจิสเตอร์ ได้เป็นลำดับคำสั่ง แล้วให้ตัวประมวลผลฝั่ง C++ นำไปใช้กับบัส อิมพลีเมนเทชัน C++ เดิมถูกลบแล้ว ไม่มีสองอิมพลีเมนเทชันอยู่ร่วมกัน และ mapper อีก 26 ตัวที่ใช้ Latch_Init ร่วมกันไม่ถูกแก้ไข</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>ความเท่ากันถูกล็อกด้วยลายนิ้วมือแช่แข็ง</h3>
+          <p>ก่อนการย้ายได้เก็บลายนิ้วมือพฤติกรรมจากอิมพลีเมนเทชันเดิมไว้: 15 เคส 236 แอสเซอร์ชัน ครอบคลุมบัสคอนฟลิกต์ สองสาขาการเริ่มต้น (iNES 2.0 และเฮดเดอร์เดิม) สองสาขาการเซฟแบตเตอรี่ RAMInitOption สามระดับ และการเซฟแล้วโหลดกลับ mapper_latch_golden_test เทียบทุกฟิลด์ทุกครั้งที่ CI รัน หากมีความต่างจะทำให้บิลด์ล้มเหลว</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>พฤติกรรมภายนอกไม่เปลี่ยน</h3>
+          <p>ภาพ ไบต์ของเซฟสเตต การบันทึก และคาร์ทริดจ์เดิมไม่ได้รับผลกระทบ เซฟและเซฟแบตเตอรี่ยังอ่านได้ตามปกติ การเปลี่ยนแปลงจำกัดอยู่ที่ชั้นการตัดสินใจการแมป ส่วนฮอตพาธการอ่านยังอยู่ที่ฝั่ง C++ ทั้งหมด</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>พัฒนาบนพื้นฐาน FCEUX</span></p>

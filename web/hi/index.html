@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">विकास जारी · अभी अप्रकाशित</div>
+      <h2>अगला संस्करण</h2>
+      <div class="sub">UNROM / CNROM / ANROM / CPROM अब Rust में; बाहरी व्यवहार बाइट-दर-बाइट अपरिवर्तित</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>मैपिंग निर्णय Rust में</h3>
+          <p>पावर-ऑन और हर रजिस्टर राइट पर PRG/CHR विंडो और मिररिंग की गणना होती है और एक ऑपरेशन क्रम बनता है, जिसे C++ एक्ज़ीक्यूटर बस पर लागू करता है। पुराना C++ कार्यान्वयन हटा दिया गया है, दो कार्यान्वयन साथ नहीं हैं; Latch_Init साझा करने वाले अन्य 26 mapper अपरिवर्तित हैं।</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>समानता फ़्रोज़न फ़िंगरप्रिंट से तय</h3>
+          <p>माइग्रेशन से पहले पुराने कार्यान्वयन से व्यवहार का फ़िंगरप्रिंट लिया गया: 15 केस, 236 असेर्शन, जिनमें बस कॉन्फ़्लिक्ट, iNES 2.0 और पुराने हेडर की दोनों इनिशियलाइज़ेशन शाखाएँ, बैटरी सेव की दोनों शाखाएँ, RAMInitOption के तीन स्तर और सेव/लोड राउंड-ट्रिप शामिल हैं। mapper_latch_golden_test हर CI रन में हर फ़ील्ड की तुलना करता है; कोई भी अंतर बिल्ड को विफल करता है।</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>बाहरी व्यवहार में कोई बदलाव नहीं</h3>
+          <p>तस्वीर, सेवस्टेट बाइट्स, रिकॉर्डिंग और मौजूदा कार्ट्रिज प्रभावित नहीं होते; सेव और बैटरी सेव पहले की तरह पढ़े जाते हैं। बदलाव केवल मैपिंग-निर्णय परत तक सीमित है; पढ़ने का हॉट पाथ पूरी तरह C++ में ही है।</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>FCEUX पर आधारित</span></p>

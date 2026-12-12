@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">開発中 · 未リリース</div>
+      <h2>次期バージョン</h2>
+      <div class="sub">UNROM / CNROM / ANROM / CPROM の 4 種の mapper を Rust 実装へ、外部挙動はバイト単位で同一</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>マッピング判断を Rust へ</h3>
+          <p>電源投入時とレジスタ書き込みごとに PRG/CHR ウィンドウとミラーリングを計算し、操作列として出力、C++ のエグゼキュータがバスへ適用します。旧 C++ 実装は削除済みで、二重実装は存在しません。Latch_Init を共有する他の 26 種の mapper は変更していません。</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>等価性は凍結フィンガープリントで固定</h3>
+          <p>移行前に旧実装から挙動フィンガープリントを取得しました：15 ケース、236 アサーション。バス競合、iNES 2.0 と旧ヘッダの 2 つの初期化分岐、2 つのバッテリーセーブ分岐、RAMInitOption 3 段階、セーブ／ロードの往復を網羅します。mapper_latch_golden_test が CI のたびに全項目を比較し、差分があればビルドが失敗します。</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>外部挙動は変更なし</h3>
+          <p>画面、セーブステートのバイト列、録画、既存カートリッジに影響はありません。セーブデータとバッテリーセーブはそのまま読み込めます。変更はマッピング判断層に限定され、読み取りのホットパスは引き続きすべて C++ 側にあります。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>FCEUX ベース</span></p>

@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">قيد التطوير · غير منشور</div>
+      <h2>الإصدار القادم</h2>
+      <div class="sub">إعادة تنفيذ UNROM / CNROM / ANROM / CPROM بلغة Rust، مع سلوك خارجي مطابق تمامًا على مستوى البايت</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>نقل قرارات التعيين إلى Rust</h3>
+          <p>تُحسب نوافذ PRG/CHR وطريقة الانعكاس عند التشغيل وعند كل كتابة في السجلات، فيُنتج تسلسل عمليات يطبّقه منفّذ C++ على الناقل. حُذف التنفيذ القديم بلغة C++، فلا يوجد تنفيذان متوازيان؛ أما مappers الـ 26 الأخرى التي تتشارك Latch_Init فلم تتغير.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>التكافؤ مثبّت ببصمة مجمّدة</h3>
+          <p>قبل الترحيل التُقطت بصمة سلوكية من التنفيذ القديم: 15 حالة و236 تأكيدًا، تغطي تعارضات الناقل، وفرعي التهيئة (iNES 2.0 والترويسة القديمة)، وفرعي حفظ البطارية، وثلاثة مستويات لـ RAMInitOption، ودورة حفظ ثم تحميل. يقارن mapper_latch_golden_test كل حقل في كل تشغيل لـ CI، وأي انحراف يُفشل البناء.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>لا تغيير في السلوك الخارجي</h3>
+          <p>الصورة وبايتات حالات الحفظ والتسجيلات والكارتريجات الحالية لا تتأثر، وتبقى ملفات الحفظ وحفظ البطارية قابلة للقراءة. التغيير محصور في طبقة قرار التعيين، ومسار القراءة الساخن ما زال بالكامل في جانب C++.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>مبني على FCEUX</span></p>

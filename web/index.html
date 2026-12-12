@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">In development · Unreleased</div>
+      <h2>Next version</h2>
+      <div class="sub">UNROM / CNROM / ANROM / CPROM reimplemented in Rust; external behaviour byte-for-byte unchanged</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>Mapping decisions moved to Rust</h3>
+          <p>PRG/CHR windows and mirroring are computed at power-on and on every register write, producing an operation sequence that a C++ executor applies to the bus. The legacy C++ implementation has been deleted, so there is no second implementation to diverge; the 26 other mappers sharing Latch_Init are untouched.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>Equivalence locked by a frozen fingerprint</h3>
+          <p>A behavioural fingerprint was captured from the legacy implementation before the port: 15 cases and 236 assertions, covering bus conflicts, both the iNES 2.0 and legacy header initialisation branches, both battery-save branches, three RAMInitOption settings and save/load round trips. mapper_latch_golden_test compares every field on every CI run; any drift fails the build.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>No change in external behaviour</h3>
+          <p>Picture, savestate bytes, movies and existing cartridges are unaffected; savestates and battery saves remain readable. The change is confined to the mapping-decision layer; the read hot path stays entirely in C++.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>based on FCEUX</span></p>

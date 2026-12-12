@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">En développement · Non publié</div>
+      <h2>Prochaine version</h2>
+      <div class="sub">UNROM / CNROM / ANROM / CPROM réimplémentés en Rust ; comportement externe identique à l’octet près</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>Les décisions de mappage passent en Rust</h3>
+          <p>Les fenêtres PRG/CHR et la symétrie sont calculées à la mise sous tension et à chaque écriture de registre, produisant une séquence d’opérations qu’un exécuteur C++ applique au bus. L’ancienne implémentation C++ a été supprimée, il n’existe plus deux implémentations ; les 26 autres mappers partageant Latch_Init restent inchangés.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>L’équivalence est verrouillée par une empreinte figée</h3>
+          <p>Avant la migration, une empreinte de comportement a été capturée depuis l’ancienne implémentation : 15 cas et 236 assertions, couvrant les conflits de bus, les deux branches d’initialisation (iNES 2.0 et ancien en-tête), les deux branches de sauvegarde sur batterie, trois niveaux de RAMInitOption et le cycle sauvegarde/chargement. mapper_latch_golden_test compare chaque champ à chaque exécution de CI ; toute dérive fait échouer la compilation.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Aucun changement du comportement externe</h3>
+          <p>L’image, les octets des sauvegardes, les enregistrements et les cartouches existantes ne sont pas affectés ; les sauvegardes et les piles restent lisibles. La modification se limite à la couche de décision du mappage ; le chemin de lecture critique reste entièrement en C++.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>basé sur FCEUX</span></p>

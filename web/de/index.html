@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">In Entwicklung · Noch nicht veröffentlicht</div>
+      <h2>Nächste Version</h2>
+      <div class="sub">UNROM / CNROM / ANROM / CPROM in Rust neu implementiert; das externe Verhalten bleibt Byte für Byte gleich</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>Mapping-Entscheidungen nach Rust verlagert</h3>
+          <p>PRG/CHR-Fenster und Spiegelung werden beim Einschalten und bei jedem Registerzugriff berechnet und als Operationsfolge ausgegeben, die ein C++-Executor auf den Bus anwendet. Die alte C++-Implementierung wurde entfernt, es existiert keine zweite Implementierung mehr; die 26 anderen Mapper, die Latch_Init teilen, bleiben unverändert.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>Gleichwertigkeit durch eingefrorenen Fingerabdruck abgesichert</h3>
+          <p>Vor der Portierung wurde ein Verhaltens-Fingerabdruck aus der alten Implementierung erfasst: 15 Fälle, 236 Assertions, abgedeckt sind Bus-Konflikte, beide Initialisierungszweige (iNES 2.0 und alter Header), beide Batterie-Speicherzweige, drei RAMInitOption-Stufen und Save/Load-Round-Trips. mapper_latch_golden_test vergleicht jedes Feld bei jedem CI-Lauf; jede Abweichung lässt den Build scheitern.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Keine Änderung im externen Verhalten</h3>
+          <p>Bild, Savestate-Bytes, Aufnahmen und vorhandene Cartridges sind nicht betroffen; Savestates und Batterie-Saves bleiben lesbar. Die Änderung beschränkt sich auf die Mapping-Entscheidungsebene; der Lese-Hot-Path bleibt vollständig in C++.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>basiert auf FCEUX</span></p>

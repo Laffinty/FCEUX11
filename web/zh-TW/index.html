@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">開發中 · 尚未發布</div>
+      <h2>下一個版本</h2>
+      <div class="sub">UNROM / CNROM / ANROM / CPROM 四種 mapper 改由 Rust 實作，對外行為逐位元組一致</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>映射決策遷入 Rust</h3>
+          <p>上電與寫暫存器時計算 PRG/CHR 視窗與鏡像方式，產出操作序列，由 C++ 執行器落到匯流排。舊 C++ 實作已刪除，無雙實作並存；其餘 26 種共用 Latch_Init 的 mapper 未改動。</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>等價性由凍結指紋鎖定</h3>
+          <p>遷移前自舊實作擷取行為指紋：15 個用例、236 項斷言，涵蓋匯流排衝突、iNES 2.0 與舊版標頭的兩條初始化分支、兩種電池存檔分支、三檔 RAMInitOption 與存檔往返。mapper_latch_golden_test 每次 CI 逐項比對，漂移即失敗。</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>對外行為不變</h3>
+          <p>畫面、存檔位元組、錄影與舊卡帶均不受影響，即時存檔與電池存檔照常可讀。改造限於映射決策層，讀取熱路徑仍全部在 C++ 側。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>基於 FCEUX</span></p>

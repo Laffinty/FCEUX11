@@ -247,6 +247,39 @@
   </div>
 </section>
 
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="whatsnew-head reveal">
+      <div class="kicker">Đang phát triển · Chưa phát hành</div>
+      <h2>Phiên bản kế tiếp</h2>
+      <div class="sub">Bốn mapper UNROM / CNROM / ANROM / CPROM được viết lại bằng Rust; hành vi bên ngoài giống hệt từng byte</div>
+    </div>
+    <div class="whatsnew-list reveal">
+      <div class="wn-item">
+        <div class="wn-num">01</div>
+        <div class="wn-text">
+          <h3>Chuyển quyết định ánh xạ sang Rust</h3>
+          <p>Cửa sổ PRG/CHR và cách đối xứng bộ nhớ được tính khi bật máy và mỗi lần ghi thanh ghi, tạo ra một chuỗi thao tác để bộ thực thi C++ áp dụng lên bus. Bản C++ cũ đã bị xóa, không còn hai bản cài đặt cùng tồn tại; 26 mapper còn lại dùng chung Latch_Init không thay đổi.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">02</div>
+        <div class="wn-text">
+          <h3>Tính tương đương được ghim bằng dấu vân tay đóng băng</h3>
+          <p>Trước khi chuyển đổi, một dấu vân tay hành vi đã được thu từ bản cài đặt cũ: 15 ca kiểm thử và 236 khẳng định, bao gồm xung đột bus, hai nhánh khởi tạo (iNES 2.0 và header cũ), hai nhánh lưu pin, ba mức RAMInitOption và vòng lưu rồi nạp lại. mapper_latch_golden_test so sánh từng trường trong mỗi lần chạy CI; bất kỳ sai lệch nào cũng làm build thất bại.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Hành vi bên ngoài không đổi</h3>
+          <p>Hình ảnh, byte của save state, bản ghi và băng cũ đều không bị ảnh hưởng; save và save pin vẫn đọc được như trước. Thay đổi chỉ nằm ở lớp quyết định ánh xạ; đường nóng đọc dữ liệu vẫn hoàn toàn ở phía C++.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>dựa trên FCEUX</span></p>
