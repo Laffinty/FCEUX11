@@ -854,21 +854,30 @@ pub unsafe extern "C" fn fceux11_rust_unif_load(
 
         // Process chunk by ID
         if chunk_id.starts_with(b"PRG") {
-            // PRG0-PRG31
-            let idx = chunk_id[3] as usize;
-            if idx < 32 {
-                result.prg[idx].data = unsafe { file_data.add(offset) };
-                result.prg[idx].size = chunk_len as u32;
-                md5_ctx.consume(chunk_data);
+            // PRG0-PRG15. The index is an **ASCII decimal digit**, exactly as
+            // legacy did it (`z = uchead.ID[3] - '0'`, domain 0..15), and an
+            // out-of-range index is a **hard failure** — legacy aborted the
+            // load. The old code compared the raw byte against 32, which made
+            // every standard `PRG0` (48) fall out of range and be dropped
+            // silently, together with its MD5 contribution.
+            let idx = (chunk_id[3] as i32) - ('0' as i32);
+            if !(0..=15).contains(&idx) {
+                return false;
             }
+            let idx = idx as usize;
+            result.prg[idx].data = unsafe { file_data.add(offset) };
+            result.prg[idx].size = chunk_len as u32;
+            md5_ctx.consume(chunk_data);
         } else if chunk_id.starts_with(b"CHR") {
-            // CHR0-CHR31
-            let idx = chunk_id[3] as usize;
-            if idx < 32 {
-                result.chr[idx].data = unsafe { file_data.add(offset) };
-                result.chr[idx].size = chunk_len as u32;
-                md5_ctx.consume(chunk_data);
+            // CHR0-CHR15 — same rule as PRG.
+            let idx = (chunk_id[3] as i32) - ('0' as i32);
+            if !(0..=15).contains(&idx) {
+                return false;
             }
+            let idx = idx as usize;
+            result.chr[idx].data = unsafe { file_data.add(offset) };
+            result.chr[idx].size = chunk_len as u32;
+            md5_ctx.consume(chunk_data);
         } else if chunk_id == b"MAPR" {
             // Board name (null-terminated string)
             if chunk_len > 0 {
@@ -1002,5 +1011,152 @@ mod tests {
                 assert!(!s.is_empty(), "board name must not be empty");
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // The chunk parser (UNIF 装载器专项 P1)
+    //
+    // Before the专项 this function had **no test at all**: the eight tests
+    // above only cover the board table. These build a real container in memory
+    // and assert the *target* behaviour, so they are the R21 anchor.
+    // ------------------------------------------------------------------
+
+    /// Build a UNIF container: 32-byte header + the given chunks.
+    fn container(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"UNIF");
+        out.extend_from_slice(&7u32.to_le_bytes()); // version
+        out.resize(0x20, 0); // the rest of the header is padding
+        for (id, data) in chunks {
+            out.extend_from_slice(*id);
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(data);
+        }
+        out
+    }
+
+    fn load(bytes: &[u8]) -> Option<FceuUnifCartResult> {
+        let mut cart = FceuUnifCartResult {
+            prg: std::array::from_fn(|_| FceuUnifBank { data: std::ptr::null(), size: 0 }),
+            chr: std::array::from_fn(|_| FceuUnifBank { data: std::ptr::null(), size: 0 }),
+            board_name: std::ptr::null(),
+            board_name_len: 0,
+            mirroring: 0,
+            battery: false,
+            tv_system: 0,
+            md5: [0; 16],
+        };
+        let ok = unsafe {
+            fceux11_rust_unif_load(bytes.as_ptr(), bytes.len(), &mut cart)
+        };
+        if ok { Some(cart) } else { None }
+    }
+
+    /// The defect this pins: a standard file names its chunks `PRG0` / `CHR0`,
+    /// and the index is an **ASCII digit**. The old code compared the raw byte
+    /// against 32, so every standard file parsed to an empty cart.
+    #[test]
+    fn a_standard_container_yields_prg_and_chr_banks() {
+        let prg = vec![0xA5u8; 16384];
+        let chr = vec![0x5Au8; 8192];
+        let bytes = container(&[
+            (b"MAPR", b"NROM\0"),
+            (b"MIRR", &[0u8]),
+            (b"PRG0", &prg),
+            (b"CHR0", &chr),
+        ]);
+        let cart = load(&bytes).expect("a standard container must load");
+
+        assert!(!cart.prg[0].data.is_null(), "PRG0 must be recognised");
+        assert_eq!(cart.prg[0].size, 16384);
+        assert!(!cart.chr[0].data.is_null(), "CHR0 must be recognised");
+        assert_eq!(cart.chr[0].size, 8192);
+        // Nothing else was invented.
+        assert!(cart.prg[1].data.is_null());
+        assert!(cart.chr[1].data.is_null());
+    }
+
+    /// Legacy (`uchead.ID[3] - '0'`, domain 0..15) treats an out-of-range
+    /// index as a **hard failure**, not a silent drop: the load aborts.
+    #[test]
+    fn an_out_of_range_chunk_index_is_a_hard_failure() {
+        // 'A' - '0' = 17, past the legacy domain.
+        let bytes = container(&[(b"MAPR", b"NROM\0"), (b"PRGA", &[0u8; 16])]);
+        assert!(
+            load(&bytes).is_none(),
+            "a PRG chunk past index 15 must fail the load, not be dropped"
+        );
+        // A byte below '0' is equally out of range.
+        let bytes = container(&[(b"MAPR", b"NROM\0"), (b"CHR/", &[0u8; 16])]);
+        assert!(load(&bytes).is_none(), "a CHR index below 0 must fail too");
+    }
+
+    /// The index 15 is the last legal one.
+    ///
+    /// ⚠️ Legacy's arithmetic is `ID[3] - '0'` with domain **0..15**, so the
+    /// digits `0`-`9` cover 0..9 and the six characters right after them
+    /// (`:` `;` `<` `=` `>` `?`, ASCII 58..63) cover 10..15. That quirk is
+    /// reproduced on purpose — it is legacy behaviour, and "fixing" it to
+    /// hex digits would reject files legacy accepted.
+    #[test]
+    fn index_fifteen_is_still_legal() {
+        let bytes = container(&[(b"MAPR", b"NROM\0"), (b"PRG?", &[0x11u8; 2048])]);
+        let cart = load(&bytes).expect("index 15 must load");
+        assert_eq!(cart.prg[15].size, 2048);
+    }
+
+    /// And index 16 (the character right after `?`) is out of range.
+    #[test]
+    fn index_sixteen_is_out_of_range() {
+        let bytes = container(&[(b"MAPR", b"NROM\0"), (b"PRG@", &[0x11u8; 2048])]);
+        assert!(load(&bytes).is_none(), "index 16 must fail the load");
+    }
+
+    /// A dropped chunk also used to contribute nothing to the MD5, so a
+    /// standard file hashed to the MD5 of the empty string.
+    #[test]
+    fn the_md5_covers_the_prg_and_chr_chunks() {
+        let empty_md5: [u8; 16] = [
+            0xd4, 0x1d, 0x8c, 0xd9, 0x8f, 0x00, 0xb2, 0x04, 0xe9, 0x80, 0x09, 0x98, 0xec, 0xf8,
+            0x42, 0x7e,
+        ];
+        let bytes = container(&[
+            (b"MAPR", b"NROM\0"),
+            (b"PRG0", &[0x01u8; 2048]),
+            (b"CHR0", &[0x02u8; 1024]),
+        ]);
+        let cart = load(&bytes).expect("must load");
+        assert_ne!(cart.md5, empty_md5, "PRG/CHR must feed the MD5");
+    }
+
+    /// Controls: the chunks that were never affected must keep working.
+    #[test]
+    fn mapr_mirr_and_batr_still_parse() {
+        let bytes = container(&[
+            (b"MAPR", b"NROM\0"),
+            (b"MIRR", &[1u8]),
+            (b"BATR", &[1u8]),
+        ]);
+        let cart = load(&bytes).expect("must load");
+        assert_eq!(cart.mirroring, 1);
+        assert!(cart.battery);
+        // `board_name_len` is the offset of the first NUL, so "NROM\0" is 4.
+        assert_eq!(cart.board_name_len, 4);
+    }
+
+    #[test]
+    fn a_truncated_chunk_is_a_hard_failure() {
+        let mut bytes = container(&[(b"MAPR", b"NROM\0")]);
+        // Claim a 1 KiB PRG payload but supply 4 bytes.
+        bytes.extend_from_slice(b"PRG0");
+        bytes.extend_from_slice(&1024u32.to_le_bytes());
+        bytes.extend_from_slice(&[0u8; 4]);
+        assert!(load(&bytes).is_none(), "a chunk running past EOF must fail");
+    }
+
+    #[test]
+    fn a_non_unif_file_is_rejected() {
+        assert!(load(b"NOT_A_UNIF_FILE_AT_ALL________________").is_none());
+        assert!(load(b"UNIF").is_none(), "shorter than the 32-byte header");
     }
 }

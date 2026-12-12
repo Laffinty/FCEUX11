@@ -141,9 +141,27 @@ int UNIFLoadCore(const char *name, FCEUFILE *fp, CartInfo& UNIFCart) {
 	const uint8_t* file_data = reinterpret_cast<const uint8_t*>(ms->buf());
 	size_t file_size = ms->size();
 
-	FceuUnifCartResult cart;
-	if (!fceux11_rust_unif_load(file_data, file_size, &cart))
+	// "This is not a UNIF file" must stay LOADER_INVALID_FORMAT: the loader
+	// chain (fceu.cpp) advances to the next format on that code, and a file
+	// that merely starts with "UNIF" must not be reported as an unknown ROM.
+	//
+	// Everything past that point is "a UNIF file we could not read" — a hard
+	// failure, which is what legacy reported:
+	//   FreeUNIF(); ResetUNIF();
+	//   FCEU_PrintError("Error reading UNIF ROM image.");
+	//   return LOADER_HANDLED_ERROR;
+	// The parser's `false` covers both cases, so the split is made here.
+	// (UNIF 装载器专项 P2 / D1.)
+	if (file_size < 32 || memcmp(file_data, "UNIF", 4) != 0)
 		return LOADER_INVALID_FORMAT;
+
+	FceuUnifCartResult cart;
+	if (!fceux11_rust_unif_load(file_data, file_size, &cart)) {
+		FreeUNIF();
+		ResetUNIF();
+		FCEU_PrintError("Error reading UNIF ROM image.");
+		return LOADER_HANDLED_ERROR;
+	}
 
 	ResetCartMapping();
 	ResetExState(0, 0);

@@ -231,6 +231,16 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_op_setchr8r_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
+    # the UNIF load path. The container is synthesised inside the test.
+    fceux11_add_test_executable(fceux11_unif_load_test
+        f11qa/boards/unif_load_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME unif_load_test
+             COMMAND fceux11_unif_load_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # ROM regression test (v0.2.15 / v0.3.0) — migrated to Rust
     # (f11qa_rom_regression_runner, Task 1 / C-2). The C++ harness
     # rom_regression_test.cpp was deleted after Rust parity: 12 shared
