@@ -30,6 +30,7 @@
 #include "registry.h"
 
 #include <cstring>
+#include <vector>
 
 // v1.8 Masonry Phase E.1 followup: include the full header for
 // Mapper406Cart to avoid std::unique_ptr conversion errors.  The
@@ -158,6 +159,24 @@ const MapperEntry* find_mapper_by_name(const char* name) noexcept {
     return nullptr;
 }
 
+// UNIF 装载器专项 P3: a second registration list for boards the UNIF loader
+// can resolve but that have **no iNES mapper number**.
+//
+// These must NOT go into the by-number array: `find_mapper()` guards only
+// `number < 512` (NES 2.0 allows mapper ids up to 4095, and 406 is a real
+// registered board), so a sentinel id in the 256..511 range would make
+// `find_mapper(300)` answer "yes" — and `cart_class_test` pins that an
+// unregistered out-of-range number returns null. Keeping them in their own
+// list keeps `find_mapper` answering exactly what is registered by number.
+std::vector<MapperEntry>& unif_only_storage() noexcept {
+    static std::vector<MapperEntry> entries;
+    return entries;
+}
+
+UnifMapperEntryRegister::UnifMapperEntryRegister(MapperEntry entry) noexcept {
+    unif_only_storage().push_back(entry);
+}
+
 // UNIF 装载器专项 P3 / D2: the UNIF board table has a NAME and an Init
 // function but no mapper number, and the registry is keyed by number. The
 // Init pointer is the one thing both sides share exactly -- `unif_bmap.h`'s
@@ -177,6 +196,14 @@ const MapperEntry* find_mapper_by_init(void (*init)(CartInfo*)) noexcept {
         if (reg[i].legacy_init == init && reg[i].factory) {
             if (!best || reg[i].mapper_number < best->mapper_number) {
                 best = &reg[i];
+            }
+        }
+    }
+    // The UNIF-only list is small and has no numeric ordering to respect.
+    for (const MapperEntry& e : unif_only_storage()) {
+        if (e.legacy_init == init && e.factory) {
+            if (!best) {
+                best = &e;
             }
         }
     }

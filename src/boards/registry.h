@@ -87,6 +87,15 @@ const MapperEntry* find_mapper_by_name(const char* name) noexcept;
 // unregistered board stays on the legacy function-pointer path.
 const MapperEntry* find_mapper_by_init(void (*init)(CartInfo*)) noexcept;
 
+// Constructor helper for a board the UNIF loader can resolve but that has **no
+// iNES mapper number** (`A65AS`, `11160`). It appends to a separate list that
+// `find_mapper_by_init` scans, so `find_mapper()` keeps answering exactly the
+// numbers that are registered by number — a sentinel id would otherwise look
+// like a real NES 2.0 mapper.
+struct UnifMapperEntryRegister {
+    explicit UnifMapperEntryRegister(MapperEntry entry) noexcept;
+};
+
 // Constructor helper: each board file declares a static instance of this
 // type.  The constructor appends the entry to the Meyers-singleton registry.
 // Defined in registry.cpp.

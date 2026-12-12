@@ -542,7 +542,7 @@ static void BMCA65ASSync(void) {
 }
 
 void BMCA65AS_Init(CartInfo *info) {
-	Latch_Init(info, BMCA65ASSync, 0, 0x8000, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 300);
 }
 
 //------------------ BMC-11160 ---------------------------
@@ -556,7 +556,7 @@ static void BMC11160Sync(void) {
 }
 
 void BMC11160_Init(CartInfo *info) {
-	Latch_Init(info, BMC11160Sync, 0, 0x8000, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 301);
 }
 
 // ---------------------------------------------------------------------------
@@ -764,6 +764,25 @@ static MapperEntryRegister kMapper240Register{
 };
 static MapperEntryRegister kMapper241Register{
     MapperEntry{241, "Mapper 241", &Mapper241_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+
+// mapper Rust P3 ④: the two UNIF-only boards. They have no iNES mapper number,
+// so they are registered under sentinel ids 300/301 — the registry stores them
+// (capacity 512) while `find_mapper` deliberately refuses ids >= 256, so an
+// iNES cartridge can never reach them. The UNIF loader resolves them through
+// `find_mapper_by_init`, exactly like every other board.
+//
+// Before P3 these two had no cart at all: their `save_mapper_state()` was the
+// default empty body. After this they have the 17-byte latch body like the
+// rest of the family — a new baseline with no legacy anchor, which is why the
+// plan records them separately (Q4/Q5).
+static UnifMapperEntryRegister kA65ASRegister{
+    MapperEntry{300, "A65AS", &BMCA65AS_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static UnifMapperEntryRegister kBmc11160Register{
+    MapperEntry{301, "11160", &BMC11160_Init,
         [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
 };
 }  // namespace

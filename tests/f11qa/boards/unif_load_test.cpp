@@ -116,6 +116,34 @@ std::vector<uint8_t> make_unif(const char* board, const std::vector<uint8_t>& pr
     return out;
 }
 
+// A 64 KiB PRG whose four 16 KiB banks are distinguishable, with a small
+// position-independent program in EVERY bank: it writes one distinctive value
+// to the board's write window, then spins on a taken branch.
+//
+// The program must survive a re-mapping mid-run, and its vectors must point at
+// $8000 (offset 0 of whatever bank is mapped there), so every bank carries
+// both.
+std::vector<uint8_t> make_banked_prg(uint16_t write_addr, uint8_t value) {
+    std::vector<uint8_t> prg(4 * 16384);
+    const uint8_t lo = static_cast<uint8_t>(write_addr & 0xFF);
+    const uint8_t hi = static_cast<uint8_t>(write_addr >> 8);
+    const std::vector<uint8_t> prog = {
+        0xA9, value,        // LDA #value
+        0x8D, lo, hi,       // STA write_addr
+        0xA9, 0x00,         // LDA #$00
+        0xF0, 0xFE,         // BEQ *-0  (position independent spin)
+    };
+    for (int b = 0; b < 4; ++b) {
+        uint8_t* bank = prg.data() + b * 16384;
+        std::memset(bank, static_cast<int>(0x10 + b), 16384);
+        std::memcpy(bank, prog.data(), prog.size());
+        bank[0x3FFA] = 0x00; bank[0x3FFB] = 0x80;  // NMI   -> $8000
+        bank[0x3FFC] = 0x00; bank[0x3FFD] = 0x80;  // RESET -> $8000
+        bank[0x3FFE] = 0x00; bank[0x3FFF] = 0x80;  // IRQ   -> $8000
+    }
+    return prg;
+}
+
 // A 64 KiB PRG whose four 16 KiB banks are distinguishable, so a latch write
 // can be observed switching banks.
 std::vector<uint8_t> make_banked_prg() {
@@ -284,6 +312,75 @@ int main() {
     } else {
         ++g_gate.pass;
         printf("      ok: the MAPR-less container was rejected without touching freed memory\n");
+    }
+
+    // ---- C class: the two UNIF-only boards (P3) ----------------------------
+    //
+    // A65AS / 11160 have no iNES mapper number; P3 registered them under the
+    // sentinel ids 300/301 and gave them the family's 17-byte state body.
+    // Before P3 they had no cart at all, so this is a NEW baseline with no
+    // legacy anchor — the assertions below pin what that baseline is.
+    struct CCase {
+        const char* board;
+        uint8_t value;      // the latch value the program writes
+        uint8_t bank_fill;  // PRG fill expected at $8000 after the write
+        uint8_t mapper_byte;
+    };
+    // A65AS: 0x50 has bit 6 set => 32 KiB branch, bank = (0x50 >> 1) & 0x0F = 8,
+    // masked by the engine to the last 32 KiB bank of a 64 KiB cart (index 0
+    // here, since 8 & 1 = 0) => fill 0x10.
+    // 11160: bank = (0x50 >> 4) & 7 = 5, masked => 32 KiB bank 1 => fill 0x12.
+    const CCase c_cases[] = {
+        {"A65AS", 0x50, 0x10, 300 & 0xFF},
+        {"11160", 0x50, 0x12, 301 & 0xFF},
+    };
+    for (const CCase& cc : c_cases) {
+        printf("[UNIF-only board %s]\n", cc.board);
+        const std::filesystem::path p = dir / (std::string(cc.board) + ".unf");
+        if (!write_file(p, make_unif(cc.board, make_banked_prg(0x8000, cc.value), chr))) {
+            printf("FAIL: cannot write the %s fixture\n", cc.board);
+            return 1;
+        }
+        g_engine_errors.clear();
+        FCEUGI* cgi = fceu11::LoadGame(p.string().c_str(), 1, true);
+        check(cgi != nullptr, "the container loads");
+        if (!cgi) continue;
+
+        bool saw_power_error = false;
+        for (const std::string& e : g_engine_errors) {
+            if (e.find("power without a context") != std::string::npos) {
+                saw_power_error = true;
+            }
+        }
+        check(!saw_power_error, "the board's own Power ran");
+
+        // The sentinel registration is what gives these boards a cart.
+        const size_t state_len =
+            fceu11::g_cart ? fceu11::g_cart->save_mapper_state().size() : 0;
+        check(state_len == 17, "the cart is the latch family's (17-byte body)");
+
+        // Let the program run: it writes the latch value once, then spins.
+        for (int i = 0; i < 10; ++i) {
+            uint8* xbuf = nullptr;
+            int32* sbuf = nullptr;
+            int ssize = 0;
+            fceu11::Emulate(&xbuf, &sbuf, &ssize, 0);
+        }
+
+        // $9000, not $8000: every bank carries the program at offset 0, so
+        // $8000 reads the same byte whatever the mapping. Offset 0x1000 is
+        // pure bank fill.
+        check(ARead[0x9000](0x9000) == cc.bank_fill,
+              "the latch write switched the PRG window");
+
+        const std::vector<uint8_t> body =
+            fceu11::g_cart ? fceu11::g_cart->save_mapper_state()
+                           : std::vector<uint8_t>();
+        check(body.size() == 17 && body[0] == cc.mapper_byte,
+              "the state body carries the sentinel's low byte");
+        check(body.size() == 17 && body[8] == cc.value,
+              "the state body carries the live latch byte");
+        fceu11::CloseGame();
     }
 
     std::filesystem::remove_all(dir, ec);

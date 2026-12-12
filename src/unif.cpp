@@ -90,7 +90,13 @@ int UNIFLoad(const char *name, FCEUFILE *fp) {
 	if (const fceu11::MapperEntry* entry =
 	        fceu11::find_mapper_by_init(UNIFBoardInit())) {
 		mapper_no = entry->mapper_number;
-		cart = fceu11::create_cart_for_mapper(mapper_no, fceu11::g_bus);
+		// Use the entry's factory rather than create_cart_for_mapper(): the two
+		// UNIF-only boards are registered under sentinel ids (300/301), which
+		// `find_mapper` deliberately refuses, so a lookup by number would miss
+		// them and they would silently get no cart.
+		if (entry->factory) {
+			cart = entry->factory(fceu11::g_bus);
+		}
 	}
 	// No entry (an unregistered board, or a file with no MAPR chunk) must NOT
 	// fall back to mapper 0 — that is exactly the R22 defect.
