@@ -194,7 +194,7 @@ static void M8Sync() {
 }
 
 void Mapper8_Init(CartInfo *info) {
-	Latch_Init(info, M8Sync, 0, 0x8000, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 8);
 }
 
 //------------------ Map 11 ---------------------------
@@ -209,7 +209,7 @@ void Mapper11_Init(CartInfo *info) {
 }
 
 void Mapper144_Init(CartInfo *info) {
-	Latch_Init(info, M11Sync, 0, 0x8001, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 144);
 }
 
 //------------------ Map 13 ---------------------------
@@ -231,7 +231,7 @@ static void M29Sync() {
 }
 
 void Mapper29_Init(CartInfo *info) {
-	Latch_Init(info, M29Sync, 0, 0x8000, 0xFFFF, 1, 0);
+	fceu11::LatchRustInit(info, 29);
 }
 
 
@@ -372,7 +372,7 @@ static void M101Sync(void) {
 }
 
 void Mapper101_Init(CartInfo *info) {
-	Latch_Init(info, M101Sync, ~0, 0x6000, 0x7FFF, 0, 0);
+	fceu11::LatchRustInit(info, 101);
 }
 
 //------------------ Map 107 ---------------------------
@@ -383,7 +383,7 @@ static void M107Sync(void) {
 }
 
 void Mapper107_Init(CartInfo *info) {
-	Latch_Init(info, M107Sync, ~0, 0x8000, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 107);
 }
 
 //------------------ Map 113 ---------------------------
@@ -395,13 +395,13 @@ static void M113Sync(void) {
 }
 
 void Mapper113_Init(CartInfo *info) {
-	Latch_Init(info, M113Sync, 0, 0x4100, 0x7FFF, 0, 0);
+	fceu11::LatchRustInit(info, 113);
 }
 
 //------------------ Map 140 ---------------------------
 
 void Mapper140_Init(CartInfo *info) {
-	Latch_Init(info, MHROMSync, 0, 0x6000, 0x7FFF, 0, 0);
+	fceu11::LatchRustInit(info, 140);
 }
 
 //------------------ Map 152 ---------------------------
@@ -414,7 +414,7 @@ static void M152Sync() {
 }
 
 void Mapper152_Init(CartInfo *info) {
-	Latch_Init(info, M152Sync, 0, 0x8000, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 152);
 }
 
 //------------------ Map 180 ---------------------------
@@ -426,7 +426,7 @@ static void M180Sync(void) {
 }
 
 void Mapper180_Init(CartInfo *info) {
-	Latch_Init(info, M180Sync, 0, 0x8000, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 180);
 }
 
 //------------------ Map 184 ---------------------------
@@ -438,7 +438,7 @@ static void M184Sync(void) {
 }
 
 void Mapper184_Init(CartInfo *info) {
-	Latch_Init(info, M184Sync, 0, 0x6000, 0x7FFF, 0, 0);
+	fceu11::LatchRustInit(info, 184);
 }
 
 //------------------ Map 203 ---------------------------
@@ -450,7 +450,7 @@ static void M203Sync(void) {
 }
 
 void Mapper203_Init(CartInfo *info) {
-	Latch_Init(info, M203Sync, 0, 0x8000, 0xFFFF, 0, 0);
+	fceu11::LatchRustInit(info, 203);
 }
 
 //------------------ Map 218 ---------------------------
@@ -500,7 +500,7 @@ static void M240Sync(void) {
 }
 
 void Mapper240_Init(CartInfo *info) {
-	Latch_Init(info, M240Sync, 0, 0x4020, 0x5FFF, 1, 0);
+	fceu11::LatchRustInit(info, 240);
 }
 
 //------------------ Map 241 ---------------------------
@@ -517,7 +517,7 @@ static void M241Sync(void) {
 }
 
 void Mapper241_Init(CartInfo *info) {
-	Latch_Init(info, M241Sync, 0, 0x8000, 0xFFFF, 1, 0);
+	fceu11::LatchRustInit(info, 241);
 }
 
 //------------------ A65AS ---------------------------
@@ -701,6 +701,69 @@ namespace fceu11 {
 namespace {
 static MapperEntryRegister kMapper38Register{
     MapperEntry{38, "Bit Corp (Crime Busters)", &Mapper38_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+
+// mapper Rust P3 ③: the 13 boards that v2.0.5's A1-a deliberately left
+// unregistered. Registering them is what the plan's single-topology rule
+// requires — and it is now mandatory, because their Power no longer exists in
+// C++: `Mapper8_Init` and friends are pure `LatchRustInit` trampolines, so a
+// board without a registry entry would have no working power routine.
+//
+// The two semantic changes this brings are registered in the plan (§2.8 #4):
+// `Close` becomes "the WRAM is released at the next init" (not byte-visible),
+// and these 13 numbers leave `kUnregisteredBoardPowerMappers`, which is what
+// `mapper_load_test`'s A1-S1/S2 assert against.
+static MapperEntryRegister kMapper8Register{
+    MapperEntry{8, "Mapper 8", &Mapper8_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper29Register{
+    MapperEntry{29, "RET-CUFROM", &Mapper29_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper101Register{
+    MapperEntry{101, "Mapper 101", &Mapper101_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper107Register{
+    MapperEntry{107, "MAGIC CORP A", &Mapper107_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper113Register{
+    MapperEntry{113, "HACKER/SACHEN BOARD", &Mapper113_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper140Register{
+    MapperEntry{140, "JALECO JF-11/14", &Mapper140_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper144Register{
+    MapperEntry{144, "AGCI 50282", &Mapper144_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper152Register{
+    MapperEntry{152, "Mapper 152", &Mapper152_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper180Register{
+    MapperEntry{180, "Mapper 180", &Mapper180_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper184Register{
+    MapperEntry{184, "Mapper 184", &Mapper184_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper203Register{
+    MapperEntry{203, "Mapper 203", &Mapper203_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper240Register{
+    MapperEntry{240, "Mapper 240", &Mapper240_Init,
+        [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper241Register{
+    MapperEntry{241, "Mapper 241", &Mapper241_Init,
         [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
 };
 }  // namespace

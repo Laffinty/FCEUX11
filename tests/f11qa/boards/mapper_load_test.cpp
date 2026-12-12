@@ -275,12 +275,19 @@ static bool check_effective_mapper_rule() {
 // (Mapper255_Init -> Mapper225_Init, AA6023_Init -> CommonInit, ...).
 // Registration status per number is asserted at runtime by the sweep, so a
 // future registration of one of these numbers keeps the lock green.
+//
+// mapper Rust P3 ③: the 13 datalatch numbers (8, 29, 101, 107, 113, 140, 144,
+// 152, 180, 184, 203, 240, 241) left this list because they are now
+// registered — their `*_Init` are `LatchRustInit` trampolines and their Power
+// comes from the cart forwarder. 75 -> 62. This is a **gate-semantics change**
+// the migration plan registered as R9: A1-S1/S2 are conditional on the
+// registry state and now assert the forwarder path for these numbers.
 
 static const uint32_t kUnregisteredBoardPowerMappers[] = {
-    8, 29, 101, 107, 113, 134, 140, 144, 152, 153, 154, 155, 157, 159, 171,
-    174, 178, 180, 184, 196, 197, 200, 201, 202, 203, 204, 207, 208, 209,
+    134, 153, 154, 155, 157, 159, 171,
+    174, 178, 196, 197, 200, 201, 202, 204, 207, 208, 209,
     211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 225, 226,
-    227, 228, 229, 230, 231, 232, 233, 234, 235, 238, 240, 241, 242, 243,
+    227, 228, 229, 230, 231, 232, 233, 234, 235, 238, 242, 243,
     244, 246, 252, 253, 255, 256, 257, 258, 259, 260, 261, 268, 342, 354,
     361, 366, 470, 547,
 };

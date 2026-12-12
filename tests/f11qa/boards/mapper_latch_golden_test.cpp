@@ -241,6 +241,22 @@ const CaseSpec kCases[] = {
     {"M93", Layout::Gen64Ram, 93, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
     {"M94", Layout::Gen64Ram, 94, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
     {"M97", Layout::Gen64Ram, 97, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    // The 13 B-class boards: unregistered until P3, no cart and no state body
+    // before, so these goldens are a new baseline. They cover the remaining
+    // windows, the three WRAM boards and both `setchr4` / `setchr8r` users.
+    {"B08", Layout::Gen64Ram, 8,   false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"B29", Layout::Gen64Chr, 29,  false, 0, 0x00, false, false, true,  0, 60, false, 0x8000, true},
+    {"B101", Layout::Gen64Chr, 101, false, 0, 0x00, false, false, false, 0, 60, false, 0x6000, true},
+    {"B107", Layout::Gen64Chr, 107, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"B113", Layout::Gen64Chr, 113, false, 0, 0x00, false, false, false, 0, 60, false, 0x4100, true},
+    {"B140", Layout::Gen64Chr, 140, false, 0, 0x00, false, false, false, 0, 60, false, 0x6000, true},
+    {"B144", Layout::Gen64Chr, 144, false, 0, 0x00, false, false, false, 0, 60, false, 0x8001, true},
+    {"B152", Layout::Gen64Chr, 152, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"B180", Layout::Gen64Ram, 180, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"B184", Layout::Gen64Chr, 184, false, 0, 0x00, false, false, false, 0, 60, false, 0x6000, true},
+    {"B203", Layout::Gen64Ram, 203, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"B240", Layout::Gen64Chr, 240, false, 0, 0x00, false, false, true,  0, 60, false, 0x4020, true},
+    {"B241", Layout::Gen64Chr, 241, false, 0, 0x00, false, false, true,  0, 60, false, 0x8000, true},
 };
 constexpr size_t kCaseCount = sizeof(kCases) / sizeof(kCases[0]);
 
