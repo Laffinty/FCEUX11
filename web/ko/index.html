@@ -240,50 +240,6 @@
   </div>
 </section>
 
-<section class="whatsnew">
-  <div class="wrap">
-    <div class="whatsnew-head reveal">
-      <div class="kicker">이전 버전</div>
-      <h2>v2.1.0</h2>
-      <div class="sub">2026-12-07 릴리스 · 에뮬레이터 코어 개편 시작: mapper 0을 Rust로 구현, 동작은 바이트 단위로 동일</div>
-    </div>
-    <div class="whatsnew-list reveal">
-      <div class="wn-item">
-        <div class="wn-num">01</div>
-        <div class="wn-text">
-          <h3>mapper 0(NROM)을 Rust로 구현</h3>
-          <p>카트리지에서 메모리 맵을 담당하는 칩을 mapper라고 하며, 그중 가장 기본적인 것이 mapper 0(NROM)입니다. 쓰기 가능한 레지스터가 없어 메모리 배치는 출하 시점에 고정됩니다. 이번 버전은 mapper 0의 모든 로직을 Rust로 다시 작성했습니다. 전원 인시 어느 ROM과 RAM의 어느 부분을 CPU가 볼 수 있는 주소 창에 배치할지 계산한 뒤 C++ 쪽에서 버스에 적용합니다. 기존 C++ 구현은 완전히 삭제되어 두 구현이 서로 다르게 동작할 수 없습니다.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">02</div>
-        <div class="wn-text">
-          <h3>동작 일치를 자동 핑거프린트로 고정</h3>
-          <p>재작성 전에는 기존 구현으로 동작 핑거프린트를 만들어 화면의 프레임별 내용, 작업용 RAM, 세이브 바이트, mapper 상태를 기록했습니다. 재작성 후에는 CI가 실행될 때마다 네 가지 RAM 초기화 모드와 실제 테스트 ROM에서 항목별로 비교하고, 핑거프린트가 다르면 실패로 처리합니다. 동등성이 사람의 표본 검사에 의존하지 않게 되어, ‘무너뜨리지 않았는가’라는 질문은 매 릴리스마다 반드시 답해집니다.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>사용자 체감은 없습니다: 화면·세이브·녹화·구형 카트리지 모두 그대로</h3>
-          <p>mapper 0의 외부 동작은 재작성 전과 바이트 단위로 동일하며, 게임 화면과 세이브, 녹화, 구형 카트리지 모두 영향을 받지 않습니다. 세이브 헤더의 버전 번호는 정보용일 뿐 읽을 때 검증에 쓰이지 않으므로, 기존 세이브와 녹화는 그대로 읽힙니다. 이번 버전에는 상주 검증 두 건이 추가되어 매번 CI의 릴리스 전 검사에 포함됩니다.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>남은 카트리지 칩을 위한 발판</h3>
-          <p>이번에 확립한 것은 재사용 가능한 전환 방식입니다. ‘어떻게 매핑할지’를 정하는 부분과 ‘매핑을 버스에 적용하는’ 부분을 분리해, 앞쪽은 독립 단위 테스트가 가능한 순수 모듈로 두고 뒤쪽은 C++에 남겼습니다. 나머지 카트리지 칩도 같은 방식으로 하나씩 전환할 수 있습니다. 명령어 인스트럭션 페치와 읽기 핫패스는 여전히 모두 C++ 쪽에 있어 페치와 화면 읽기 경로는 바뀌지 않았습니다.</p>
-        </div>
-      </div>
-<div class="wn-cta reveal">
-      <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">전체 변경 로그 보기 →</a>
-    </div>
-    </div>
-  </div>
-</section>
-
-
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>FCEUX 기반</span></p>

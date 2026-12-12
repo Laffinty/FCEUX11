@@ -240,50 +240,6 @@
   </div>
 </section>
 
-<section class="whatsnew">
-  <div class="wrap">
-    <div class="whatsnew-head reveal">
-      <div class="kicker">Vorherige Version</div>
-      <h2>v2.1.0</h2>
-      <div class="sub">2026-12-07 Release · Der Emulator-Kern wird umgebaut: Mapper 0 läuft jetzt in Rust, das Verhalten bleibt Byte für Byte gleich</div>
-    </div>
-    <div class="whatsnew-list reveal">
-      <div class="wn-item">
-        <div class="wn-num">01</div>
-        <div class="wn-text">
-          <h3>Mapper 0 (NROM) läuft jetzt in Rust</h3>
-          <p>Der Chip auf einem Cartridge, der den Speicherplan festlegt, heißt Mapper; Mapper 0 (NROM) ist die einfachste Variante: keine schreibbaren Register, die Speicheranordnung ist ab Werk fest. In dieser Version wird die gesamte Logik in Rust neu geschrieben — beim Einschalten wird berechnet, welche ROM- und RAM-Blöcke in die für die CPU sichtbaren Adressfenster gehören, und die C++-Seite trägt das auf den Bus auf. Die alte C++-Implementierung wurde vollständig entfernt, zwei Implementierungen können also gar nicht unterschiedliche Ergebnisse liefern.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">02</div>
-        <div class="wn-text">
-          <h3>Gleiches Verhalten wird durch einen automatischen Fingerabdruck abgesichert</h3>
-          <p>Vor dem Umbau erzeugte die alte Implementierung einen Verhaltens-Fingerabdruck: Bildinhalt pro Frame, Arbeits-RAM, Save-Bytes und Mapper-Zustand. Danach vergleicht jeder CI-Lauf diese Werte Punkt für Punkt, über vier RAM-Initialisierungsmodi hinweg, an einem echten Test-ROM; eine Abweichung lässt den Lauf scheitern. Die Gleichwertigkeit hängt nicht mehr an manuellen Stichproben — sie wird bei jedem Release beantwortet.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>Für Anwender ändert sich nichts: Bild, Saves, Aufnahmen und alte Cartridges bleiben wie gehabt</h3>
-          <p>Mapper 0 verhält sich Byte für Byte wie vor dem Umbau; Spielbild, Spielstände, Aufnahmen und ältere Cartridges sind nicht betroffen. Die Versionsnummer im Save-Header ist rein informativ und wird beim Laden nicht geprüft, alte Spielstände und Aufnahmen lassen sich daher weiterhin laden. Zwei neue dauerhafte Prüfungen sind nun Teil der CI-Prüfung vor jedem Release.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>Wegbereitung für die übrigen Cartridge-Chips</h3>
-          <p>Diese Version etabliert ein wiederverwendbares Vorgehen: die Entscheidung, wie gemappt wird, wird vom Anwenden des Mappings getrennt — die Entscheidung liegt in einem reinen Modul mit eigenständigen Unit-Tests, das Anwenden bleibt in C++. Die übrigen Cartridge-Chips können Schritt für Schritt dasselbe Verfahren durchlaufen. Da Befehlsabruf und lesender Hot Path weiterhin vollständig in C++ liegen, wurden Befehlsabruf und Bildlese-Pfad nicht umgeschrieben.</p>
-        </div>
-      </div>
-<div class="wn-cta reveal">
-      <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Vollständiges Änderungsprotokoll ansehen →</a>
-    </div>
-    </div>
-  </div>
-</section>
-
-
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>basiert auf FCEUX</span></p>

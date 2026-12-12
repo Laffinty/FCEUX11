@@ -240,50 +240,6 @@
   </div>
 </section>
 
-<section class="whatsnew">
-  <div class="wrap">
-    <div class="whatsnew-head reveal">
-      <div class="kicker">上一版本</div>
-      <h2>v2.1.0</h2>
-      <div class="sub">2026-12-07 发布 · 模拟器内核开始换血：mapper 0 改由 Rust 实现，游戏表现逐字节不变</div>
-    </div>
-    <div class="whatsnew-list reveal">
-      <div class="wn-item">
-        <div class="wn-num">01</div>
-        <div class="wn-text">
-          <h3>mapper 0（NROM）改由 Rust 实现</h3>
-          <p>卡带上的“地址映射芯片”叫 mapper，mapper 0（NROM）是最基础的一种：它没有可写寄存器，内存布局出厂即固定。本版把它的全部逻辑改写为 Rust——上电时算出该把哪几段 ROM 与 RAM 映射到 CPU 可见的地址窗口，再交由 C++ 侧落到总线上。旧的 C++ 实现已整体删除，不存在两份实现跑出不同结果的可能。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">02</div>
-        <div class="wn-text">
-          <h3>行为一致性由自动指纹锁定</h3>
-          <p>改写前先用旧实现生成一份“行为指纹”，记录画面逐帧内容、工作内存、存档字节与 mapper 状态；改写后每次 CI 都在四种内存初始化模式、真实测试 ROM 上逐项比对，指纹不一致即判定失败。等价性不再依赖人工抽查，等于把“有没有改坏”变成了每次发布都会回答的问题。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>用户侧无感：画面、存档、录像与旧卡带照常</h3>
-          <p>mapper 0 的对外行为与改写前逐字节一致，游戏画面、存档、录像与旧卡带均不受影响。存档头中的版本号只是信息性字段、不参与读取校验，因此旧存档与旧录像照常可读。本次同时新增两项常驻自动校验，并入每次 CI 的发布前检查。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>为后续卡带芯片改造铺路</h3>
-          <p>本次建立的是一套可复用的改造方式：把“决定怎么映射”与“把映射落到总线”分开，前者交给可独立单测的纯逻辑模块，后者留在 C++。其余卡带芯片可沿用同一流程逐个迁移；由于取指与读热路径仍全部在 C++ 侧，取指与画面读取路径未被改写。</p>
-        </div>
-      </div>
-<div class="wn-cta reveal">
-      <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">查看完整更新日志 →</a>
-    </div>
-    </div>
-  </div>
-</section>
-
-
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>基于 FCEUX</span></p>

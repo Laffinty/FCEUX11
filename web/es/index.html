@@ -240,50 +240,6 @@
   </div>
 </section>
 
-<section class="whatsnew">
-  <div class="wrap">
-    <div class="whatsnew-head reveal">
-      <div class="kicker">Versión anterior</div>
-      <h2>v2.1.0</h2>
-      <div class="sub">2026-12-07 · El núcleo del emulador empieza a renovarse: mapper 0 ahora en Rust, con comportamiento idéntico byte a byte</div>
-    </div>
-    <div class="whatsnew-list reveal">
-      <div class="wn-item">
-        <div class="wn-num">01</div>
-        <div class="wn-text">
-          <h3>Mapper 0 (NROM) ahora implementado en Rust</h3>
-          <p>El chip de un cartucho que decide el mapa de memoria se llama mapper, y el mapper 0 (NROM) es el más básico: no tiene registros escribibles y la disposición de memoria viene fijada de fábrica. Esta versión reescribe toda su lógica en Rust: al encender calcula qué bloques de ROM y de RAM corresponden a las ventanas de direcciones que ve la CPU y lo entrega al lado C++ para aplicarlo al bus. La antigua implementación en C++ se ha eliminado por completo, así que no puede haber dos implementaciones discrepantes.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">02</div>
-        <div class="wn-text">
-          <h3>La equivalencia queda bloqueada por una huella digital automática</h3>
-          <p>Antes de la reescritura, la implementación antigua generó una «huella digital» de comportamiento: contenido de imagen fotograma a fotograma, RAM de trabajo, bytes de la partida y estado del mapper. Después, cada ejecución de CI compara esos elementos punto por punto, en cuatro modos de inicialización de RAM y sobre una ROM de prueba real, y cualquier diferencia hace fallar la ejecución. La equivalencia ya no depende de comprobaciones manuales: se responde en cada publicación.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>Sin cambios para el usuario: imagen, partidas, grabaciones y cartuchos antiguos igual</h3>
-          <p>El mapper 0 se comporta byte a byte como antes de la reescritura, así que la imagen del juego, las partidas, las grabaciones y los cartuchos antiguos no se ven afectados. El número de versión de la cabecera de partida es informativo y no se comprueba al cargar, de modo que las partidas y grabaciones existentes siguen cargando. Además, se han añadido dos comprobaciones permanentes que forman parte de la revisión previa a cada publicación.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>Camino preparado para el resto de chips de cartucho</h3>
-          <p>Lo que esta versión deja establecido es una forma de trabajo reutilizable: decidir cómo mapear se separa de aplicar el mapeo; la decisión vive en un módulo puro con sus propias pruebas unitarias y la aplicación se queda en C++. El resto de chips de cartucho puede seguir el mismo proceso uno a uno. Como la lectura de instrucciones y la ruta caliente de lectura siguen enteras en C++, la ruta de lectura de instrucciones y de imagen no se ha reescrito.</p>
-        </div>
-      </div>
-<div class="wn-cta reveal">
-      <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Ver el registro de cambios completo →</a>
-    </div>
-    </div>
-  </div>
-</section>
-
-
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>basado en FCEUX</span></p>

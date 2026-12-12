@@ -240,50 +240,6 @@
   </div>
 </section>
 
-<section class="whatsnew">
-  <div class="wrap">
-    <div class="whatsnew-head reveal">
-      <div class="kicker">前のバージョン</div>
-      <h2>v2.1.0</h2>
-      <div class="sub">2026-12-07 リリース · エミュレータコアの書き換え開始：mapper 0 を Rust 実装に、動作はバイト単位で同一</div>
-    </div>
-    <div class="whatsnew-list reveal">
-      <div class="wn-item">
-        <div class="wn-num">01</div>
-        <div class="wn-text">
-          <h3>mapper 0（NROM）を Rust 実装に</h3>
-          <p>カートリッジ上でメモリマップを決めるチップを mapper と呼び、その中最も基本的なのが mapper 0（NROM）です。書き込み可能なレジスタを持たず、メモリ配置は工場出荷時に固定されています。本版は mapper 0 のロジックをすべて Rust へ書き換え、電源投入時にどの ROM・RAM のどの部分を CPU から見えるアドレス窓へ割り当てるかを決め、C++ 側でバスへ適用します。旧 C++ 実装は完全に削除されたため、二つの実装が食い違うことはありません。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">02</div>
-        <div class="wn-text">
-          <h3>動作の一致は自動フィンガープリントで固定</h3>
-          <p>書き換え前には旧実装から「動作フィンガープリント」を生成し、フレームごとの画面内容、作業用 RAM、セーブバイト列、mapper 状態を記録しました。書き換え後は CI が動くたびに、4 通りの RAM 初期化モードと実際のテスト ROM で項目ごとに比較し、指紋が一致しなければ失敗します。等価性が人手の抜き取り検査に依存しなくなり、「壊していないか」は毎リリース必ず答えられる問いになりました。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>利用者から見た変化はありません：画面・セーブ・録画・旧カートリッジはそのまま</h3>
-          <p>mapper 0 の外部的な動作は書き換え前とバイト単位で同一で、ゲーム画面、セーブ、録画、旧カートリッジはいずれも影響を受けません。セーブヘッダのバージョン番号は情報用の値で読み込み時の検証には使われないため、既存のセーブと録画はそのまま読み込めます。あわせて 2 つの常設チェックを追加し、毎回の CI のリリース前検査に含めています。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>残りのカートリッジチップへの布石</h3>
-          <p>今回確立したのは再利用できる移行手順です。「どうマップするか」を決める部分と「マップをバスへ適用する」部分を分離し、前者は独立したユニットテストをもつ純粋なモジュール、後者を C++ に残しました。残るカートリッジチップも同じ手順で一つずつ移行できます。命令フェッチと読み取りホットパスは引き続きすべて C++ 側にあるため、フェッチと画面読み取りの経路は書き換えていません。</p>
-        </div>
-      </div>
-<div class="wn-cta reveal">
-      <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">完全な更新履歴を見る →</a>
-    </div>
-    </div>
-  </div>
-</section>
-
-
 <footer>
   <div class="wrap">
     <p>© 2026 FCEUX11 · GPLv2 · <a href="https://github.com/Laffinty/FCEUX11" target="_blank" rel="noopener">GitHub</a> · <span>FCEUX ベース</span></p>
