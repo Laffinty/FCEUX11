@@ -1,10 +1,10 @@
 # FCEUX11 — mapper Rust 移植：框架化与 datalatch 族收口 · 构建计划
 
-> **STATUS: 在途（2026-12-12 立项，r1 → r4）** —— **业主原则（r4）：Rust 迁移尽量不保留 legacy 代码**。
+> **STATUS: 在途（2026-12-12 立项，r1 → r5）** —— **业主原则（r4）：Rust 迁移尽量不保留 legacy 代码**。
 > 由此 **P3 的出口从"迁 N 板"改为"整族清零"**（26/26 迁完 + `Latch_Init` 与共享静态量删除），
 > **P3 暂停**，直到两个前置完成：**前置 A** 扩 `setchr8r` op kind（**推翻 r2 的 Q2**）·
-> **前置 B** UNIF 装载器专项（C 类两板可迁的前提）。**P1 / P2 照常推进**（不产生 legacy 残留）。
-> **P0 已收口**（§十 附录 A，r3）。本计划**尚未写任何实现代码**。
+> **前置 B** UNIF 装载器专项（C 类两板可迁的前提）。**P2 照常推进**（P1 不产生 legacy 残留）。
+> **P0 已收口**（§十 附录 A，r3）· **P1 已收口**（r5，五个提交，见 §四 P1 的收口块与 §九 r5）。
 > **坐标口径**：`main` @ `4281c68`（v2.1.1 发布后）读码，2026-12-12 实测。
 > **前置成果**：mapper 0（NROM）随 **v2.1.0** 发布、datalatch 族四板（2/3/7/13）随 **v2.1.1** 发布；
 > 两次迁移的范式（零依赖叶子 crate + 冻结指纹 + 变异腿 + 唯一 C ABI 调用点）见
@@ -222,7 +222,39 @@ Power/Reset/Close 一律走 forwarder → `MapperStrategyA` 捕获的板级指�
 **收口结论（r4）**：26 处**分三类形态**（A 11 已注册 / B 13 在 A1 名单内未注册 / C 2 UNIF-only）；
 P0 推翻了 r1/r2 的隐含假设"26 处是同一种迁移形态"，并直接导致 r4 的范围重构（整族清零 + 单一拓扑）。
 
-### P1 · 框架收敛（不迁新板）
+### P1 · 框架收敛（不迁新板）—— ✅ **已收口（r5，五个提交）**
+
+**收口读数（2026-12-12，五个提交全部本地提交、未 push）**：
+
+| 提交 | 内容 |
+|---|---|
+| `2075a8e` | ① 单一计划执行器 `src/mapper_rust_exec.{h,cpp}`（Env 参数化：tag / wram / 额外处理器表 / 每族各自标志存储） |
+| `a9fe6f1` | ② 统一 C ABI（`fceux11_mapper_*` 8 符号）+ crate 按 §三 重组（`core/` + `boards/`，`ffi_latch.rs` 删除，ABI_REVISION 2+1 ⇒ 3） |
+| `2761202` | ③ op / handler 常量进生成头（build.rs 手工常量块 17 条 + 执行器 16 条 static_assert + Rust 头锁） |
+| `df95b0a` | ④ board profile 扩展（`write_window()` / `latch_init()` + 测试板证明核心真的读 profile） |
+| `7ad9697` | ⑤ `tests/f11qa/boards/golden_common.h`（两个 golden test 的重复夹具抽公共头）+ G1/G2 源码扫描守卫 |
+
+**门禁（终态实测）**：全量构建 exit 0 · `ctest -LE perf` **58/58** · mapper0 指纹 **64/0** ·
+latch 指纹 **236/0** · `mapper0_phase_test` **8/0**（`plan_len==8`）· `mapper_load_test` **10/10** ·
+CI 同款两条 cargo **全 0 failed**（mapper **115/0** · f11qa 184/0 · formats 160/0 · gba-core 249/0/2 ignored ·
+debug 94/0 · media 52/0 · lua 54/0 · utils 51/0 · core 33/0 · rom-tests 2/0 · GBA 隔离 303/0/20 ignored）·
+许可证头 EXIT=0 · `tests/fixtures/` 与 `src/boards/` 零改动。
+
+**变异腿（P1 期间闭合 5 条）**：G4 头锁（删一条常量 ⇒ RED）· profile 写窗口硬编码 ⇒ RED ·
+profile 初值硬编码 ⇒ RED · G1+G2（临时放第二个执行器定义 + 第三个 ABI 调用点 ⇒ 双双 RED）·
+全部还原后全绿、工作树无 `MUTATION-` 残留。
+
+**收口时的三处口径更正 / 登记**（如实记录）：
+1. **G1 的字面写法不可能成立** —— `grep -rln "apply_plan" src/*.cpp` 会命中三个文件（两个桥接是**调用方**）
+   ⇒ 判据应读作「只有 `src/mapper_rust_exec.cpp` **定义**它」，已落成 Rust 锁
+   `only_one_cpp_file_defines_the_plan_executor`。
+2. **新登记一条构建观察**：改 `build.rs` 后**首次**全量构建会撞生成头竞态（TU 在 cargo 重写
+   `fceux11_rust.h` 之前被编译 ⇒ 13 个 case 全报 C2065）⇒ 重跑即绿；根治要给含该头的 TU 加对
+   rust build 目标的顺序依赖，属构建系统改动，**不在 P1 范围**，另立小项。
+3. **两条既有夹具缺陷只登记不修**（诊断面，改它们属「顺手改」）：`diff_bytes` 三处调用传同一个
+   vector（死代码）· `field_after` 无上界（缺字段会静默取到下一个用例的值）。
+   另：`mask_in_place` 在公共头里**逐字沿用无跳过扫描**（加「匹配后跳过」会改变自重叠 needle
+   的掩码结果，与指纹捕获时的行为不等价）。
 
 **允许的改动范围**：`src/mapper_rust_exec.*`（新增）· `src/mapper0_rust.*` · `src/mapper_latch_rust.*` ·
 `src/rust/crates/fceux11-mapper/src/{ffi.rs, core/*, boards/*}` · `src/rust/build.rs`（常量块）·
@@ -362,6 +394,7 @@ P0 推翻了 r1/r2 的隐含假设"26 处是同一种迁移形态"，并直接�
 | **r2** | 2026-12-12 | **业主裁决 §2.7 三项，全部按建议执行**：**Q1 = datalatch 剩余 26 处一次迁完** · **Q2 = mapper 29 保留 legacy（不扩 op 表）** · **Q3 = 失败语义全局统一（含修 R23）**。⚠️ **Q2 连带修订了本计划的出口判据**（这是 r1 写错的地方）：既然 mapper 29 保留 legacy，**"删除整套共享机制"在本计划内不再成立** ⇒ §〇 G3 / 成功标准、§四 P3 的删除步骤与"必须为空的检查"、§六 G6、§七 R4、§八 登记项**全部改为"legacy 用户数从 26 收敛到 1（`Latch_Init(` 27 → 2），整套机制本阶段不删、留待 mapper 29 迁完"**。§四 P2 标题同步为"全局统一，含修 R23"。**仍无实现代码。** |
 | **r3** | 2026-12-12 | **P0 完成**（清点与基线，不写业务）。产出 **§十 附录 A**：26 处调用**分三类形态**（A 类 11 板已注册有 Cart 有金标 · B 类 13 板在 v2.0.5 A1 名单内**按设计未注册**、无 Cart、状态体为空、无金标 · C 类 2 板 UNIF-only 且落在 R22 断裂路径）；op 缺口仍只有 `setchr8r`（mapper 29）；框架重复面与门禁基线留证。⚠️ **P0 推翻了 r1/r2 的一个隐含假设**：26 处**不是同一种迁移形态**，B/C 两类需要不同处理 ⇒ 新增两项待裁决 **Q4**（C 类是否剔除）与 **Q5**（B 类状态体口径）。**未改任何源码 / 金标**；分析脚本在 `Research_only/`（gitignored）。 |
 | **r4** | 2026-12-12 | **业主原则：Rust 迁移尽量不保留 legacy 代码** ⇒ **P3 出口由"迁 N 板"改为"整族清零"**（26/26 迁完 + `Latch_Init` 与 8 个共享静态量删除 + 26 板**全部注册为单一拓扑**），**P3 暂停**至两个前置完成（**前置 A** 扩 `setchr8r` op kind ⇒ **推翻 r2 的 Q2**；**前置 B** UNIF 装载器专项 ⇒ C 类两板可迁）。**Q4 = C 类暂不迁**；**Q5 = B 类注册 + 统一 17 字节体**（状态体不进存档 ⇒ 零用户可见影响）。新增 **§2.8 框架设计工程合理性核查**（6 条实测：递归守卫已存在 / 统一 ABI 可行 / op 容量充裕 / 注册的两处语义变化 / 状态体安全 / **不需要双拓扑过渡设计**）；P1 增"单一拓扑"要求；§三 增拓扑不变式；§五 增 A1 门禁行；§六 G6 收紧为清零 + 新增 G9/G10；§七 新增 R8/R9/R10；§八 登记项更新；**P0 收口（附录 A.7）**。**仍无实现代码。** |
+| **r5** | 2026-12-12 | **P1 完成（框架收敛，不迁新板）**，五个提交本地提交、**未 push**：① `2075a8e` 单一计划执行器（两套 `apply_op`/`apply_plan` 合一，Env 参数化；**失败标志故意保持每族各自存储** ⇒ 不提前引入 P2 的语义变更与 R23 毒化）· ② `a9fe6f1` 统一 C ABI（`fceux11_mapper_*` 8 符号，板在 create 时按 `spec.board` 解析一次）+ crate 按 §三 重组（`core/` + `boards/` + 删 `ffi_latch.rs`，`Mapper0Error`/`LatchError` 改别名 ⇒ 既有单测断言一字未改；NROM 的 `begin`/`resync` = **空 plan**，C++ 不调用）· ③ `2761202` 常量进生成头（build.rs 手工常量块 17 条 + 执行器 16 条 `static_assert` + Rust 头锁 ⇒ datalatch 计划 R18 根因消除）· ④ `df95b0a` board profile 扩展（`write_window()` / `latch_init()` + 测试板证明核心真读 profile）· ⑤ `7ad9697` `golden_common.h` 抽公共夹具 + G1/G2 源码扫描守卫。**终态门禁**：构建 exit 0 · `ctest -LE perf` 58/58 · 两份指纹 64/0 与 236/0（逐字不变）· phase 8/0 · `mapper_load_test` 10/10 · CI 同款两条 cargo 全 0 failed（mapper 115/0）· 许可证头 EXIT=0 · `tests/fixtures/` 与 `src/boards/` 零改动；**5 条变异腿全闭合**（G4 头锁 / 写窗口硬编码 / 初值硬编码 / G1+G2 双腿）。**三处口径更正与登记**：G1 字面写法应读作「只有一个文件**定义**执行器」（桥接是调用方）；新登记「改 build.rs 后首次构建撞生成头竞态 ⇒ 重跑即绿，根治属构建系统改动、不在 P1」；两条既有夹具诊断缺陷只登记不修。**版本号未动；P2 / P3-0 / P3 / P4 均未开始。** |
 
 ---
 
