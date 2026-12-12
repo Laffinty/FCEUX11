@@ -21,7 +21,7 @@
 //! * it is the only board whose **state mirror byte** is derived from the
 //!   header mirror instead of being pinned.
 
-use crate::latch::{LatchBoard, LatchSpec};
+use crate::boards::latch::{LatchBoard, LatchSpec};
 use crate::plan::{OpKind, Plan, PlanFull, PlanOp};
 
 /// The UNROM board.
@@ -94,7 +94,7 @@ impl LatchBoard for Uxrom {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::latch::LatchSpec;
+    use crate::boards::latch::LatchSpec;
 
     fn spec() -> LatchSpec {
         LatchSpec {

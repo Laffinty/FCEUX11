@@ -27,7 +27,7 @@
 //! port's contract is byte-for-byte parity with legacy, not conformance to the
 //! spec.  See `docs/tech/cartridge.md` §2.5 and the migration plan's §8.7.
 
-use crate::latch::{LatchBoard, LatchSpec};
+use crate::boards::latch::{LatchBoard, LatchSpec};
 use crate::plan::{OpKind, Plan, PlanFull, PlanOp};
 
 /// The CPROM board.
@@ -76,7 +76,7 @@ impl LatchBoard for Cprom {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::latch::LatchSpec;
+    use crate::boards::latch::LatchSpec;
 
     fn spec() -> LatchSpec {
         LatchSpec {

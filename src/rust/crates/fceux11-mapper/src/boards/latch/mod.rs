@@ -155,8 +155,10 @@ pub trait LatchBoard {
 
 /// Everything the state machine needs to know about the cartridge.
 ///
-/// Field order is ABI (`#[repr(C)]`).
-#[repr(C)]
+/// This is the family's own view of the cartridge. The struct that crosses the
+/// C ABI is [`crate::core::MapperSpec`]; [`crate::core::MapperSpec::latch`]
+/// projects it onto this one, so nothing here is ABI any more and the layout
+/// is Rust's own.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct LatchSpec {
     /// Which board: 2, 3, 7 or 13 (see [`Board::from_code`]).
@@ -183,35 +185,11 @@ pub struct LatchSpec {
 }
 
 /// Why a latch entry point refused.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum LatchError {
-    /// A required pointer was null.
-    NullPointer,
-    /// The spec cannot describe a latch cartridge.
-    BadSpec,
-    /// The context is closed (or was never created).
-    BadState,
-    /// The plan had no room left; the caller must not proceed.
-    PlanFull,
-}
-
-impl LatchError {
-    /// The negative code handed to C++.
-    pub const fn code(self) -> i32 {
-        match self {
-            LatchError::NullPointer => -1,
-            LatchError::BadSpec => -2,
-            LatchError::BadState => -3,
-            LatchError::PlanFull => -4,
-        }
-    }
-}
-
-impl From<PlanFull> for LatchError {
-    fn from(_: PlanFull) -> Self {
-        LatchError::PlanFull
-    }
-}
+///
+/// P1 gave every family one error type ([`crate::core::MapperError`]); the
+/// name is kept as an alias so the module's own code and tests read the same
+/// as before.
+pub type LatchError = crate::core::MapperError;
 
 /// A latch cartridge: one board's behaviour plus the state it owns.
 pub struct Latch {

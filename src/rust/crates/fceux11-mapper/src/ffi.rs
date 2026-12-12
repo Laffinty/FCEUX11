@@ -1,4 +1,11 @@
-//! C ABI surface of the mapper core.
+//! The one C ABI of the mapper core.
+//!
+//! Before P1 each family had its own surface: `fceux11_mapper0_*` (6 symbols,
+//! `Mapper0Spec` / `Mapper0Init`) and `fceux11_mapper_latch_*` (8 symbols,
+//! `LatchSpec` / `LatchInit`). Adding a family therefore cost a second ABI.
+//! P1 collapses them into this one board-parameterised set: the C++ side fills
+//! one [`MapperSpec`] and calls one set of symbols, and the board is resolved
+//! once, in `fceux11_mapper_create`.
 //!
 //! Every function here is `#[unsafe(no_mangle)]` and takes raw pointers, so
 //! each one null-checks its own arguments and returns an error code rather
@@ -6,28 +13,60 @@
 //! across this boundary would take the emulator down instead of failing the
 //! ROM load.
 //!
-//! Ownership rules, in one place:
+//! # Ownership rules, in one place
 //!
-//! * `fceux11_mapper0_create` allocates the context **and** the WRAM. C++
+//! * `fceux11_mapper_create` allocates the context **and** the WRAM. C++
 //!   receives both; it never frees the WRAM.
 //! * The WRAM address is stable for the life of the context.
-//! * `fceux11_mapper0_close` is the only release point, and it must not be
-//!   called before the engine is done with the WRAM pointer.
+//! * For the datalatch family the **latch byte** lives in its own heap cell
+//!   inside the context. `create` hands out its address so C++ can register it
+//!   as the one-byte ex-state `"LATC"` — exactly like legacy registers
+//!   `&latche`. The byte is therefore shared between Rust and C++: Rust writes
+//!   it on every latch write, and the savestate loader writes it directly when
+//!   a state is loaded. `fceux11_mapper_resync` then re-applies the mapping for
+//!   whatever value is in the byte. NROM has no such byte and reports null.
+//! * `fceux11_mapper_close` is the only release point, and it must not be
+//!   called before the engine is done with the WRAM and latch pointers.
+//!
+//! # The bus never crosses this boundary
+//!
+//! The mapper computes *what* should change; the C++ executor applies it. The
+//! one value Rust cannot compute is the bus byte the CPU would read at the
+//! write address — Rust has no bus. So C++ reads it (`CartBR(addr)`) and
+//! passes it to `fceux11_mapper_write`, which does the masking. NROM ignores
+//! it.
+//!
+//! # The two phases NROM does not have
+//!
+//! `begin` and `resync` exist because the latch family needs them (legacy
+//! `Latch_Init`'s NES 2.0 branch and `StateRestore`). NROM implements both as
+//! an **empty plan**: its mapping is fixed at power, and replaying the power
+//! ops would re-run `FCEU_CheatAddRAM` and re-install the windows, which is
+//! not idempotent. The C++ NROM bridge does not call either phase, so the
+//! lifecycle is byte-for-byte what it was before the ABI was unified.
 
-use crate::nrom::{Mapper0Error, Mapper0Spec, Nrom, WRAM_SIZE};
+use crate::boards::latch::{Latch, STATE_LEN, WRAM_SIZE as LATCH_WRAM_SIZE};
+use crate::boards::nrom::{Nrom, WRAM_SIZE as NROM_WRAM_SIZE};
+use crate::core::{MapperError, MapperSpec};
 use crate::plan::Plan;
 use crate::state::SNAPSHOT_LEN;
 use crate::ABI_REVISION;
 
-/// Opaque to C++. The layout is private so nothing on the other side can
-/// depend on it.
-pub struct Mapper0Ctx {
-    inner: Option<Nrom>,
+/// The cartridge behind a context, whichever family it belongs to.
+enum Board {
+    Nrom(Nrom),
+    Latch(Latch),
 }
 
-impl Mapper0Ctx {
-    fn new(nrom: Nrom) -> Self {
-        Self { inner: Some(nrom) }
+/// Opaque to C++. The layout is private so nothing on the other side can
+/// depend on it.
+pub struct MapperCtx {
+    inner: Option<Board>,
+}
+
+impl MapperCtx {
+    fn new(board: Board) -> Self {
+        Self { inner: Some(board) }
     }
 
     /// Release the cartridge. Idempotent.
@@ -35,103 +74,181 @@ impl Mapper0Ctx {
         self.inner = None;
     }
 
-    fn nrom(&self) -> Result<&Nrom, Mapper0Error> {
-        self.inner.as_ref().ok_or(Mapper0Error::BadState)
+    fn board(&self) -> Result<&Board, MapperError> {
+        self.inner.as_ref().ok_or(MapperError::BadState)
     }
 
-    fn nrom_mut(&mut self) -> Result<&mut Nrom, Mapper0Error> {
-        self.inner.as_mut().ok_or(Mapper0Error::BadState)
+    fn board_mut(&mut self) -> Result<&mut Board, MapperError> {
+        self.inner.as_mut().ok_or(MapperError::BadState)
     }
 }
 
-/// What `fceux11_mapper0_create` hands back.
+/// What `fceux11_mapper_create` hands back.
 #[repr(C)]
 #[derive(Debug)]
-pub struct Mapper0Init {
+pub struct MapperInit {
     /// Opaque context. Never null on success.
-    pub ctx: *mut Mapper0Ctx,
-    /// WRAM base. Stable until `fceux11_mapper0_close`.
+    pub ctx: *mut MapperCtx,
+    /// WRAM base. Stable until `fceux11_mapper_close`; null when the cart has
+    /// no WRAM.
     pub wram: *mut u8,
-    /// Always [`WRAM_SIZE`] for mapper 0.
+    /// WRAM length in bytes; 0 when the cart has no WRAM.
     pub wram_len: u32,
-    /// Non-zero when the cart is battery-backed.
+    /// Stable address of the live latch byte — register it as the `"LATC"`
+    /// ex-state. Null for NROM, which has no latch byte.
+    pub latche_ptr: *mut u8,
+    /// Non-zero when the bus-conflict behaviour is active.
+    pub bus_conflict: u8,
+    /// Non-zero when the cart has a WRAM window.
+    pub wram_enabled: u8,
+    /// Non-zero when the cart is battery-backed (header byte 6 bit 1).
     pub battery: u8,
-    pub _pad: [u8; 3],
+    pub _pad: u8,
+    /// The board's mapper number.
+    pub mapper_number: u32,
 }
 
-impl Default for Mapper0Init {
+impl Default for MapperInit {
     fn default() -> Self {
         Self {
             ctx: std::ptr::null_mut(),
             wram: std::ptr::null_mut(),
             wram_len: 0,
+            latche_ptr: std::ptr::null_mut(),
+            bus_conflict: 0,
+            wram_enabled: 0,
             battery: 0,
-            _pad: [0; 3],
+            _pad: 0,
+            mapper_number: 0,
         }
     }
 }
 
-/// P0 probe: returns the mapper ABI revision.
+/// Probe: returns the mapper ABI revision.
 #[unsafe(no_mangle)]
-pub extern "C" fn fceux11_mapper0_probe() -> u32 {
+pub extern "C" fn fceux11_mapper_probe() -> u32 {
     ABI_REVISION
 }
 
-/// Create a mapper-0 cartridge and allocate its WRAM.
+/// Create a cartridge of the board `spec.board` names and allocate its WRAM
+/// (if it has one).
 ///
-/// Returns 0 on success or a negative [`Mapper0Error::code`]. On failure
-/// `out` is left zeroed and nothing is allocated.
+/// Returns 0 on success or a negative [`MapperError::code`]. On failure `out`
+/// is left zeroed and nothing is allocated.
 ///
 /// # Safety
-/// `spec` must point to a readable `Mapper0Spec` and `out` to a writable
-/// `Mapper0Init`; either may be null, in which case the call fails.
+/// `spec` must point to a readable [`MapperSpec`] and `out` to a writable
+/// [`MapperInit`]; either may be null, in which case the call fails.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fceux11_mapper0_create(
-    spec: *const Mapper0Spec,
-    out: *mut Mapper0Init,
+pub unsafe extern "C" fn fceux11_mapper_create(
+    spec: *const MapperSpec,
+    out: *mut MapperInit,
 ) -> i32 {
     if spec.is_null() || out.is_null() {
-        return Mapper0Error::NullPointer.code();
+        return MapperError::NullPointer.code();
     }
     // SAFETY: both pointers were null-checked; the caller guarantees the
     // pointee sizes per the documented contract.
     let spec = unsafe { *spec };
     let out = unsafe { &mut *out };
-    *out = Mapper0Init::default();
+    *out = MapperInit::default();
 
-    let mut nrom = match Nrom::new(spec) {
-        Ok(n) => n,
-        Err(e) => return e.code(),
+    // The one place the board id is looked at. 0 is NROM; anything else goes
+    // to the datalatch family, which rejects the codes it does not know.
+    let board = if spec.board == 0 {
+        match Nrom::new(spec.nrom()) {
+            Ok(nrom) => Board::Nrom(nrom),
+            Err(e) => return e.code(),
+        }
+    } else {
+        match Latch::new(spec.latch()) {
+            Ok(latch) => Board::Latch(latch),
+            Err(e) => return e.code(),
+        }
     };
-    let wram = nrom.wram_ptr();
-    let battery = u8::from(nrom.has_battery());
-    let ctx = Box::into_raw(Box::new(Mapper0Ctx::new(nrom)));
+
+    let ctx = Box::into_raw(Box::new(MapperCtx::new(board)));
+    // SAFETY: `ctx` was just created from a `Box` and is uniquely owned here.
+    let inner = unsafe { &mut *ctx };
+    let board = match inner.inner.as_mut() {
+        Some(b) => b,
+        None => return MapperError::BadState.code(),
+    };
 
     out.ctx = ctx;
-    out.wram = wram;
-    out.wram_len = WRAM_SIZE as u32;
-    out.battery = battery;
+    match board {
+        Board::Nrom(nrom) => {
+            out.wram = nrom.wram_ptr();
+            out.wram_len = NROM_WRAM_SIZE as u32;
+            out.wram_enabled = 1;
+            out.battery = u8::from(nrom.has_battery());
+            out.mapper_number = nrom.spec().mapper_number;
+        }
+        Board::Latch(latch) => {
+            out.wram = latch.wram_ptr();
+            out.wram_len = if latch.has_wram() {
+                LATCH_WRAM_SIZE as u32
+            } else {
+                0
+            };
+            out.latche_ptr = latch.latche_ptr();
+            out.bus_conflict = u8::from(latch.bus_conflict());
+            out.wram_enabled = u8::from(latch.has_wram());
+            out.battery = u8::from(latch.has_battery());
+            out.mapper_number = latch.board().mapper_number();
+        }
+    }
     0
 }
 
-/// Emit the power-on mapping plan.
-///
-/// Returns 0 on success, a negative error code otherwise. The plan is cleared
-/// first, so a previous call's ops never survive.
+/// Emit the init-phase bus effects (the NES 2.0 branch of legacy
+/// `Latch_Init`). NROM has none and returns an empty plan.
 ///
 /// # Safety
-/// `ctx` must be a live context from `fceux11_mapper0_create` and `plan` must
-/// point to a writable `Plan`; either may be null, in which case the call fails.
+/// `ctx` must be a live context from `fceux11_mapper_create` and `plan` must
+/// point to a writable [`Plan`]; either may be null, in which case the call
+/// fails.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fceux11_mapper0_power(ctx: *mut Mapper0Ctx, plan: *mut Plan) -> i32 {
+pub unsafe extern "C" fn fceux11_mapper_begin(ctx: *mut MapperCtx, plan: *mut Plan) -> i32 {
     if ctx.is_null() || plan.is_null() {
-        return Mapper0Error::NullPointer.code();
+        return MapperError::NullPointer.code();
     }
     // SAFETY: null-checked above; the caller owns a live context and plan.
     let ctx = unsafe { &*ctx };
     let plan = unsafe { &mut *plan };
-    match ctx.nrom() {
-        Ok(nrom) => match nrom.power(plan) {
+    match ctx.board() {
+        Ok(Board::Latch(latch)) => match latch.begin(plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        // NROM has no init phase: its `power` plan already contains every bus
+        // effect it ever produces.
+        Ok(Board::Nrom(_)) => {
+            plan.clear();
+            0
+        }
+        Err(e) => e.code(),
+    }
+}
+
+/// Emit the power-on mapping plan.
+///
+/// # Safety
+/// Same contract as [`fceux11_mapper_begin`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_power(ctx: *mut MapperCtx, plan: *mut Plan) -> i32 {
+    if ctx.is_null() || plan.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    // SAFETY: null-checked above; the caller owns a live context and plan.
+    let ctx = unsafe { &mut *ctx };
+    let plan = unsafe { &mut *plan };
+    match ctx.board_mut() {
+        Ok(Board::Nrom(nrom)) => match nrom.power(plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        Ok(Board::Latch(latch)) => match latch.power(plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
@@ -139,30 +256,106 @@ pub unsafe extern "C" fn fceux11_mapper0_power(ctx: *mut Mapper0Ctx, plan: *mut 
     }
 }
 
-/// Handle a CPU write. NROM has no registers, so the plan always comes back
-/// empty — the entry point exists so the next mapper keeps the same ABI.
+/// Handle a CPU write to the board's write window.
+///
+/// `bus_value` is the byte the CPU would read at `addr` **before** the
+/// re-mapping (legacy: `CartBR(A)`). Only the datalatch family uses it, and
+/// only when the board has the bus-conflict behaviour active.
 ///
 /// # Safety
-/// Same contract as [`fceux11_mapper0_power`].
+/// Same contract as [`fceux11_mapper_begin`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fceux11_mapper0_write(
-    ctx: *mut Mapper0Ctx,
+pub unsafe extern "C" fn fceux11_mapper_write(
+    ctx: *mut MapperCtx,
     addr: u32,
     val: u8,
+    bus_value: u8,
     plan: *mut Plan,
 ) -> i32 {
     if ctx.is_null() || plan.is_null() {
-        return Mapper0Error::NullPointer.code();
+        return MapperError::NullPointer.code();
     }
     // SAFETY: null-checked above; the caller owns a live context and plan.
     let ctx = unsafe { &mut *ctx };
     let plan = unsafe { &mut *plan };
-    match ctx.nrom_mut() {
-        Ok(nrom) => match nrom.write(addr, val, plan) {
+    match ctx.board_mut() {
+        // NROM has no registers, so the plan always comes back empty.
+        Ok(Board::Nrom(nrom)) => match nrom.write(addr, val, plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        Ok(Board::Latch(latch)) => match latch.write(addr, val, bus_value, plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
         Err(e) => e.code(),
+    }
+}
+
+/// Re-apply the mapping for the current latch value (legacy `StateRestore`).
+/// It does **not** reset the latch byte.
+///
+/// NROM returns an **empty plan**: see the module docs — replaying its power
+/// ops would not be idempotent.
+///
+/// # Safety
+/// Same contract as [`fceux11_mapper_begin`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_resync(ctx: *mut MapperCtx, plan: *mut Plan) -> i32 {
+    if ctx.is_null() || plan.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    // SAFETY: null-checked above; the caller owns a live context and plan.
+    let ctx = unsafe { &*ctx };
+    let plan = unsafe { &mut *plan };
+    match ctx.board() {
+        Ok(Board::Latch(latch)) => match latch.resync(plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        Ok(Board::Nrom(_)) => {
+            plan.clear();
+            0
+        }
+        Err(e) => e.code(),
+    }
+}
+
+/// Write the state body: 16 bytes for NROM, 17 for the datalatch family.
+/// Returns bytes written, or 0 on failure (null arguments, a closed context,
+/// or a `cap` below that board's body length).
+///
+/// # Safety
+/// `ctx` must be a live context and `dst` must point to at least `cap`
+/// writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_snapshot(
+    ctx: *const MapperCtx,
+    dst: *mut u8,
+    cap: u32,
+) -> u32 {
+    if ctx.is_null() || dst.is_null() {
+        return 0;
+    }
+    // SAFETY: null-checked above; the caller owns a live context.
+    let ctx = unsafe { &*ctx };
+    // The body length is a property of the family, so it has to be known
+    // before the destination slice is built.
+    let need = match ctx.board() {
+        Ok(Board::Nrom(_)) => SNAPSHOT_LEN,
+        Ok(Board::Latch(_)) => STATE_LEN,
+        Err(_) => return 0,
+    };
+    if (cap as usize) < need {
+        return 0;
+    }
+    // SAFETY: null-checked; `cap` was checked against the board's body length,
+    // and the caller guarantees `dst` covers it.
+    let dst = unsafe { std::slice::from_raw_parts_mut(dst, cap as usize) };
+    match ctx.board() {
+        Ok(Board::Nrom(nrom)) => nrom.snapshot(dst).unwrap_or(0) as u32,
+        Ok(Board::Latch(latch)) => latch.snapshot(dst).unwrap_or(0) as u32,
+        Err(_) => 0,
     }
 }
 
@@ -170,10 +363,10 @@ pub unsafe extern "C" fn fceux11_mapper0_write(
 /// afterwards; the caller must null its own copy.
 ///
 /// # Safety
-/// `ctx` must come from `fceux11_mapper0_create` and must not be used again.
+/// `ctx` must come from `fceux11_mapper_create` and must not be used again.
 /// A null pointer is accepted and ignored.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fceux11_mapper0_close(ctx: *mut Mapper0Ctx) {
+pub unsafe extern "C" fn fceux11_mapper_close(ctx: *mut MapperCtx) {
     if ctx.is_null() {
         return;
     }
@@ -183,40 +376,13 @@ pub unsafe extern "C" fn fceux11_mapper0_close(ctx: *mut Mapper0Ctx) {
     drop(unsafe { Box::from_raw(ctx) });
 }
 
-/// Write the 16-byte state body. Returns bytes written, or 0 on failure
-/// (null arguments, a closed context, or `cap < 16`).
-///
-/// # Safety
-/// `ctx` must be a live context and `dst` must point to at least `cap`
-/// writable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fceux11_mapper0_snapshot(
-    ctx: *const Mapper0Ctx,
-    dst: *mut u8,
-    cap: u32,
-) -> u32 {
-    if ctx.is_null() || dst.is_null() {
-        return 0;
-    }
-    if (cap as usize) < SNAPSHOT_LEN {
-        return 0;
-    }
-    // SAFETY: null-checked; `cap` was checked against SNAPSHOT_LEN, and the
-    // caller guarantees `dst` covers it.
-    let ctx = unsafe { &*ctx };
-    let dst = unsafe { std::slice::from_raw_parts_mut(dst, cap as usize) };
-    match ctx.nrom() {
-        Ok(nrom) => nrom.snapshot(dst).unwrap_or(0) as u32,
-        Err(_) => 0,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn spec() -> Mapper0Spec {
-        Mapper0Spec {
+    fn nrom_spec() -> MapperSpec {
+        MapperSpec {
+            board: 0,
             mapper_number: 0,
             prg_banks_16k: 2,
             chr_banks_8k: 1,
@@ -230,46 +396,68 @@ mod tests {
         }
     }
 
-    #[test]
-    fn probe_returns_abi_revision() {
-        assert_eq!(fceux11_mapper0_probe(), crate::ABI_REVISION);
+    fn latch_spec(board: u32) -> MapperSpec {
+        MapperSpec {
+            board,
+            mapper_number: 0,
+            prg_banks_16k: 0,
+            chr_banks_8k: 0,
+            mirror: 0,
+            battery: 0,
+            ines2: 0,
+            submapper: 0,
+            _pad: 0,
+            wram_size_hdr: 0,
+            bat_wram_hdr: 0,
+        }
     }
 
     #[test]
+    fn probe_returns_abi_revision() {
+        assert_eq!(fceux11_mapper_probe(), crate::ABI_REVISION);
+    }
+
+    // ---- NROM (board 0) ---------------------------------------------------
+
+    #[test]
     fn create_reports_wram_and_battery() {
-        let mut s = spec();
+        let mut s = nrom_spec();
         s.battery = 1;
-        let mut init = Mapper0Init::default();
-        assert_eq!(unsafe { fceux11_mapper0_create(&s, &mut init) }, 0);
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
         assert!(!init.ctx.is_null());
         assert!(!init.wram.is_null());
         assert_eq!(init.wram_len, 8192);
+        assert_eq!(init.wram_enabled, 1);
         assert_eq!(init.battery, 1);
-        unsafe { fceux11_mapper0_close(init.ctx) };
+        // NROM has no latch byte and no bus conflict.
+        assert!(init.latche_ptr.is_null());
+        assert_eq!(init.bus_conflict, 0);
+        unsafe { fceux11_mapper_close(init.ctx) };
     }
 
     #[test]
     fn create_rejects_null_arguments() {
-        let s = spec();
-        let mut init = Mapper0Init::default();
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
         assert_eq!(
-            unsafe { fceux11_mapper0_create(std::ptr::null(), &mut init) },
-            Mapper0Error::NullPointer.code()
+            unsafe { fceux11_mapper_create(std::ptr::null(), &mut init) },
+            MapperError::NullPointer.code()
         );
         assert_eq!(
-            unsafe { fceux11_mapper0_create(&s, std::ptr::null_mut()) },
-            Mapper0Error::NullPointer.code()
+            unsafe { fceux11_mapper_create(&s, std::ptr::null_mut()) },
+            MapperError::NullPointer.code()
         );
     }
 
     #[test]
     fn create_rejects_a_bad_spec_and_leaves_out_zeroed() {
-        let mut s = spec();
+        let mut s = nrom_spec();
         s.prg_banks_16k = 0;
-        let mut init = Mapper0Init::default();
+        let mut init = MapperInit::default();
         assert_eq!(
-            unsafe { fceux11_mapper0_create(&s, &mut init) },
-            Mapper0Error::BadSpec.code()
+            unsafe { fceux11_mapper_create(&s, &mut init) },
+            MapperError::BadSpec.code()
         );
         assert!(init.ctx.is_null());
         assert!(init.wram.is_null());
@@ -278,96 +466,227 @@ mod tests {
 
     #[test]
     fn power_through_the_abi_matches_the_core() {
-        let s = spec();
-        let mut init = Mapper0Init::default();
-        assert_eq!(unsafe { fceux11_mapper0_create(&s, &mut init) }, 0);
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
         let mut plan = Plan::new();
-        assert_eq!(unsafe { fceux11_mapper0_power(init.ctx, &mut plan) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_power(init.ctx, &mut plan) }, 0);
         assert_eq!(plan.len, 8);
-        unsafe { fceux11_mapper0_close(init.ctx) };
+        unsafe { fceux11_mapper_close(init.ctx) };
     }
 
     #[test]
     fn write_through_the_abi_returns_an_empty_plan() {
-        let s = spec();
-        let mut init = Mapper0Init::default();
-        assert_eq!(unsafe { fceux11_mapper0_create(&s, &mut init) }, 0);
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
         let mut plan = Plan::new();
         assert_eq!(
-            unsafe { fceux11_mapper0_write(init.ctx, 0x8000, 0x42, &mut plan) },
+            unsafe { fceux11_mapper_write(init.ctx, 0x8000, 0x42, 0x00, &mut plan) },
             0
         );
         assert_eq!(plan.len, 0);
-        unsafe { fceux11_mapper0_close(init.ctx) };
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    /// The two phases the latch family added to the ABI must be inert for
+    /// NROM — an empty plan, never a replay of `power` (which would re-run
+    /// `FCEU_CheatAddRAM`).
+    #[test]
+    fn nrom_begin_and_resync_are_empty_plans() {
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let mut plan = Plan::new();
+        assert_eq!(unsafe { fceux11_mapper_begin(init.ctx, &mut plan) }, 0);
+        assert_eq!(plan.len, 0);
+        assert_eq!(unsafe { fceux11_mapper_resync(init.ctx, &mut plan) }, 0);
+        assert_eq!(plan.len, 0);
+        unsafe { fceux11_mapper_close(init.ctx) };
     }
 
     #[test]
     fn snapshot_through_the_abi_writes_sixteen_bytes() {
-        let mut s = spec();
+        let mut s = nrom_spec();
         s.mirror = 1;
-        let mut init = Mapper0Init::default();
-        assert_eq!(unsafe { fceux11_mapper0_create(&s, &mut init) }, 0);
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
         let mut dst = [0u8; 16];
-        let n = unsafe { fceux11_mapper0_snapshot(init.ctx, dst.as_mut_ptr(), 16) };
+        let n = unsafe { fceux11_mapper_snapshot(init.ctx, dst.as_mut_ptr(), 16) };
         assert_eq!(n, 16);
         assert_eq!(&dst[4..8], &1u32.to_le_bytes());
-        unsafe { fceux11_mapper0_close(init.ctx) };
+        unsafe { fceux11_mapper_close(init.ctx) };
     }
 
     #[test]
     fn snapshot_refuses_a_short_cap() {
-        let s = spec();
-        let mut init = Mapper0Init::default();
-        assert_eq!(unsafe { fceux11_mapper0_create(&s, &mut init) }, 0);
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
         let mut dst = [0xAAu8; 16];
-        let n = unsafe { fceux11_mapper0_snapshot(init.ctx, dst.as_mut_ptr(), 15) };
+        let n = unsafe { fceux11_mapper_snapshot(init.ctx, dst.as_mut_ptr(), 15) };
         assert_eq!(n, 0);
         assert_eq!(dst, [0xAAu8; 16]);
-        unsafe { fceux11_mapper0_close(init.ctx) };
+        unsafe { fceux11_mapper_close(init.ctx) };
     }
 
     #[test]
     fn power_and_snapshot_reject_null_pointers() {
         let mut plan = Plan::new();
         assert_eq!(
-            unsafe { fceux11_mapper0_power(std::ptr::null_mut(), &mut plan) },
-            Mapper0Error::NullPointer.code()
+            unsafe { fceux11_mapper_power(std::ptr::null_mut(), &mut plan) },
+            MapperError::NullPointer.code()
         );
         let mut dst = [0u8; 16];
         assert_eq!(
-            unsafe { fceux11_mapper0_snapshot(std::ptr::null(), dst.as_mut_ptr(), 16) },
+            unsafe { fceux11_mapper_snapshot(std::ptr::null(), dst.as_mut_ptr(), 16) },
             0
         );
     }
 
     #[test]
     fn close_is_idempotent_on_the_safe_wrapper() {
-        let mut ctx = Mapper0Ctx::new(Nrom::new(spec()).unwrap());
+        let mut ctx = MapperCtx::new(Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()));
         ctx.close();
-        assert!(ctx.nrom().is_err());
+        assert!(ctx.board().is_err());
         ctx.close();
-        assert_eq!(ctx.nrom().err(), Some(Mapper0Error::BadState));
+        assert_eq!(ctx.board().err(), Some(MapperError::BadState));
     }
 
     #[test]
     fn a_closed_context_refuses_power() {
-        let mut ctx = Mapper0Ctx::new(Nrom::new(spec()).unwrap());
+        let mut ctx = MapperCtx::new(Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()));
         ctx.close();
         let mut plan = Plan::new();
         assert_eq!(
-            unsafe { fceux11_mapper0_power(&mut ctx, &mut plan) },
-            Mapper0Error::BadState.code()
+            unsafe { fceux11_mapper_power(&mut ctx, &mut plan) },
+            MapperError::BadState.code()
         );
     }
 
     #[test]
     fn closing_a_null_context_is_a_no_op() {
-        unsafe { fceux11_mapper0_close(std::ptr::null_mut()) };
+        unsafe { fceux11_mapper_close(std::ptr::null_mut()) };
+    }
+
+    // ---- datalatch family (boards 2 / 3 / 7 / 13) -------------------------
+
+    #[test]
+    fn create_reports_the_board_and_its_ownership() {
+        for (board, mapper, wram) in [(2u32, 2u32, 0u32), (3, 3, 8192), (7, 7, 8192), (13, 13, 0)] {
+            let s = latch_spec(board);
+            let mut init = MapperInit::default();
+            assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+            assert!(!init.ctx.is_null());
+            assert!(!init.latche_ptr.is_null());
+            assert_eq!(init.mapper_number, mapper);
+            assert_eq!(init.wram_len, wram);
+            assert_eq!(init.wram_enabled, u8::from(wram != 0));
+            unsafe { fceux11_mapper_close(init.ctx) };
+        }
     }
 
     #[test]
-    fn init_struct_is_24_bytes() {
-        // C++ reads this directly; pointer + pointer + u32 + u8 + pad.
-        assert_eq!(std::mem::size_of::<Mapper0Init>(), 24);
+    fn create_leaves_the_out_struct_zeroed_on_failure() {
+        let mut s = latch_spec(2);
+        s.board = 99;
+        let mut init = MapperInit::default();
+        assert_eq!(
+            unsafe { fceux11_mapper_create(&s, &mut init) },
+            MapperError::BadSpec.code()
+        );
+        assert!(init.ctx.is_null());
+        assert_eq!(init.wram_len, 0);
+    }
+
+    #[test]
+    fn latch_power_through_the_abi_matches_the_core() {
+        let s = latch_spec(3);
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let mut plan = Plan::new();
+        assert_eq!(unsafe { fceux11_mapper_power(init.ctx, &mut plan) }, 0);
+        assert_eq!(plan.len, 7, "CNROM: sync (3) + handlers (3) + latch window (1)");
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    #[test]
+    fn the_write_entry_point_applies_the_bus_conflict() {
+        let mut s = latch_spec(2);
+        s.ines2 = 1;
+        s.submapper = 2;
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        assert_eq!(init.bus_conflict, 1);
+        let mut plan = Plan::new();
+        assert_eq!(
+            unsafe { fceux11_mapper_write(init.ctx, 0x8000, 0xA5, 0x03, &mut plan) },
+            0
+        );
+        let mut dst = [0u8; STATE_LEN];
+        assert_eq!(
+            unsafe { fceux11_mapper_snapshot(init.ctx, dst.as_mut_ptr(), 17) },
+            17
+        );
+        assert_eq!(dst[8], 0xA5 & 0x03);
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    #[test]
+    fn the_latch_byte_pointer_sees_the_written_value() {
+        let s = latch_spec(2);
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let mut plan = Plan::new();
+        assert_eq!(
+            unsafe { fceux11_mapper_write(init.ctx, 0x8000, 0x77, 0x00, &mut plan) },
+            0
+        );
+        assert_eq!(unsafe { *init.latche_ptr }, 0x77);
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    #[test]
+    fn latch_snapshot_refuses_a_short_cap() {
+        let s = latch_spec(2);
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let mut dst = [0xAAu8; 17];
+        assert_eq!(
+            unsafe { fceux11_mapper_snapshot(init.ctx, dst.as_mut_ptr(), 16) },
+            0
+        );
+        assert_eq!(dst, [0xAAu8; 17]);
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    #[test]
+    fn a_closed_latch_context_refuses_power() {
+        let s = latch_spec(2);
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let ctx = init.ctx;
+        // Close the context WITHOUT freeing it, so the pointer stays valid.
+        // Going through the FFI close would free the box, and any later use of
+        // the pointer would be a use-after-free rather than a test.
+        // SAFETY: `ctx` came from `create` and is not used after the final
+        // `close` below.
+        unsafe { (*ctx).close() };
+        let mut plan = Plan::new();
+        assert_eq!(
+            unsafe { fceux11_mapper_power(ctx, &mut plan) },
+            MapperError::BadState.code()
+        );
+        unsafe { fceux11_mapper_close(ctx) };
+    }
+
+    #[test]
+    fn the_init_struct_layout_is_stable() {
+        // ctx(8) wram(8) wram_len(4) latche_ptr(8) 4x u8 mapper_number(4)
+        // The 8-byte alignment of `latche_ptr` inserts a 4-byte hole after
+        // `wram_len`.  C++ reads this struct directly, so a padding surprise
+        // would silently misalign every field.
+        assert_eq!(std::mem::size_of::<MapperInit>(), 40);
+        assert_eq!(std::mem::align_of::<MapperInit>(), 8);
     }
 }

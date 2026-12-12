@@ -42,7 +42,7 @@
 //! byte-for-byte parity, not spec conformance.  See
 //! `docs/tech/cartridge.md` §2.5 and the migration plan's §8.7.
 
-use crate::latch::{LatchBoard, LatchSpec, MIRROR_MODE_0};
+use crate::boards::latch::{LatchBoard, LatchSpec, MIRROR_MODE_0};
 use crate::plan::{OpKind, Plan, PlanFull, PlanOp};
 
 /// The ANROM board.
@@ -96,7 +96,7 @@ impl LatchBoard for Axrom {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::latch::LatchSpec;
+    use crate::boards::latch::LatchSpec;
 
     fn spec() -> LatchSpec {
         LatchSpec {

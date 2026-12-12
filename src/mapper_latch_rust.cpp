@@ -60,7 +60,7 @@
 #include <memory>
 
 #include "boards/mapinc_bus.h"    // types, cart.h, fceu.h, cheat.h, state.h, setprg*/setchr*
-#include "rust/fceux11_rust.h"    // fceux11_mapper_latch_*
+#include "rust/fceux11_rust.h"    // fceux11_mapper_*
 
 namespace {
 
@@ -85,7 +85,7 @@ int  g_last_plan_errors = 0;
 // The live Rust context, or null.  Owned here: Rust allocated it, we free it
 // — at the NEXT init, mirroring legacy, where the file-scope `WRAM_owner` is
 // reassigned (and thus the previous block freed) on every latch load.
-LatchCtx* g_ctx = nullptr;
+MapperCtx* g_ctx = nullptr;
 uint8_t*  g_wram = nullptr;
 uint32_t  g_wram_len = 0;
 uint8_t*  g_latche = nullptr;
@@ -136,7 +136,7 @@ void RustLatchWrite(uint32 A, uint8 V) {
     }
     Plan plan;
     std::memset(&plan, 0, sizeof(plan));
-    if (fceux11_mapper_latch_write(g_ctx, A, V, busval, &plan) != 0) {
+    if (fceux11_mapper_write(g_ctx, A, V, busval, &plan) != 0) {
         FCEU_PrintError("mapper latch rust: write failed");
         g_init_failed = true;
         return;
@@ -152,7 +152,7 @@ void RustLatchWrite(uint32 A, uint8 V) {
 
 void fceu11::LatchRustReleaseContext() noexcept {
     if (!g_ctx) return;
-    fceux11_mapper_latch_close(g_ctx);
+    fceux11_mapper_close(g_ctx);
     g_ctx = nullptr;
     g_wram = nullptr;
     g_wram_len = 0;
@@ -167,9 +167,12 @@ void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
     LatchRustReleaseContext();
     LatchReleaseLegacyWram();
 
-    LatchSpec spec;
+    MapperSpec spec;
     std::memset(&spec, 0, sizeof(spec));
-    spec.board = board;
+    spec.board = board;   // the unified ABI dispatches on this once, in create
+    // The latch family derives its own mapper number from `board`; the field
+    // exists for NROM's state body and is ignored here.
+    spec.mapper_number = static_cast<uint32_t>(info->mapper_number);
     spec.mirror = static_cast<uint32_t>(info->mirror);
     spec.battery = info->battery ? 1 : 0;
     spec.ines2 = info->ines2 ? 1 : 0;
@@ -177,9 +180,9 @@ void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
     spec.wram_size_hdr = info->wram_size;
     spec.bat_wram_hdr = info->battery_wram_size;
 
-    LatchInit init;
+    MapperInit init;
     std::memset(&init, 0, sizeof(init));
-    const int rc = fceux11_mapper_latch_create(&spec, &init);
+    const int rc = fceux11_mapper_create(&spec, &init);
     if (rc != 0) {
         FCEU_PrintError("mapper %u: rust latch create failed (%d)",
                         static_cast<unsigned>(board), rc);
@@ -212,7 +215,7 @@ void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
     {
         Plan plan;
         std::memset(&plan, 0, sizeof(plan));
-        if (fceux11_mapper_latch_begin(g_ctx, &plan) != 0) {
+        if (fceux11_mapper_begin(g_ctx, &plan) != 0) {
             FCEU_PrintError("mapper %u: rust latch begin failed",
                             static_cast<unsigned>(board));
             g_init_failed = true;
@@ -252,7 +255,7 @@ void fceu11::LatchRustPower(void) {
     }
     Plan plan;
     std::memset(&plan, 0, sizeof(plan));
-    if (fceux11_mapper_latch_power(g_ctx, &plan) != 0) {
+    if (fceux11_mapper_power(g_ctx, &plan) != 0) {
         FCEU_PrintError("mapper latch rust: power failed");
         g_init_failed = true;
         return;
@@ -278,7 +281,7 @@ void fceu11::LatchRustStateRestore(int version) {
     if (!g_ctx) return;
     Plan plan;
     std::memset(&plan, 0, sizeof(plan));
-    if (fceux11_mapper_latch_resync(g_ctx, &plan) != 0) {
+    if (fceux11_mapper_resync(g_ctx, &plan) != 0) {
         FCEU_PrintError("mapper latch rust: resync failed");
         g_init_failed = true;
         return;
@@ -302,7 +305,7 @@ std::vector<uint8_t> RustLatchCart::save_mapper_state() const noexcept {
     std::vector<uint8_t> out;
     if (!g_ctx) return out;
     out.resize(17);
-    const uint32_t n = fceux11_mapper_latch_snapshot(g_ctx, out.data(), 17);
+    const uint32_t n = fceux11_mapper_snapshot(g_ctx, out.data(), 17);
     if (n != 17) {
         FCEU_PrintError("mapper latch rust: snapshot failed (%u)",
                         static_cast<unsigned>(n));

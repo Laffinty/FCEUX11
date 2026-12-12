@@ -1,0 +1,8 @@
+//! Board modules: one per mapper family the crate implements.
+//!
+//! Each module is a pure state machine — it owns its allocation and returns a
+//! [`crate::plan::Plan`] of bus effects, and nothing else. The C ABI in
+//! [`crate::ffi`] is the only thing that hands these to C++.
+
+pub mod latch;
+pub mod nrom;

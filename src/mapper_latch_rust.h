@@ -20,9 +20,10 @@
 // Plan: docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md (§四 P2/P4)
 //
 // This header's implementation file is the ONLY C++ translation unit that
-// calls the `fceux11_mapper_latch_*` ABI.  The four Init functions stay in
-// src/boards/datalatch.cpp (so the loader tables need no edit) and call
-// straight into this file.
+// calls the `fceux11_mapper_*` ABI for this family (P1 unified the two
+// per-family surfaces into one board-parameterised set; board 2/3/7/13 select
+// the latch family).  The four Init functions stay in src/boards/datalatch.cpp
+// (so the loader tables need no edit) and call straight into this file.
 //
 // P4 removed the backend switch together with the legacy implementation: the
 // four boards always run on the Rust path, exactly like mapper 0.

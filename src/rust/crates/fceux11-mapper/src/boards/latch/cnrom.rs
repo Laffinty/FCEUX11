@@ -31,7 +31,7 @@
 //! piece of work.  See `docs/tech/cartridge.md` §2.5 and the migration
 //! plan's §8.7.
 
-use crate::latch::{LatchBoard, LatchSpec, WRAM_CHIP};
+use crate::boards::latch::{LatchBoard, LatchSpec, WRAM_CHIP};
 use crate::plan::{OpKind, Plan, PlanFull, PlanOp};
 
 /// The CNROM board.
@@ -74,7 +74,7 @@ impl LatchBoard for Cnrom {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::latch::LatchSpec;
+    use crate::boards::latch::LatchSpec;
 
     fn spec() -> LatchSpec {
         LatchSpec {

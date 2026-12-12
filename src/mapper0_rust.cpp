@@ -14,7 +14,9 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
-// mapper0_rust.cpp — the ONLY C++ call site of the fceux11_mapper0_* C ABI.
+// mapper0_rust.cpp — the ONLY C++ call site of the fceux11_mapper_* C ABI for
+// mapper 0. P1 unified the two per-family surfaces into one board-parameterised
+// set (board 0 = NROM, see src/rust/crates/fceux11-mapper/src/ffi.rs).
 //
 // Layout of this file:
 //   1. live context (the Rust cart, its WRAM) and the failure flags
@@ -37,7 +39,7 @@
 
 #include "boards/mapinc_bus.h"   // types, cart.h, fceu.h, cheat.h, state.h, setprg*/setchr*
 #include "ines.h"                // ROM_size / VROM_size
-#include "rust/fceux11_rust.h"   // fceux11_mapper0_*
+#include "rust/fceux11_rust.h"   // fceux11_mapper_*
 
 namespace {
 
@@ -52,7 +54,7 @@ int  g_last_plan_errors = 0;
 // The live Rust context, or null. Owned here: Rust allocated it, we free it,
 // and we free the PREVIOUS one when a new cartridge is created. That mirrors
 // the legacy lifetime, where WRAM_owner was reassigned on the next NROM_Init.
-struct Mapper0Ctx* g_ctx = nullptr;
+struct MapperCtx* g_ctx = nullptr;
 // The WRAM Rust handed us for the live context.
 uint8_t* g_wram = nullptr;
 uint32_t g_wram_len = 0;
@@ -88,14 +90,15 @@ void NROM_Init(CartInfo* info) {
     // Release the previous cartridge first. This is the one place a context is
     // freed, and it matches the legacy lifetime (see the g_ctx comment).
     if (g_ctx) {
-        fceux11_mapper0_close(g_ctx);
+        fceux11_mapper_close(g_ctx);
         g_ctx = nullptr;
         g_wram = nullptr;
         g_wram_len = 0;
     }
 
-    Mapper0Spec spec;
+    MapperSpec spec;
     std::memset(&spec, 0, sizeof(spec));
+    spec.board = 0;   // NROM; the unified ABI dispatches on this once, in create
     spec.mapper_number = static_cast<uint32_t>(info->mapper_number);
     // Bank counts come from the bus, not from the iNES globals: the UNIF loader
     // never touches ROM_size/VROM_size, and both loaders have already called
@@ -116,9 +119,9 @@ void NROM_Init(CartInfo* info) {
     spec.wram_size_hdr = info->wram_size;
     spec.bat_wram_hdr = info->battery_wram_size;
 
-    Mapper0Init init;
+    MapperInit init;
     std::memset(&init, 0, sizeof(init));
-    const int rc = fceux11_mapper0_create(&spec, &init);
+    const int rc = fceux11_mapper_create(&spec, &init);
     if (rc != 0) {
         FCEU_PrintError("mapper 0 rust: create failed (%d)", rc);
         g_init_failed = true;
@@ -158,7 +161,7 @@ void Mapper0RustPower(void) {
     }
     Plan plan;
     std::memset(&plan, 0, sizeof(plan));
-    const int rc = fceux11_mapper0_power(g_ctx, &plan);
+    const int rc = fceux11_mapper_power(g_ctx, &plan);
     if (rc != 0) {
         FCEU_PrintError("mapper 0 rust: power failed (%d)", rc);
         g_init_failed = true;
@@ -200,7 +203,7 @@ void RustNromCart::on_close() noexcept {
 std::vector<uint8_t> RustNromCart::save_mapper_state() const noexcept {
     std::vector<uint8_t> out(16, 0);
     if (!g_ctx) return out;
-    const uint32_t n = fceux11_mapper0_snapshot(g_ctx, out.data(), 16);
+    const uint32_t n = fceux11_mapper_snapshot(g_ctx, out.data(), 16);
     if (n != 16) {
         FCEU_PrintError("mapper 0 rust: snapshot failed (%u)", n);
         out.clear();   // an empty body, like the Cart default — never a short one

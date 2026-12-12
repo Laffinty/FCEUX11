@@ -22,7 +22,7 @@
 //!   plan. The entry point exists so the next mapper does not change the ABI,
 //!   and so "no registers" is an executable assertion rather than a comment.
 
-use crate::plan::{OpKind, Plan, PlanFull, PlanOp, HANDLER_CART_BR, HANDLER_CART_BW};
+use crate::plan::{OpKind, Plan, PlanOp, HANDLER_CART_BR, HANDLER_CART_BW};
 use crate::state::{encode_snapshot, SNAPSHOT_LEN};
 
 /// WRAM size NROM always allocates, in bytes.
@@ -34,10 +34,12 @@ pub const POWER_OP_COUNT: usize = 8;
 
 /// Everything the state machine needs to know about the cartridge.
 ///
-/// Field order is ABI (`#[repr(C)]`). `mapper_number` is carried even though
-/// it is always 0 for NROM, because the 16-byte state body starts with it and
-/// the UNIF path reports its own number through the same field.
-#[repr(C)]
+/// This is NROM's own view of the cartridge. The struct that crosses the C
+/// ABI is [`crate::core::MapperSpec`]; [`crate::core::MapperSpec::nrom`]
+/// projects it onto this one, so nothing here is ABI any more and the layout
+/// is Rust's own. `mapper_number` is carried even though it is always 0 for
+/// NROM, because the 16-byte state body starts with it and the UNIF path
+/// reports its own number through the same field.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Mapper0Spec {
     pub mapper_number: u32,
@@ -58,36 +60,12 @@ pub struct Mapper0Spec {
     pub bat_wram_hdr: i32,
 }
 
-/// Why a mapper-0 entry point refused.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Mapper0Error {
-    /// A required pointer was null.
-    NullPointer,
-    /// The spec cannot describe an NROM cartridge.
-    BadSpec,
-    /// The context is closed (or was never created).
-    BadState,
-    /// The plan had no room left; the caller must not proceed.
-    PlanFull,
-}
-
-impl Mapper0Error {
-    /// The negative code handed to C++.
-    pub const fn code(self) -> i32 {
-        match self {
-            Mapper0Error::NullPointer => -1,
-            Mapper0Error::BadSpec => -2,
-            Mapper0Error::BadState => -3,
-            Mapper0Error::PlanFull => -4,
-        }
-    }
-}
-
-impl From<PlanFull> for Mapper0Error {
-    fn from(_: PlanFull) -> Self {
-        Mapper0Error::PlanFull
-    }
-}
+/// Why a mapper entry point refused.
+///
+/// P1 gave every family one error type ([`crate::core::MapperError`]); the
+/// name is kept as an alias so the module's own code and tests read the same
+/// as before.
+pub type Mapper0Error = crate::core::MapperError;
 
 /// An NROM cartridge: the spec plus the WRAM it owns.
 pub struct Nrom {
