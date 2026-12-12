@@ -102,15 +102,16 @@
 #include "driver_callbacks.h"  // fceu11::register_driver (error / message sinks)
 #include "drivers/common/nes_shm.h"
 
-// File-level in fceu.cpp / cart.cpp; no header declares them.
-extern int RAMInitSeed;
-extern int disableBatteryLoading;
-extern void xoroshiro128plus_seed(unsigned int input);
+// The harness pieces shared with the mapper-0 golden test: fnv1a, read_file,
+// field_after, the assertion printers, diff_bytes, mask_in_place, hex8 and the
+// headless setup. P1 moved them here so a fix cannot land in one copy and miss
+// the other.
+#include "golden_common.h"
+
+using namespace fceu11_golden;
 
 namespace {
 
-constexpr int kFrameW = 256;
-constexpr int kFrameH = 240;
 constexpr const char* kGoldenPath = "fixtures/golden_mapper_latch_fingerprint.json";
 // The capture writes a CANDIDATE, never the committed baseline.  See the
 // "Capture mode" note at the top of this file.
@@ -118,16 +119,6 @@ constexpr const char* kCapturePath =
     "fixtures/golden_mapper_latch_fingerprint.captured.json";
 constexpr const char* kCaptureEnv = "FCEUX11_LATCH_GOLDEN_CAPTURE";
 constexpr int kRamInitSeed = 0x1234;
-
-// FNV-1a, 32-bit. Same construction as the mapper-0 golden test.
-uint32_t fnv1a(const uint8_t* p, size_t n, uint32_t seed = 2166136261u) {
-    uint32_t h = seed;
-    for (size_t i = 0; i < n; ++i) {
-        h ^= p[i];
-        h *= 16777619u;
-    }
-    return h;
-}
 
 // ---------------------------------------------------------------------------
 // Case table
@@ -415,54 +406,11 @@ struct Capture {
     std::vector<uint8_t> chr;
 };
 
-// The engine reports loader failures through the driver callbacks, and this
-// test runs without a driver — so without these two, a cartridge that fails
-// to load is silent and the gate only says "did not load".
-void gate_print_error(const char* s) {
-    printf("      [engine error] %s\n", s ? s : "");
-}
-
-void gate_message(const char* s) {
-    printf("      [engine msg] %s\n", s ? s : "");
-}
-
-void headless_setup() {
-    close_nes_shm();
-    nes_shm = open_nes_shm();
-    AutoResumePlay = false;
-    FCEU_StateRecorderSetEnabled(false);
-    FCEUI_SetInput(0, static_cast<ESI>(SI_NONE), nullptr, 0);
-    FCEUI_SetInput(1, static_cast<ESI>(SI_NONE), nullptr, 0);
-    FCEUI_SetInputFC(static_cast<ESIFC>(SIFC_NONE), nullptr, 0);
-    FCEUI_SetInputFourscore(false);
-    FCEUI_Sound(44100);
-    // Keep every callback the driver may already own, and only make the
-    // error / message channels visible.
-    fceu11::DriverCallbacks cb = fceu11::g_driver();
-    cb.print_error = gate_print_error;
-    cb.message = gate_message;
-    fceu11::register_driver(cb);
-}
-
-// Replace every occurrence of `needle` in `buf` with 0x00 bytes, so a path
-// embedded in a savestate cannot make the fingerprint machine-specific.
-void mask_in_place(std::vector<uint8_t>& buf, const std::string& needle) {
-    if (needle.empty()) return;
-    for (size_t i = 0; i + needle.size() <= buf.size(); ++i) {
-        if (std::memcmp(buf.data() + i, needle.data(), needle.size()) == 0) {
-            std::memset(buf.data() + i, 0, needle.size());
-        }
-    }
-}
-
-// The gate's counters.
-int g_pass = 0;
-int g_fail = 0;
-
-// The id of the case the comparison loop is currently in.  A failure line
-// without it cannot be attributed to a case by anything but guesswork, and
-// the mutation legs are read exactly by their red points.
-const char* g_case_id = "";
+// The gate's counters, plus the id of the case the comparison loop is
+// currently in.  A failure line without it cannot be attributed to a case by
+// anything but guesswork, and the mutation legs are read exactly by their red
+// points.
+Gate g_gate;
 
 Capture run_once(const CaseSpec& spec, const std::string& rom_path, bool probe_wram) {
     Capture c;
@@ -473,7 +421,10 @@ Capture run_once(const CaseSpec& spec, const std::string& rom_path, bool probe_w
         printf("      FAIL: Initialize() failed (option=%d)\n", spec.option);
         return c;
     }
-    headless_setup();
+    // This test DOES install the engine's error / message sinks: the UNIF
+    // loader defects were pinned by reading them, and a silent load failure
+    // would only say "did not load".
+    headless_setup(true);
 
     RAMInitOption = spec.option;
     RAMInitSeed = kRamInitSeed;
@@ -630,39 +581,9 @@ Capture run_once(const CaseSpec& spec, const std::string& rom_path, bool probe_w
 // Golden file: a deliberately small JSON reader/writer.  The file is ours,
 // flat, and needs one string/number extraction per case; pulling in a JSON
 // library for it would add a dependency to the test target for no benefit.
+// `read_file` and `field_after` come from golden_common.h; the parsing and the
+// capture writer below are this test's own.
 // ---------------------------------------------------------------------------
-
-std::string read_file(const std::string& path) {
-    FILE* fp = std::fopen(path.c_str(), "rb");
-    if (!fp) return {};
-    std::string out;
-    char buf[4096];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0) out.append(buf, n);
-    std::fclose(fp);
-    return out;
-}
-
-std::string field_after(const std::string& json, size_t from,
-                        const std::string& key) {
-    const std::string needle = "\"" + key + "\"";
-    const size_t k = json.find(needle, from);
-    if (k == std::string::npos) return {};
-    const size_t colon = json.find(':', k);
-    if (colon == std::string::npos) return {};
-    size_t p = json.find_first_not_of(" \t\r\n", colon + 1);
-    if (p == std::string::npos) return {};
-    if (json[p] == '"') {
-        const size_t end = json.find('"', p + 1);
-        return json.substr(p + 1, end - p - 1);
-    }
-    size_t end = p;
-    while (end < json.size() && json[end] != ',' && json[end] != '}' &&
-           json[end] != '\n' && json[end] != '\r') {
-        ++end;
-    }
-    return json.substr(p, end - p);
-}
 
 struct GoldenCase {
     std::string id;
@@ -741,60 +662,6 @@ bool parse_golden(const std::string& json, std::vector<GoldenCase>& out,
     return true;
 }
 
-std::string hex8(uint32_t v) {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%08X", v);
-    return std::string(buf);
-}
-
-// ---------------------------------------------------------------------------
-
-void expect_eq(const char* what, uint32_t got, uint32_t want) {
-    if (got == want) {
-        ++g_pass;
-        printf("      ok: %-22s %08X\n", what, got);
-    } else {
-        ++g_fail;
-        printf("      FAIL: [%s] %-20s got=%08X want=%08X\n", g_case_id, what, got, want);
-    }
-}
-
-void expect_len(const char* what, size_t got, size_t want) {
-    if (got == want) {
-        ++g_pass;
-        printf("      ok: %-22s %zu bytes\n", what, got);
-    } else {
-        ++g_fail;
-        printf("      FAIL: [%s] %-20s got=%zu want=%zu\n", g_case_id, what, got, want);
-    }
-}
-
-void expect_str(const char* what, const std::string& got, const std::string& want) {
-    if (got == want) {
-        ++g_pass;
-        printf("      ok: %-22s %s\n", what, got.c_str());
-    } else {
-        ++g_fail;
-        printf("      FAIL: [%s] %-20s got=%s want=%s\n", g_case_id, what, got.c_str(), want.c_str());
-    }
-}
-
-void diff_bytes(const char* what, const std::vector<uint8_t>& a,
-                const std::vector<uint8_t>& b) {
-    const size_t n = a.size() < b.size() ? a.size() : b.size();
-    for (size_t i = 0; i < n; ++i) {
-        if (a[i] != b[i]) {
-            printf("        %s first diff at offset 0x%zX: got=%02X want=%02X\n",
-                   what, i, a[i], b[i]);
-            return;
-        }
-    }
-    if (a.size() != b.size()) {
-        printf("        %s length differs: got=%zu want=%zu\n", what, a.size(),
-               b.size());
-    }
-}
-
 }  // namespace
 
 int main() {
@@ -824,7 +691,7 @@ int main() {
         const std::filesystem::path path = dir / filename;
         if (!write_case_rom(spec, path)) {
             printf("[%s] FAIL: cannot build the ROM\n", spec.id);
-            ++g_fail;
+            ++g_gate.fail;
             return 1;
         }
         const std::string rom_path = path.string();
@@ -834,7 +701,7 @@ int main() {
 
         Capture c = run_once(spec, rom_path, spec.wram);
         if (!c.loaded) {
-            ++g_fail;
+            ++g_gate.fail;
             printf("      FAIL: cartridge did not load\n");
             continue;
         }
@@ -961,36 +828,36 @@ int main() {
             if (gc.id == c.id) { g = &gc; break; }
         }
         if (!g) {
-            ++g_fail;
+            ++g_gate.fail;
             printf("[%s] FAIL: no golden entry for this case\n", c.id.c_str());
             continue;
         }
         if (!c.loaded) {
-            ++g_fail;
+            ++g_gate.fail;
             continue;
         }
-        g_case_id = c.id.c_str();
-        expect_eq("frame stream hash", c.frame_stream, g->frame_stream);
-        expect_eq("last frame hash", c.last_frame, g->last_frame);
-        expect_eq("PRG window @power", c.prg_power, g->prg_power);
-        expect_eq("PRG window @final", c.prg_window, g->prg_window);
+        g_gate.case_id = c.id.c_str();
+        expect_eq(g_gate, "frame stream hash", c.frame_stream, g->frame_stream);
+        expect_eq(g_gate, "last frame hash", c.last_frame, g->last_frame);
+        expect_eq(g_gate, "PRG window @power", c.prg_power, g->prg_power);
+        expect_eq(g_gate, "PRG window @final", c.prg_window, g->prg_window);
         if (c.prg_window != g->prg_window) diff_bytes("PRG window", c.prg, c.prg);
-        expect_eq("CHR window (CPU side)", c.chr_window, g->chr_window);
-        expect_eq("CHR window (PPU side)", c.chr_ppu, g->chr_ppu);
-        if (c.win6000 != 0 || g->win6000 != 0) expect_eq("$6000 window hash", c.win6000, g->win6000);
-        expect_len("state body length", c.state_body_len, g->state_body_len);
-        expect_eq("state body hash", c.state_body, g->state_body);
-        expect_len("savestate length", c.savestate_len, g->savestate_len);
-        expect_eq("savestate hash", c.savestate, g->savestate);
-        expect_eq("save->load round trip", c.roundtrip, g->roundtrip);
-        expect_eq("battery (CartInfo)", c.battery_cartinfo, g->battery_cartinfo);
-        expect_eq("battery (Cart)", c.battery_cart, g->battery_cart);
-        expect_str("nametable @power", c.mirror_power, g->mirror_power);
-        expect_str("nametable @final", c.mirror_final, g->mirror_final);
+        expect_eq(g_gate, "CHR window (CPU side)", c.chr_window, g->chr_window);
+        expect_eq(g_gate, "CHR window (PPU side)", c.chr_ppu, g->chr_ppu);
+        if (c.win6000 != 0 || g->win6000 != 0) expect_eq(g_gate, "$6000 window hash", c.win6000, g->win6000);
+        expect_len(g_gate, "state body length", c.state_body_len, g->state_body_len);
+        expect_eq(g_gate, "state body hash", c.state_body, g->state_body);
+        expect_len(g_gate, "savestate length", c.savestate_len, g->savestate_len);
+        expect_eq(g_gate, "savestate hash", c.savestate, g->savestate);
+        expect_eq(g_gate, "save->load round trip", c.roundtrip, g->roundtrip);
+        expect_eq(g_gate, "battery (CartInfo)", c.battery_cartinfo, g->battery_cartinfo);
+        expect_eq(g_gate, "battery (Cart)", c.battery_cart, g->battery_cart);
+        expect_str(g_gate, "nametable @power", c.mirror_power, g->mirror_power);
+        expect_str(g_gate, "nametable @final", c.mirror_final, g->mirror_final);
     }
 
     printf("\n=== Results ===\n");
-    printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);
-    printf("RESULT: %s\n", g_fail == 0 ? "PASSED" : "FAILED");
-    return g_fail == 0 ? 0 : 1;
+    printf("Passed: %d\nFailed: %d\n", g_gate.pass, g_gate.fail);
+    printf("RESULT: %s\n", g_gate.fail == 0 ? "PASSED" : "FAILED");
+    return g_gate.fail == 0 ? 0 : 1;
 }

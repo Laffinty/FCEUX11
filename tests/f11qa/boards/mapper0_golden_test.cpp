@@ -48,43 +48,22 @@
 #include "emufile.h"      // EMUFILE_MEMORY
 #include "drivers/common/nes_shm.h"
 
-// File-level in fceu.cpp / cart.cpp; no header declares them.
-extern int RAMInitSeed;
-extern int disableBatteryLoading;
-extern void xoroshiro128plus_seed(unsigned int input);
+// The harness pieces shared with the datalatch golden test: fnv1a, read_file,
+// field_after, the assertion printers, diff_bytes and the headless setup.
+// P1 moved them here so a fix cannot land in one copy and miss the other.
+#include "golden_common.h"
+
+using namespace fceu11_golden;
 
 namespace {
 
-constexpr int kFrameW = 256;
-constexpr int kFrameH = 240;
 constexpr const char* kGoldenPath = "fixtures/golden_mapper0_fingerprint.json";
-
-// FNV-1a, 32-bit. Same construction as the P3 A/B test, so the frozen
-// fingerprint values apply unchanged.
-uint32_t fnv1a(const uint8_t* p, size_t n, uint32_t seed = 2166136261u) {
-    uint32_t h = seed;
-    for (size_t i = 0; i < n; ++i) {
-        h ^= p[i];
-        h *= 16777619u;
-    }
-    return h;
-}
 
 // ---------------------------------------------------------------------------
 // A deliberately small JSON reader: the golden file is ours, flat, and only
-// needs string/number extraction per case. Pulling in a JSON library for it
-// would add a dependency to the test target for no benefit.
+// needs string/number extraction per case. `field_after` and `read_file` live
+// in golden_common.h.
 // ---------------------------------------------------------------------------
-std::string read_file(const std::string& path) {
-    FILE* fp = std::fopen(path.c_str(), "rb");
-    if (!fp) return {};
-    std::string out;
-    char buf[4096];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0) out.append(buf, n);
-    std::fclose(fp);
-    return out;
-}
 
 struct GoldenCase {
     std::string rom;
@@ -99,28 +78,6 @@ struct GoldenCase {
     uint32_t savestate = 0;
     size_t savestate_len = 0;
 };
-
-// Extract the value of "key" from the object that starts at `obj_start`.
-std::string field_after(const std::string& json, size_t obj_start,
-                        const std::string& key) {
-    const std::string needle = "\"" + key + "\"";
-    const size_t k = json.find(needle, obj_start);
-    if (k == std::string::npos) return {};
-    const size_t colon = json.find(':', k);
-    if (colon == std::string::npos) return {};
-    size_t p = json.find_first_not_of(" \t\r\n", colon + 1);
-    if (p == std::string::npos) return {};
-    if (json[p] == '"') {
-        const size_t end = json.find('"', p + 1);
-        return json.substr(p + 1, end - p - 1);
-    }
-    size_t end = p;
-    while (end < json.size() && json[end] != ',' && json[end] != '}' &&
-           json[end] != '\n' && json[end] != '\r') {
-        ++end;
-    }
-    return json.substr(p, end - p);
-}
 
 bool parse_golden(const std::string& json, std::vector<GoldenCase>& out,
                   std::string& err) {
@@ -192,21 +149,6 @@ struct Capture {
     std::vector<uint8_t> ss;
 };
 
-void headless_setup() {
-    // Headless recipe copied from tests/core/apu_wav_diff_test.cpp: without the
-    // shared-memory handle and with input devices left unset, the first
-    // Emulate() faults.
-    close_nes_shm();
-    nes_shm = open_nes_shm();
-    AutoResumePlay = false;
-    FCEU_StateRecorderSetEnabled(false);
-    FCEUI_SetInput(0, static_cast<ESI>(SI_NONE), nullptr, 0);
-    FCEUI_SetInput(1, static_cast<ESI>(SI_NONE), nullptr, 0);
-    FCEUI_SetInputFC(static_cast<ESIFC>(SIFC_NONE), nullptr, 0);
-    FCEUI_SetInputFourscore(false);
-    FCEUI_Sound(44100);
-}
-
 Capture run_once(const char* rom, int frames, int ram_option, int ram_seed) {
     Capture c;
 
@@ -215,7 +157,9 @@ Capture run_once(const char* rom, int frames, int ram_option, int ram_seed) {
         printf("      FAIL: Initialize() failed (option=%d)\n", ram_option);
         return c;
     }
-    headless_setup();
+    // No driver sinks here: this test only ever loads committed fixtures, so a
+    // loader failure already shows up as "did not load".
+    headless_setup(false);
 
     RAMInitOption = ram_option;
     RAMInitSeed = ram_seed;
@@ -276,44 +220,9 @@ Capture run_once(const char* rom, int frames, int ram_option, int ram_seed) {
     return c;
 }
 
-int g_pass = 0;
-int g_fail = 0;
-
-void expect_eq(const char* what, uint32_t got, uint32_t want) {
-    if (got == want) {
-        ++g_pass;
-        printf("      ok: %-22s %08X\n", what, got);
-    } else {
-        ++g_fail;
-        printf("      FAIL: %-20s got=%08X want=%08X\n", what, got, want);
-    }
-}
-
-void expect_len(const char* what, size_t got, size_t want) {
-    if (got == want) {
-        ++g_pass;
-        printf("      ok: %-22s %zu bytes\n", what, got);
-    } else {
-        ++g_fail;
-        printf("      FAIL: %-20s got=%zu want=%zu\n", what, got, want);
-    }
-}
-
-void diff_bytes(const char* what, const std::vector<uint8_t>& a,
-                const std::vector<uint8_t>& b) {
-    const size_t n = a.size() < b.size() ? a.size() : b.size();
-    for (size_t i = 0; i < n; ++i) {
-        if (a[i] != b[i]) {
-            printf("        %s first diff at offset 0x%zX: got=%02X want=%02X\n",
-                   what, i, a[i], b[i]);
-            return;
-        }
-    }
-    if (a.size() != b.size()) {
-        printf("        %s length differs: got=%zu want=%zu\n", what, a.size(),
-               b.size());
-    }
-}
+// Assertion counters. This fingerprint has no per-case ids (its cases are ROM
+// paths), so `case_id` stays null and the printers use the plain format.
+Gate g_gate;
 
 }  // namespace
 
@@ -345,24 +254,24 @@ int main() {
                gc.option, gc.frames);
         const Capture c = run_once(gc.rom.c_str(), gc.frames, gc.option, ram_seed);
         if (!c.loaded) {
-            ++g_fail;
+            ++g_gate.fail;
             printf("      FAIL: cartridge did not load\n");
             continue;
         }
-        expect_eq("frame stream hash", c.frames_hash, gc.frame_stream);
-        expect_eq("last frame hash", c.last_frame, gc.last_frame);
-        expect_eq("WRAM hash", c.wram_hash, gc.wram);
+        expect_eq(g_gate, "frame stream hash", c.frames_hash, gc.frame_stream);
+        expect_eq(g_gate, "last frame hash", c.last_frame, gc.last_frame);
+        expect_eq(g_gate, "WRAM hash", c.wram_hash, gc.wram);
         if (c.wram_hash != gc.wram) diff_bytes("WRAM", c.wram, c.wram);
-        expect_eq("PRG window hash", c.prg_hash, gc.prg_window);
+        expect_eq(g_gate, "PRG window hash", c.prg_hash, gc.prg_window);
         if (c.prg_hash != gc.prg_window) diff_bytes("PRG window", c.prg, c.prg);
-        expect_len("state body length", c.state_len, gc.state_body_len);
-        expect_eq("state body hash", c.state_hash, gc.state_body);
-        expect_len("savestate length", c.ss_len, gc.savestate_len);
-        expect_eq("savestate hash", c.ss_hash, gc.savestate);
+        expect_len(g_gate, "state body length", c.state_len, gc.state_body_len);
+        expect_eq(g_gate, "state body hash", c.state_hash, gc.state_body);
+        expect_len(g_gate, "savestate length", c.ss_len, gc.savestate_len);
+        expect_eq(g_gate, "savestate hash", c.ss_hash, gc.savestate);
     }
 
     printf("\n=== Results ===\n");
-    printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);
-    printf("RESULT: %s\n", g_fail == 0 ? "PASSED" : "FAILED");
-    return g_fail == 0 ? 0 : 1;
+    printf("Passed: %d\nFailed: %d\n", g_gate.pass, g_gate.fail);
+    printf("RESULT: %s\n", g_gate.fail == 0 ? "PASSED" : "FAILED");
+    return g_gate.fail == 0 ? 0 : 1;
 }

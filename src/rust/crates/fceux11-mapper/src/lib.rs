@@ -69,4 +69,96 @@ mod tests {
             .count();
         assert_eq!(non_comment, 0, "fceux11-mapper must stay dependency-free");
     }
+
+    // -- source-tree guards (P1 §六 G1 / G2) ---------------------------------
+    //
+    // These read the C++ tree rather than this crate, because the properties
+    // they pin are about the C++ side: one executor, two ABI call sites. They
+    // live here so CI's existing cargo step runs them — a guard nobody runs is
+    // not a guard.
+
+    /// The repository root, from this crate's manifest directory
+    /// (`<repo>/src/rust/crates/fceux11-mapper`).
+    fn repo_root() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../..")
+            .to_path_buf()
+    }
+
+    /// Every `.cpp` under `<repo>/src`, as repo-relative forward-slash paths.
+    fn cpp_sources() -> Vec<String> {
+        let root = repo_root();
+        let mut out = Vec::new();
+        let mut stack = vec![root.join("src")];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    // Build outputs, not sources of ours.
+                    if entry.file_name().to_string_lossy() == "target" {
+                        continue;
+                    }
+                    stack.push(path);
+                } else if path.extension().and_then(|e| e.to_str()) == Some("cpp") {
+                    let rel = path
+                        .strip_prefix(&root)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    out.push(rel);
+                }
+            }
+        }
+        out.sort();
+        assert!(
+            !out.is_empty(),
+            "no .cpp found under {} — the scan is broken, and a guard that \
+             checks nothing would pass",
+            root.join("src").display()
+        );
+        out
+    }
+
+    fn cpp_files_containing(needle: &str) -> Vec<String> {
+        let root = repo_root();
+        cpp_sources()
+            .into_iter()
+            .filter(|rel| {
+                std::fs::read_to_string(root.join(rel))
+                    .map(|text| text.contains(needle))
+                    .unwrap_or(false)
+            })
+            .collect()
+    }
+
+    /// G1: the plan executor exists in exactly one translation unit.
+    ///
+    /// The judgement is "defines", not "mentions": the two bridge files CALL
+    /// `apply_plan`, which a plain grep for the name also hits.
+    #[test]
+    fn only_one_cpp_file_defines_the_plan_executor() {
+        let hits = cpp_files_containing("void apply_plan(");
+        assert_eq!(
+            hits,
+            vec!["src/mapper_rust_exec.cpp".to_string()],
+            "the plan executor must be defined in exactly one .cpp"
+        );
+    }
+
+    /// G2: the mapper C ABI is called from exactly the two bridge files.
+    #[test]
+    fn only_the_two_bridges_call_the_mapper_c_abi() {
+        let hits = cpp_files_containing("fceux11_mapper_");
+        assert_eq!(
+            hits,
+            vec![
+                "src/mapper0_rust.cpp".to_string(),
+                "src/mapper_latch_rust.cpp".to_string(),
+            ],
+            "the mapper C ABI must be called from exactly the two bridges"
+        );
+    }
 }
