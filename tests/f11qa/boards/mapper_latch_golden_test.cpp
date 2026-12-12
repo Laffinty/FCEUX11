@@ -139,6 +139,10 @@ struct CaseSpec {
     bool        wram;         // the case is expected to have a WRAM window
     int         option;       // RAMInitOption
     int         frames;
+    // P2: use the program variant that also writes $6000, which is what makes
+    // the CartBW write window observable. Defaults to false, so the 15
+    // original cases are untouched.
+    bool        writes_6000 = false;
 };
 
 // 15 cases:
@@ -196,6 +200,11 @@ const CaseSpec kCases[] = {
     {"A3", Layout::Axrom, 7,  true,  0, 0x00, false, false, true,  0, 60},
     {"A4", Layout::Axrom, 7,  false, 0, 0x00, false, false, true,  3, 60},
     {"P1", Layout::Cprom, 13, false, 0, 0x00, false, false, false, 0, 60},
+    // P2: CNROM iNES 1.0 with a WRAM window, running the program variant that
+    // also writes $6000.  It is the only case that can tell whether `power()`
+    // installed the `CartBW` write window on `$6000-$7FFF`; the other 15 never
+    // write there, so deleting that op left them all green (plan §8.8).
+    {"W1", Layout::Cnrom, 3,  false, 0, 0x00, false, false, true,  0, 60, true},
 };
 constexpr size_t kCaseCount = sizeof(kCases) / sizeof(kCases[0]);
 
@@ -275,6 +284,39 @@ const uint8_t kProgram[] = {
 };
 constexpr uint16_t kProgramBase = 0xC000;
 
+// The same program, plus a write to $6000 on every iteration (P2).
+//
+// The 15 original cases never write $6000, so the `CartBW` write window
+// `power()` installs on `$6000-$7FFF` had no assertion pinning it: deleting
+// that op left every case green (datalatch plan §8.8). This variant is what
+// makes the op observable — without the window the writes go nowhere and the
+// `win6000` probe hashes different bytes.
+//
+//   C000  A2 00       LDX #$00
+//   C002  8A          TXA
+//   C003  8D 00 80    STA $8000        ; latch write
+//   C006  8D 00 60    STA $6000        ; WRAM write (the op under test)
+//   C009  E8          INX
+//   C00A  E0 20       CPX #$20
+//   C00C  D0 F4       BNE $C002
+//   C00E  A9 A5       LDA #$A5
+//   C010  8D 00 80    STA $8000
+//   C013  8D 00 60    STA $6000
+//   C016  4C 16 C0    JMP $C016
+const uint8_t kProgramWrites6000[] = {
+    0xA2, 0x00,             // LDX #$00
+    0x8A,                   // TXA
+    0x8D, 0x00, 0x80,       // STA $8000
+    0x8D, 0x00, 0x60,       // STA $6000
+    0xE8,                   // INX
+    0xE0, 0x20,             // CPX #$20
+    0xD0, 0xF4,             // BNE $C002
+    0xA9, 0xA5,             // LDA #$A5
+    0x8D, 0x00, 0x80,       // STA $8000
+    0x8D, 0x00, 0x60,       // STA $6000
+    0x4C, 0x16, 0xC0,       // JMP $C016
+};
+
 // Distinct fill per 16 KiB PRG bank.  The low bits matter: with bus conflict
 // on, latche = V & CartBR($8000), so the fill byte of the currently mapped
 // bank is what the CPU actually ANDs against.  0x03 / 0x0C / 0x30 / 0xC0 give
@@ -320,13 +362,19 @@ bool write_case_rom(const CaseSpec& s, const std::filesystem::path& path) {
         std::memset(prg.data() + b * 16384, fill, 16384);
     }
     for (size_t off : rl.program_offsets) {
-        if (off + sizeof(kProgram) > prg_bytes) return false;
-        std::memcpy(prg.data() + off, kProgram, sizeof(kProgram));
+        // P2: the $6000-writing variant is what makes the CartBW write window
+        // observable; every other case keeps the original program byte for
+        // byte.
+        const uint8_t* prog = s.writes_6000 ? kProgramWrites6000 : kProgram;
+        const size_t prog_len =
+            s.writes_6000 ? sizeof(kProgramWrites6000) : sizeof(kProgram);
+        if (off + prog_len > prg_bytes) return false;
+        std::memcpy(prg.data() + off, prog, prog_len);
         // Pad the rest of the bank with 0xEA so a stray execution cannot run
         // into the fill pattern.
         const size_t bank_end = ((off / 16384) + 1) * 16384;
-        std::memset(prg.data() + off + sizeof(kProgram), 0xEA,
-                    bank_end - (off + sizeof(kProgram)));
+        std::memset(prg.data() + off + prog_len, 0xEA,
+                    bank_end - (off + prog_len));
     }
     for (size_t off : rl.vector_offsets) {
         if (off + 6 > prg_bytes) return false;

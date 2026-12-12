@@ -380,6 +380,30 @@
       "battery_cart": 0,
       "mirror_power": "MI_H",
       "mirror_final": "MI_H"
+    },
+    {
+      "case_id": "W1",
+      "mapper": 3,
+      "nes2": 0,
+      "submapper": 0,
+      "option": 0,
+      "frames": 60,
+      "frame_stream": "5B770555",
+      "last_frame": "FDBD5DC5",
+      "prg_power": "E6918C87",
+      "prg_window": "E6918C87",
+      "chr_window": "79652DC5",
+      "chr_ppu": "82F10D86",
+      "win6000": "2F4C9D60",
+      "state_body": "C35DD139",
+      "state_body_len": 17,
+      "savestate": "AF607486",
+      "savestate_len": 79345,
+      "roundtrip": "8986949E",
+      "battery_cartinfo": 0,
+      "battery_cart": 0,
+      "mirror_power": "MI_H",
+      "mirror_final": "MI_H"
     }
   ]
 }
