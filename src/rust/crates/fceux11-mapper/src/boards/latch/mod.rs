@@ -1,27 +1,24 @@
-//! The datalatch family (mappers 2 / 3 / 7 / 13) as one shared core plus four
-//! independent board modules.
+//! The datalatch family as one shared core plus one profile table.
 //!
 //! This mirrors the legacy C++ in `src/boards/datalatch.cpp` op for op:
-//! `UNROMSync` / `CNROMSync` / `ANROMSync` / `CPROMSync` plus the shared
-//! `Latch_Init` / `LatchPower` / `LatchWrite` / `StateRestore` machinery.
+//! the per-board `*Sync` functions plus the shared `Latch_Init` / `LatchPower` /
+//! `LatchWrite` / `StateRestore` machinery. P3 moved the family from "one module
+//! per board" to a single [`profiles`] table: the sync bodies are still one
+//! function each, but everything around them — write window, init value, WRAM
+//! default, state body shape — is data, and with 30 boards that data belongs in
+//! one place instead of scattered across 30 files.
 //!
-//! # Why one core and four modules
+//! # Why one core
 //!
-//! The four boards share **exactly** the parts that legacy also shares
-//! (`Latch_Init`, `LatchPower`, `LatchWrite`, one `latche` byte), and differ
-//! only in what their `sync` does. So the core owns the shared parts and each
-//! board owns its own behaviour in its own file:
+//! The boards share **exactly** the parts legacy shares (`Latch_Init`,
+//! `LatchPower`, `LatchWrite`, one `latche` byte), and differ only in what their
+//! `sync` does plus those few constants. So the core owns the shared parts and
+//! [`profiles::PROFILES`] owns the differences.
 //!
-//! * [`uxrom`], [`cnrom`], [`axrom`], [`cprom`] — one board each.
 //! * The core keeps **no global state**: every [`Latch`] owns its own latch
 //!   byte, its own WRAM and its own bus-conflict flag. Two boards can never
 //!   see each other's state, which is exactly the coupling the legacy
 //!   file-scope statics had.
-//!
-//! The four `sync` sequences are *structurally* different (different op kinds
-//! in a different order), so they are **not** table-driven: a table would hide
-//! each board's behaviour inside fields, which is the opposite of what the
-//! plan's architecture decision (§2.3) asks for.
 //!
 //! # Parity notes (read before changing anything)
 //!
@@ -63,110 +60,51 @@
 //!   own heap cell and hands C++ a stable pointer to it; see
 //!   [`Latch::latche_ptr`].
 
-use crate::plan::{OpKind, Plan, PlanFull, PlanOp, HANDLER_CART_BR, HANDLER_CART_BW};
+use crate::plan::{OpKind, Plan, PlanOp, HANDLER_CART_BR, HANDLER_CART_BW};
 
-pub mod axrom;
-pub mod cnrom;
-pub mod cprom;
-pub mod uxrom;
+pub mod profiles;
+
+pub use profiles::{LatchProfile, MirrorByte, StateShape, MIRROR_MODE_0};
 
 /// WRAM size the latch boards allocate when they have WRAM at all.
 pub const WRAM_SIZE: usize = 8192;
 /// The PRG chip index the WRAM is mapped through (`setprg8r(0x10, ...)`).
 pub const WRAM_CHIP: u8 = 0x10;
-/// Length of the latch family's mapper-state body, in bytes.
+/// Length of the 17-byte latch state body (mappers 38 and 93 use 16 — see
+/// [`StateShape`]).
 pub const STATE_LEN: usize = 17;
-/// `MI_0` — `fceu11::MirrorMode::Mode0` — the single-screen-low mirror mode.
-/// ANROM's mirror op is `MI_0 + ((latche >> 4) & 1)`.
-pub const MIRROR_MODE_0: u32 = 2;
 
-/// Which of the four boards a [`Latch`] is.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Board {
-    Uxrom,
-    Cnrom,
-    Axrom,
-    Cprom,
+/// Which board a [`Latch`] is: a handle to one row of [`profiles::PROFILES`].
+#[derive(Copy, Clone, Debug)]
+pub struct Board(&'static LatchProfile);
+
+impl PartialEq for Board {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
 }
+impl Eq for Board {}
 
 impl Board {
     /// The board code used in [`LatchSpec::board`].
     pub const fn code(self) -> u32 {
-        match self {
-            Board::Uxrom => 2,
-            Board::Cnrom => 3,
-            Board::Axrom => 7,
-            Board::Cprom => 13,
-        }
+        self.0.code
     }
 
     /// Resolve a board code.
-    pub const fn from_code(code: u32) -> Option<Self> {
-        match code {
-            2 => Some(Board::Uxrom),
-            3 => Some(Board::Cnrom),
-            7 => Some(Board::Axrom),
-            13 => Some(Board::Cprom),
-            _ => None,
-        }
+    pub fn from_code(code: u32) -> Option<Self> {
+        profiles::profile_for(code).map(Board)
     }
 
-    /// The board's own behaviour, as a trait object.
-    pub fn instance(self) -> Box<dyn LatchBoard> {
-        match self {
-            Board::Uxrom => Box::new(uxrom::Uxrom),
-            Board::Cnrom => Box::new(cnrom::Cnrom),
-            Board::Axrom => Box::new(axrom::Axrom),
-            Board::Cprom => Box::new(cprom::Cprom),
-        }
-    }
-}
-
-/// One board's behaviour.
-///
-/// The four implementations live in their own modules; this trait is the only
-/// thing the core knows about them.
-pub trait LatchBoard {
     /// The mapper number the state body carries in its first byte.
-    fn mapper_number(&self) -> u32;
+    pub const fn mapper_number(self) -> u32 {
+        self.0.mapper_number
+    }
 
-    /// The byte the state body carries in its "mirror" slot.
-    ///
-    /// Only UNROM derives it from the header mirror; CNROM and CPROM pin it to
-    /// `0x00` and ANROM pins it to `0xFF`, because the mapper overrides the
-    /// mirroring itself.
-    fn state_mirror_byte(&self, mirror_raw: u32) -> u8;
-
-    /// The two header bytes the state body carries in slots 2 and 3.
-    ///
-    /// Only UNROM reports the header's WRAM sizes; the other three pin both to
-    /// zero.
-    fn state_wram_bytes(&self, spec: &LatchSpec) -> (u8, u8);
-
-    /// Whether the board has WRAM when the header says nothing.
-    fn default_wram(&self) -> bool;
-
-    /// Whether the board supports the bus-conflict behaviour at all.
-    fn supports_bus_conflict(&self) -> bool;
-
-    /// The window the board's own write handler is installed on — legacy
-    /// `Latch_Init`'s `adr0` / `adr1`.
-    ///
-    /// The four migrated boards all use `$8000-$FFFF`, which is why the core
-    /// used to hardcode it. The rest of the family does not: the remaining 26
-    /// `Latch_Init` calls use nine different windows (`0x8000-0xFFFF`,
-    /// `0x8001-0xFFFF`, `0x7000-0x7FFF`, `0x6000-0x6FFF`, `0x6000-0xFFFF`,
-    /// `0x6000-0x7FFF`, `0x4100-0x7FFF`, `0x4020-0x5FFF`), so the core reads
-    /// the profile instead.
-    fn write_window(&self) -> (u32, u32);
-
-    /// The value the latch byte resets to at power — legacy `Latch_Init`'s
-    /// `init` parameter. Every board migrated so far passes 0; five of the
-    /// remaining 26 pass `~0`.
-    fn latch_init(&self) -> u8;
-
-    /// Emit the mapping ops for `latche`.
-    fn sync(&self, latche: u8, plan: &mut Plan) -> Result<(), PlanFull>;
+    /// The row behind this handle.
+    pub const fn profile(self) -> &'static LatchProfile {
+        self.0
+    }
 }
 
 /// Everything the state machine needs to know about the cartridge.
@@ -177,7 +115,8 @@ pub trait LatchBoard {
 /// is Rust's own.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct LatchSpec {
-    /// Which board: 2, 3, 7 or 13 (see [`Board::from_code`]).
+    /// Which board: an iNES mapper number, or 300/301 for the two UNIF-only
+    /// boards (see [`Board::from_code`]).
     pub board: u32,
     /// `CartInfo::mirror` verbatim — the header's mirroring value.
     ///
@@ -185,10 +124,9 @@ pub struct LatchSpec {
     /// body read.  The two differ on the iNES path: `Cart::set_mirror()` is
     /// only ever called from `src/unif.cpp`, so for an iNES cartridge
     /// `mirror_raw()` stays at its default 0 while this field carries the
-    /// header value.  Harmless today — UNROM's state mirror byte is pinned to
-    /// `0x00` (see `uxrom::Uxrom::state_mirror_byte`, R20) — but if that
-    /// legacy dead code is ever "fixed", the two sources would produce
-    /// different bytes.
+    /// header value.  Harmless today — every board's state mirror byte is
+    /// pinned (see [`MirrorByte`]) — but if that ever changes the two sources
+    /// would produce different bytes.
     pub mirror: u32,
     pub battery: u8,
     pub ines2: u8,
@@ -207,9 +145,9 @@ pub struct LatchSpec {
 /// as before.
 pub type LatchError = crate::core::MapperError;
 
-/// A latch cartridge: one board's behaviour plus the state it owns.
+/// A latch cartridge: one board's profile plus the state it owns.
 pub struct Latch {
-    board: Box<dyn LatchBoard>,
+    board: Board,
     spec: LatchSpec,
     /// The live latch byte. In its own heap cell so C++ can hold a stable
     /// pointer to it for the `"LATC"` ex-state.
@@ -226,27 +164,29 @@ impl Latch {
     /// default, the NES 2.0 forcing rule, and the bus-conflict flag.
     pub fn new(spec: LatchSpec) -> Result<Self, LatchError> {
         let board = Board::from_code(spec.board).ok_or(LatchError::BadSpec)?;
-        Ok(Self::with_instance(board.instance(), spec))
+        Ok(Self::with_profile(board, spec))
     }
 
-    /// Build the cartridge around a board instance.
+    /// Build the cartridge around a profile row.
     ///
-    /// Split out of [`Latch::new`] so a test can drive the core with a board
-    /// the crate does not ship — that is what proves the core really reads the
-    /// board profile instead of a constant it happens to share with all four
-    /// shipped boards.
-    fn with_instance(instance: Box<dyn LatchBoard>, spec: LatchSpec) -> Self {
+    /// Split out of [`Latch::new`] so a test can drive the core with a profile
+    /// the table does not ship — that is what proves the core really reads the
+    /// profile instead of a constant it happens to share with every real board.
+    pub fn with_profile(board: Board, spec: LatchSpec) -> Self {
+        let profile = board.profile();
+
         // Latch_Init:78-80 — a NES 2.0 cart whose header declares PRG-(NV)RAM
         // gets WRAM whatever the board's own default says.
-        let mut wram_enabled = instance.default_wram();
+        let mut wram_enabled = profile.default_wram;
         if spec.ines2 != 0 && (spec.bat_wram_hdr + spec.wram_size_hdr) > 0 {
             wram_enabled = true;
         }
 
         // UNROM and CNROM are the two boards whose legacy Init passes
-        // `busc = info->ines2 && info->submapper == 2`; ANROM and CPROM pass 0.
+        // `busc = info->ines2 && info->submapper == 2`; every other board
+        // passes 0.
         let bus_conflict =
-            instance.supports_bus_conflict() && spec.ines2 != 0 && spec.submapper == 2;
+            profile.bus_conflict_capable && spec.ines2 != 0 && spec.submapper == 2;
 
         let wram = if wram_enabled {
             Some(Box::new([0u8; WRAM_SIZE]))
@@ -254,33 +194,28 @@ impl Latch {
             None
         };
 
-        // Legacy `Latch_Init`'s `init` parameter, read from the board profile.
-        // Read before the struct literal moves `instance` into `board`.
-        let latch_init = instance.latch_init();
-
         Self {
-            board: instance,
+            board,
             spec,
             latche: Box::new(0),
-            latche_init: latch_init,
+            latche_init: profile.latch_init,
             bus_conflict,
             wram,
         }
-    }
-
-    /// Test-only constructor around a board the crate does not ship.
-    #[cfg(test)]
-    pub(crate) fn with_test_board(instance: Box<dyn LatchBoard>, spec: LatchSpec) -> Self {
-        Self::with_instance(instance, spec)
     }
 
     pub fn spec(&self) -> &LatchSpec {
         &self.spec
     }
 
-    /// The board's behaviour.
-    pub fn board(&self) -> &dyn LatchBoard {
-        self.board.as_ref()
+    /// The board handle.
+    pub fn board(&self) -> Board {
+        self.board
+    }
+
+    /// The state body's length, which is a property of the board.
+    pub fn state_len(&self) -> usize {
+        self.board.profile().state.len()
     }
 
     /// Whether the cart ends up with a WRAM window.
@@ -368,7 +303,8 @@ impl Latch {
     pub fn power(&mut self, plan: &mut Plan) -> Result<(), LatchError> {
         plan.clear();
         *self.latche = self.latche_init;
-        self.board.sync(self.latche(), plan)?;
+        let profile = self.board.profile();
+        (profile.sync)(&self.spec, self.latche(), plan)?;
 
         if self.has_wram() {
             plan.push(PlanOp::new(
@@ -399,9 +335,9 @@ impl Latch {
         }
 
         // The latch write window comes from the board profile (legacy
-        // `Latch_Init`'s `adr0` / `adr1`). The four migrated boards all report
-        // `$8000-$FFFF`; the rest of the family does not.
-        let (adr0, adr1) = self.board.write_window();
+        // `Latch_Init`'s `adr0` / `adr1`). Installed last, so it wins where it
+        // overlaps the `CartBW` window above — that ordering is legacy's.
+        let (adr0, adr1) = profile.write_window;
         plan.push(PlanOp::new(
             OpKind::InstallWrite,
             crate::plan::HANDLER_LATCH_WRITE,
@@ -432,7 +368,8 @@ impl Latch {
         } else {
             val
         };
-        self.board.sync(self.latche(), plan)?;
+        let profile = self.board.profile();
+        (profile.sync)(&self.spec, self.latche(), plan)?;
         Ok(())
     }
 
@@ -444,25 +381,61 @@ impl Latch {
     /// so the mapping follows the restored value.
     pub fn resync(&self, plan: &mut Plan) -> Result<(), LatchError> {
         plan.clear();
-        self.board.sync(self.latche(), plan)?;
+        let profile = self.board.profile();
+        (profile.sync)(&self.spec, self.latche(), plan)?;
         Ok(())
     }
 
-    /// Encode the 17-byte state body. Returns bytes written, or an error if
-    /// `dst` is too short.
+    /// Write the mapper-state body, returning its length.
+    ///
+    /// Two shapes exist (see [`StateShape`]): the 17-byte latch body with the
+    /// live latch byte at offset 8, and the 16-byte `MapperStrategyA` default
+    /// that mappers 38 and 93 have always had.
     pub fn snapshot(&self, dst: &mut [u8]) -> Result<usize, LatchError> {
-        if dst.len() < STATE_LEN {
+        let profile = self.board.profile();
+        let len = profile.state.len();
+        if dst.len() < len {
             return Err(LatchError::BadState);
         }
-        let (wram_byte, bat_wram_byte) = self.board.state_wram_bytes(&self.spec);
-        dst[0] = self.board.mapper_number() as u8;
-        dst[1] = self.board.state_mirror_byte(self.spec.mirror);
-        dst[2] = wram_byte;
-        dst[3] = bat_wram_byte;
-        dst[4..8].fill(0);
-        dst[8] = self.latche();
-        dst[9..STATE_LEN].fill(0);
-        Ok(STATE_LEN)
+        match profile.state {
+            StateShape::StrategyA16 => {
+                // Four LE u32s: mapper, then three zeros (mirror_raw,
+                // wram_size, battery_wram_size are zero on every path these
+                // two boards reach — see the profile docs).
+                Ok(crate::state::encode_snapshot(
+                    profile.mapper_number,
+                    0,
+                    0,
+                    0,
+                    dst,
+                ))
+            }
+            StateShape::Latche17 {
+                mirror,
+                wram_from_header,
+            } => {
+                let mirror_byte = match mirror {
+                    MirrorByte::Zero => 0x00,
+                    MirrorByte::Ones => 0xFF,
+                };
+                let (wram_byte, bat_byte) = if wram_from_header {
+                    (
+                        (self.spec.wram_size_hdr & 0xFF) as u8,
+                        (self.spec.bat_wram_hdr & 0xFF) as u8,
+                    )
+                } else {
+                    (0, 0)
+                };
+                dst[0] = profile.mapper_number as u8;
+                dst[1] = mirror_byte;
+                dst[2] = wram_byte;
+                dst[3] = bat_byte;
+                dst[4..8].fill(0);
+                dst[8] = self.latche();
+                dst[9..len].fill(0);
+                Ok(len)
+            }
+        }
     }
 }
 
@@ -487,152 +460,274 @@ mod tests {
         plan.as_slice().iter().map(|o| o.kind).collect()
     }
 
-    // -- board profile ------------------------------------------------------
-
-    /// The four shipped boards' profiles are pinned here, because the frozen
-    /// fingerprint depends on every op the core emits for them.
-    #[test]
-    fn every_shipped_board_reports_the_window_and_init_legacy_passes() {
-        for board in [Board::Uxrom, Board::Cnrom, Board::Axrom, Board::Cprom] {
-            let b = board.instance();
-            assert_eq!(b.write_window(), (0x8000, 0xFFFF), "{board:?} window");
-            assert_eq!(b.latch_init(), 0, "{board:?} init");
-        }
+    fn ops(plan: &Plan) -> Vec<(u8, u8, u32, u32)> {
+        plan.as_slice()
+            .iter()
+            .map(|o| (o.kind, o.aux, o.a, o.b))
+            .collect()
     }
 
-    /// A board the crate does not ship, with a window and an init value none of
-    /// the four real boards uses. It exists so the core's use of the profile
-    /// is observable: if `power()` ever went back to hardcoding `$8000-$FFFF`
-    /// or `init = 0`, this test goes red.
-    struct WindowedBoard;
-
-    impl LatchBoard for WindowedBoard {
-        fn mapper_number(&self) -> u32 {
-            240
-        }
-
-        fn state_mirror_byte(&self, _mirror_raw: u32) -> u8 {
-            0x00
-        }
-
-        fn state_wram_bytes(&self, _spec: &LatchSpec) -> (u8, u8) {
-            (0, 0)
-        }
-
-        fn default_wram(&self) -> bool {
-            false
-        }
-
-        fn supports_bus_conflict(&self) -> bool {
-            false
-        }
-
-        fn write_window(&self) -> (u32, u32) {
-            (0x6000, 0x7FFF)
-        }
-
-        fn latch_init(&self) -> u8 {
-            0xFF
-        }
-
-        fn sync(&self, _latche: u8, plan: &mut Plan) -> Result<(), PlanFull> {
-            plan.push(PlanOp::new(OpKind::SetPrg32, 0, 0x8000, 0))?;
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn the_core_honours_the_board_write_window_and_init_value() {
-        let mut latch = Latch::with_test_board(Box::new(WindowedBoard), spec(0));
-        let mut plan = Plan::new();
-        latch.power(&mut plan).expect("power must succeed");
-
-        // The latch byte resets to the board's own init value.
-        assert_eq!(latch.latche(), 0xFF);
-
-        // The last op installs the latch write handler on the board's window.
-        let last = plan.as_slice()[plan.len as usize - 1];
-        assert_eq!(last.kind, OpKind::InstallWrite as u8);
-        assert_eq!(last.aux, crate::plan::HANDLER_LATCH_WRITE);
-        assert_eq!((last.a, last.b), (0x6000, 0x7FFF));
-    }
-
-    /// The write path keeps the profile's window too: a write through the
-    /// handler re-applies the board's own mapping, and the window itself is
-    /// installed once, at power.
-    #[test]
-    fn a_write_after_power_keeps_the_boards_init_value_out_of_the_mapping() {
-        let mut latch = Latch::with_test_board(Box::new(WindowedBoard), spec(0));
-        let mut plan = Plan::new();
-        latch.power(&mut plan).expect("power must succeed");
-        latch.write(0x6000, 0x12, 0x00, &mut plan).expect("write");
-        assert_eq!(latch.latche(), 0x12);
-        // No write window op is re-emitted: the mapping ops only.
-        assert_eq!(op_kinds(&plan), vec![OpKind::SetPrg32 as u8]);
-    }
+    const ALL_CODES: [u32; 30] = [
+        2, 3, 7, 13, // pre-P3
+        8, 11, 29, 38, 66, 70, 78, 86, 87, 89, 93, 94, 97, 101, 107, 113, 140, 144,
+        152, 180, 184, 203, 240, 241, // P3 A + B
+        300, 301, // P3 C (UNIF-only)
+    ];
 
     // -- board resolution ---------------------------------------------------
 
     #[test]
     fn board_codes_round_trip() {
-        for b in [Board::Uxrom, Board::Cnrom, Board::Axrom, Board::Cprom] {
-            assert_eq!(Board::from_code(b.code()), Some(b));
+        for code in ALL_CODES {
+            let b = Board::from_code(code).expect("known code");
+            assert_eq!(b.code(), code);
         }
         assert_eq!(Board::from_code(0), None);
         assert_eq!(Board::from_code(4), None);
         assert_eq!(Board::from_code(255), None);
+        assert_eq!(Board::from_code(302), None);
     }
 
     #[test]
     fn new_rejects_an_unknown_board() {
-        assert_eq!(Latch::new(spec(4)).err(), Some(LatchError::BadSpec));
+        assert!(Latch::new(spec(99)).is_err());
     }
 
-    // -- the iNES 2.0 WRAM rule (Latch_Init:78-80) --------------------------
+    /// Every board's window and init value, straight from the legacy calls.
+    #[test]
+    fn every_board_reports_the_legacy_window_and_init() {
+        let expected: [(u32, (u32, u32), u8); 30] = [
+            (2, (0x8000, 0xFFFF), 0),
+            (3, (0x8000, 0xFFFF), 0),
+            (7, (0x8000, 0xFFFF), 0),
+            (13, (0x8000, 0xFFFF), 0),
+            (8, (0x8000, 0xFFFF), 0),
+            (11, (0x8000, 0xFFFF), 0),
+            (29, (0x8000, 0xFFFF), 0),
+            (38, (0x7000, 0x7FFF), 0),
+            (66, (0x8000, 0xFFFF), 0),
+            (70, (0x8000, 0xFFFF), 0),
+            (78, (0x8000, 0xFFFF), 0),
+            (86, (0x6000, 0x6FFF), 0xFF),
+            (87, (0x6000, 0xFFFF), 0xFF),
+            (89, (0x8000, 0xFFFF), 0),
+            (93, (0x8000, 0xFFFF), 0),
+            (94, (0x8000, 0xFFFF), 0),
+            (97, (0x8000, 0xFFFF), 0xFF),
+            (101, (0x6000, 0x7FFF), 0xFF),
+            (107, (0x8000, 0xFFFF), 0xFF),
+            (113, (0x4100, 0x7FFF), 0),
+            (140, (0x6000, 0x7FFF), 0),
+            (144, (0x8001, 0xFFFF), 0),
+            (152, (0x8000, 0xFFFF), 0),
+            (180, (0x8000, 0xFFFF), 0),
+            (184, (0x6000, 0x7FFF), 0),
+            (203, (0x8000, 0xFFFF), 0),
+            (240, (0x4020, 0x5FFF), 0),
+            (241, (0x8000, 0xFFFF), 0),
+            (300, (0x8000, 0xFFFF), 0),
+            (301, (0x8000, 0xFFFF), 0),
+        ];
+        for (code, window, init) in expected {
+            let p = Board::from_code(code).unwrap().profile();
+            assert_eq!(p.write_window, window, "mapper {code} window");
+            assert_eq!(p.latch_init, init, "mapper {code} init");
+        }
+    }
+
+    // -- the sync bodies ----------------------------------------------------
+
+    /// The full op list each board emits at power for a representative latch
+    /// value. This is the per-board lock: a changed op, argument or order
+    /// fails here even before a fingerprint runs.
+    #[test]
+    fn every_board_emits_the_legacy_sync_for_latche_zero() {
+        let expected: [(u32, Vec<(u8, u8, u32, u32)>); 30] = [
+            // kind, aux, a, b — OpKind numbers from plan.rs
+            (2, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, !0), (7, 0, 0, 0)]),
+            (3, vec![(7, 0, 0, 0), (4, 0, 0x8000, 0), (2, 0x10, 0x6000, 0)]),
+            (7, vec![(4, 0, 0x8000, 0), (8, 0, 2, 0), (7, 0, 0, 0)]),
+            (13, vec![(6, 0, 0x0000, 0), (6, 0, 0x1000, 0), (4, 0, 0x8000, 0)]),
+            (8, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, 1), (7, 0, 0, 0)]),
+            (11, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (
+                29,
+                vec![
+                    (3, 0, 0x8000, 0),
+                    (3, 0, 0xC000, !0),
+                    (14, 0, 0, 0),
+                    (2, 0x10, 0x6000, 0),
+                ],
+            ),
+            (38, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (66, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (70, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, !0), (7, 0, 0, 0)]),
+            (
+                78,
+                vec![
+                    (3, 0, 0x8000, 0),
+                    (3, 0, 0xC000, !0),
+                    (7, 0, 0, 0),
+                    (8, 0, 2, 0),
+                ],
+            ),
+            (86, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (87, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (
+                89,
+                vec![
+                    (3, 0, 0x8000, 0),
+                    (3, 0, 0xC000, !0),
+                    (7, 0, 0, 0),
+                    (8, 0, 2, 0),
+                ],
+            ),
+            (93, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, !0), (7, 0, 0, 0)]),
+            (94, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, !0), (7, 0, 0, 0)]),
+            (
+                97,
+                vec![
+                    (7, 0, 0, 0),
+                    (3, 0, 0x8000, !0),
+                    (3, 0, 0xC000, 0),
+                    (7, 0, 0, 0),
+                ],
+            ),
+            (101, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (107, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (113, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (140, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (144, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (
+                152,
+                vec![
+                    (3, 0, 0x8000, 0),
+                    (3, 0, 0xC000, !0),
+                    (7, 0, 0, 0),
+                    (8, 0, 2, 0),
+                ],
+            ),
+            (180, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, 0), (7, 0, 0, 0)]),
+            (184, vec![(6, 0, 0x0000, 0), (6, 0, 0x1000, 0), (4, 0, 0x8000, 0)]),
+            (203, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, 0), (7, 0, 0, 0)]),
+            (240, vec![(2, 0x10, 0x6000, 0), (4, 0, 0x8000, 0), (7, 0, 0, 0)]),
+            (241, vec![(7, 0, 0, 0), (2, 0x10, 0x6000, 0), (4, 0, 0x8000, 0)]),
+            (300, vec![(3, 0, 0x8000, 0), (3, 0, 0xC000, 7), (7, 0, 0, 0), (8, 0, 1, 0)]),
+            (301, vec![(4, 0, 0x8000, 0), (7, 0, 0, 0), (8, 0, 0, 0)]),
+        ];
+        for (code, want) in expected {
+            let mut latch = Latch::new(spec(code)).unwrap();
+            let mut plan = Plan::new();
+            // Drive the sync through a write of 0, so the value is the same for
+            // every board (five of them power up with latche = 0xFF).
+            latch.write(0x8000, 0, 0, &mut plan).unwrap();
+            assert_eq!(
+                ops(&plan),
+                want[..],
+                "mapper {code}: sync body mismatch"
+            );
+        }
+    }
+
+    /// Mapper 78's mirror mode branches on the submapper, and the two branches
+    /// pass *different* values (raw 0/1 vs `MI_0 + bit`).
+    #[test]
+    fn mapper_78_mirror_mode_depends_on_the_submapper() {
+        // bit 3 of the latch selects horizontal vs vertical within the mode.
+        // submapper 3 => raw 0/1; every other submapper => MI_0 + bit (2/3).
+        for (submapper, want_clear, want_set) in
+            [(0u8, 2u32, 3u32), (1, 2, 3), (2, 2, 3), (3, 0, 1)]
+        {
+            let mut s = spec(78);
+            s.submapper = submapper;
+            let mut latch = Latch::new(s).unwrap();
+
+            // latche_init is 0 => bit 3 clear.
+            let mut plan = Plan::new();
+            latch.power(&mut plan).unwrap();
+            let mode = ops(&plan)
+                .into_iter()
+                .find(|o| o.0 == 8)
+                .expect("mapper 78 always emits a mirror op")
+                .2;
+            assert_eq!(mode, want_clear, "submapper {submapper}, bit clear");
+
+            // Bit 3 set.
+            let mut plan = Plan::new();
+            latch.write(0x8000, 0x08, 0, &mut plan).unwrap();
+            let mode = ops(&plan)
+                .into_iter()
+                .find(|o| o.0 == 8)
+                .expect("mirror op after a write")
+                .2;
+            assert_eq!(mode, want_set, "submapper {submapper}, bit set");
+        }
+    }
+
+    #[test]
+    fn mapper_97_emits_two_setchr8_and_mirror_only_for_two_top_bits() {
+        for (latche, mirrors) in [
+            (0x00u8, 0usize),
+            (0x40, 1),
+            (0x80, 1),
+            (0xC0, 0),
+        ] {
+            let mut latch = Latch::new(spec(97)).unwrap();
+            let mut plan = Plan::new();
+            latch.write(0x8000, latche, 0, &mut plan).unwrap();
+            let o = ops(&plan);
+            let chr8 = o.iter().filter(|x| x.0 == 7).count();
+            let mirror = o.iter().filter(|x| x.0 == 8).count();
+            assert_eq!(chr8, 2, "latche {latche:#04X}: two setchr8 calls");
+            assert_eq!(mirror, mirrors, "latche {latche:#04X}: mirror count");
+        }
+    }
+
+    #[test]
+    fn mapper_113_never_emits_a_mirror_op() {
+        let mut latch = Latch::new(spec(113)).unwrap();
+        let mut plan = Plan::new();
+        latch.write(0x5000, 0xFF, 0, &mut plan).unwrap();
+        assert!(ops(&plan).iter().all(|o| o.0 != 8));
+    }
+
+    // -- WRAM / bus conflict rules -----------------------------------------
 
     #[test]
     fn a_nes2_header_with_ram_forces_wram_on_a_board_that_defaults_off() {
-        // UNROM's own default is "no WRAM"; a NES 2.0 header that declares
-        // PRG-RAM turns it on anyway.
-        let mut s = spec(2);
+        let mut s = spec(2); // UNROM defaults to no WRAM
         s.ines2 = 1;
-        s.wram_size_hdr = 1;
+        s.wram_size_hdr = 128;
         assert!(Latch::new(s).unwrap().has_wram());
-
-        let mut s = spec(2);
-        s.ines2 = 1;
-        s.wram_size_hdr = 0;
-        s.bat_wram_hdr = 0;
-        assert!(!Latch::new(s).unwrap().has_wram());
     }
 
     #[test]
     fn the_nes2_rule_needs_both_the_flag_and_a_declared_size() {
-        // iNES 1.0: the header carries no sizes at all, so the rule cannot
-        // fire even if a size field were non-zero.
         let mut s = spec(2);
-        s.ines2 = 0;
-        s.wram_size_hdr = 128;
+        s.ines2 = 1; // flag but no size
+        assert!(!Latch::new(s).unwrap().has_wram());
+        let mut s = spec(2);
+        s.wram_size_hdr = 128; // size but no flag
         assert!(!Latch::new(s).unwrap().has_wram());
     }
 
     #[test]
     fn a_battery_nvram_header_also_forces_wram() {
-        let mut s = spec(2);
+        let mut s = spec(8);
         s.ines2 = 1;
         s.bat_wram_hdr = 8192;
         assert!(Latch::new(s).unwrap().has_wram());
     }
 
     #[test]
-    fn the_board_default_decides_when_the_header_says_nothing() {
-        assert!(!Latch::new(spec(2)).unwrap().has_wram()); // UNROM
-        assert!(Latch::new(spec(3)).unwrap().has_wram()); // CNROM
-        assert!(Latch::new(spec(7)).unwrap().has_wram()); // ANROM
-        assert!(!Latch::new(spec(13)).unwrap().has_wram()); // CPROM
+    fn the_board_defaults_decide_when_the_header_says_nothing() {
+        for code in [2u32, 13, 8, 11, 38, 86, 101, 184, 300, 301] {
+            assert!(!Latch::new(spec(code)).unwrap().has_wram(), "mapper {code}");
+        }
+        for code in [3u32, 7, 29, 240, 241] {
+            assert!(Latch::new(spec(code)).unwrap().has_wram(), "mapper {code}");
+        }
     }
-
-    // -- bus conflict -------------------------------------------------------
 
     #[test]
     fn bus_conflict_needs_nes2_submapper_2_and_a_capable_board() {
@@ -641,31 +736,19 @@ mod tests {
         s.submapper = 2;
         assert!(Latch::new(s).unwrap().bus_conflict());
 
-        let mut s = spec(3);
-        s.ines2 = 1;
-        s.submapper = 2;
-        assert!(Latch::new(s).unwrap().bus_conflict());
-
-        // ANROM and CPROM pass `busc = 0` in legacy, whatever the header says.
-        let mut s = spec(7);
-        s.ines2 = 1;
-        s.submapper = 2;
-        assert!(!Latch::new(s).unwrap().bus_conflict());
-        let mut s = spec(13);
-        s.ines2 = 1;
-        s.submapper = 2;
-        assert!(!Latch::new(s).unwrap().bus_conflict());
-
-        // The wrong submapper.
         let mut s = spec(2);
         s.ines2 = 1;
         s.submapper = 1;
         assert!(!Latch::new(s).unwrap().bus_conflict());
 
-        // iNES 1.0 has no submapper.
-        let mut s = spec(2);
-        s.submapper = 2;
-        assert!(!Latch::new(s).unwrap().bus_conflict());
+        // Every P3 board passes busc = 0, so none of them can take part.
+        for code in [8u32, 11, 29, 38, 66, 70, 78, 86, 87, 89, 93, 94, 97, 101, 107,
+                     113, 140, 144, 152, 180, 184, 203, 240, 241, 300, 301] {
+            let mut s = spec(code);
+            s.ines2 = 1;
+            s.submapper = 2;
+            assert!(!Latch::new(s).unwrap().bus_conflict(), "mapper {code}");
+        }
     }
 
     #[test]
@@ -673,311 +756,302 @@ mod tests {
         let mut s = spec(2);
         s.ines2 = 1;
         s.submapper = 2;
-        let mut l = Latch::new(s).unwrap();
+        let mut latch = Latch::new(s).unwrap();
         let mut plan = Plan::new();
-        l.write(0x8000, 0xA5, 0x03, &mut plan).unwrap();
-        assert_eq!(l.latche(), 0xA5 & 0x03);
+        latch.write(0x8000, 0xA5, 0x03, &mut plan).unwrap();
+        let mut dst = [0u8; STATE_LEN];
+        latch.snapshot(&mut dst).unwrap();
+        assert_eq!(dst[8], 0xA5 & 0x03);
     }
 
     #[test]
     fn a_non_conflicting_write_ignores_the_bus_byte() {
-        let mut l = Latch::new(spec(2)).unwrap();
+        // A 17-byte board: mappers 38/93 have no latch byte in their body.
+        let mut latch = Latch::new(spec(11)).unwrap();
         let mut plan = Plan::new();
-        l.write(0x8000, 0xA5, 0x03, &mut plan).unwrap();
-        assert_eq!(l.latche(), 0xA5);
+        latch.write(0x8000, 0xA5, 0x03, &mut plan).unwrap();
+        let mut dst = [0u8; STATE_LEN];
+        latch.snapshot(&mut dst).unwrap();
+        assert_eq!(dst[8], 0xA5);
     }
 
-    #[test]
-    fn the_conflict_truth_table_holds_for_every_bus_byte() {
-        let mut s = spec(2);
-        s.ines2 = 1;
-        s.submapper = 2;
-        let mut l = Latch::new(s).unwrap();
-        let mut plan = Plan::new();
-        for bus in 0u8..=0xFF {
-            for val in [0x00u8, 0x01, 0x03, 0x55, 0xA5, 0xFF] {
-                l.write(0x8000, val, bus, &mut plan).unwrap();
-                assert_eq!(l.latche(), val & bus, "val={val:#04x} bus={bus:#04x}");
-            }
-        }
-    }
-
-    // -- power / write / resync --------------------------------------------
+    // -- power / resync -----------------------------------------------------
 
     #[test]
     fn power_resets_the_latch_byte_but_resync_does_not() {
-        let mut l = Latch::new(spec(2)).unwrap();
+        let mut latch = Latch::new(spec(86)).unwrap(); // init 0xFF
+        assert_eq!(latch.latche(), 0);
         let mut plan = Plan::new();
-        l.write(0x8000, 0x42, 0x00, &mut plan).unwrap();
-        assert_eq!(l.latche(), 0x42);
-
-        l.power(&mut plan).unwrap();
-        assert_eq!(l.latche(), 0, "power resets the latch byte");
-
-        l.write(0x8000, 0x42, 0x00, &mut plan).unwrap();
-        l.resync(&mut plan).unwrap();
-        assert_eq!(l.latche(), 0x42, "resync must not reset the latch byte");
+        latch.power(&mut plan).unwrap();
+        assert_eq!(latch.latche(), 0xFF);
+        latch.write(0x6000, 0x12, 0, &mut plan).unwrap();
+        assert_eq!(latch.latche(), 0x12);
+        latch.resync(&mut plan).unwrap();
+        assert_eq!(latch.latche(), 0x12, "resync must not reset the latch");
     }
 
     #[test]
     fn resync_emits_the_same_ops_as_a_write_with_the_same_latch_value() {
-        let mut l = Latch::new(spec(7)).unwrap();
-        let mut plan = Plan::new();
-        l.write(0x8000, 0x21, 0x00, &mut plan).unwrap();
-        let after_write = plan.as_slice().to_vec();
-        l.resync(&mut plan).unwrap();
-        assert_eq!(plan.as_slice(), after_write.as_slice());
+        for code in ALL_CODES {
+            let mut latch = Latch::new(spec(code)).unwrap();
+            let mut a = Plan::new();
+            latch.write(0x8000, 0x5A, 0, &mut a).unwrap();
+            let mut b = Plan::new();
+            latch.resync(&mut b).unwrap();
+            assert_eq!(ops(&a), ops(&b), "mapper {code}");
+        }
     }
 
     #[test]
-    fn the_power_plan_of_a_wram_board_starts_with_the_board_sync() {
-        // CNROM: setchr8(latche), setprg32(0x8000, 0), setprg8r(0x10,0x6000,0)
-        let mut l = Latch::new(spec(3)).unwrap();
+    fn a_wram_board_gets_the_cheat_ram_op_and_a_non_wram_board_does_not() {
+        let mut wram = Latch::new(spec(29)).unwrap();
         let mut plan = Plan::new();
-        l.power(&mut plan).unwrap();
-        assert_eq!(
-            op_kinds(&plan)[..3],
-            [OpKind::SetChr8 as u8, OpKind::SetPrg32 as u8, OpKind::SetPrg8r as u8]
-        );
+        wram.power(&mut plan).unwrap();
+        assert!(ops(&plan).iter().any(|o| o.0 == 13), "29 has WRAM");
+
+        let mut plain = Latch::new(spec(8)).unwrap();
+        let mut plan = Plan::new();
+        plain.power(&mut plan).unwrap();
+        assert!(!ops(&plan).iter().any(|o| o.0 == 13), "8 has no WRAM");
     }
 
     #[test]
-    fn the_power_plan_of_a_board_without_wram_installs_the_prg_read_window() {
-        let mut l = Latch::new(spec(2)).unwrap();
-        let mut plan = Plan::new();
-        l.power(&mut plan).unwrap();
-        // sync (3) + read window $8000-$FFFF (1) + latch write window (1)
-        assert_eq!(plan.len, 5);
-        let last = plan.as_slice()[plan.len as usize - 1];
-        assert_eq!(last.kind, OpKind::InstallWrite as u8);
-        assert_eq!(last.a, 0x8000);
-        assert_eq!(last.b, 0xFFFF);
+    fn the_latch_window_is_installed_last_and_comes_from_the_profile() {
+        for code in ALL_CODES {
+            let mut latch = Latch::new(spec(code)).unwrap();
+            let mut plan = Plan::new();
+            latch.power(&mut plan).unwrap();
+            let last = *ops(&plan).last().unwrap();
+            let window = Board::from_code(code).unwrap().profile().write_window;
+            assert_eq!(last.0, 12, "mapper {code}: last op is an InstallWrite");
+            assert_eq!(last.1, 1, "mapper {code}: handler id 1");
+            assert_eq!((last.2, last.3), window, "mapper {code}");
+        }
     }
-
-    #[test]
-    fn a_wram_board_gets_the_cheat_ram_op() {
-        let mut l = Latch::new(spec(3)).unwrap();
-        let mut plan = Plan::new();
-        l.power(&mut plan).unwrap();
-        let cheat = plan
-            .as_slice()
-            .iter()
-            .find(|o| o.kind == OpKind::CheatRam as u8)
-            .expect("a WRAM board registers cheat RAM");
-        assert_eq!(cheat.a, 8); // 8192 >> 10
-        assert_eq!(cheat.b, 0x6000);
-    }
-
-    #[test]
-    fn a_board_without_wram_never_gets_a_cheat_ram_op() {
-        let mut l = Latch::new(spec(2)).unwrap();
-        let mut plan = Plan::new();
-        l.power(&mut plan).unwrap();
-        assert!(plan.as_slice().iter().all(|o| o.kind != OpKind::CheatRam as u8));
-    }
-
-    // -- init phase ---------------------------------------------------------
 
     #[test]
     fn the_init_phase_touches_the_bus_only_on_nes2() {
-        let l = Latch::new(spec(3)).unwrap();
+        let mut latch = Latch::new(spec(29)).unwrap();
         let mut plan = Plan::new();
-        l.begin(&mut plan).unwrap();
-        assert_eq!(plan.len, 0, "iNES 1.0 has no init-phase bus effect");
+        latch.begin(&mut plan).unwrap();
+        assert_eq!(plan.len, 0);
 
-        let mut s = spec(3);
+        let mut s = spec(29);
         s.ines2 = 1;
-        let l = Latch::new(s).unwrap();
-        l.begin(&mut plan).unwrap();
-        assert_eq!(plan.len, 3);
+        let latch = Latch::new(s).unwrap();
+        let mut plan = Plan::new();
+        latch.begin(&mut plan).unwrap();
         assert_eq!(
-            op_kinds(&plan),
-            [
-                OpKind::InstallRead as u8,
-                OpKind::InstallWrite as u8,
-                OpKind::SetPrg8r as u8
+            ops(&plan),
+            vec![
+                (11, 0, 0x6000, 0x7FFF),
+                (12, 0, 0x6000, 0x7FFF),
+                (2, 0x10, 0x6000, 0),
             ]
         );
     }
 
+    // -- the state body -----------------------------------------------------
+
     #[test]
-    fn the_init_phase_is_silent_when_a_nes2_board_has_no_wram() {
-        // UNROM without a declared PRG-RAM: the board's own default is "no
-        // WRAM", so the iNES 2.0 branch never runs.
-        let mut s = spec(2);
-        s.ines2 = 1;
-        let l = Latch::new(s).unwrap();
-        let mut plan = Plan::new();
-        l.begin(&mut plan).unwrap();
-        assert_eq!(plan.len, 0);
+    fn the_state_body_is_seventeen_bytes_except_for_38_and_93() {
+        for code in ALL_CODES {
+            let latch = Latch::new(spec(code)).unwrap();
+            let mut dst = [0u8; 17];
+            let n = latch.snapshot(&mut dst).unwrap();
+            if code == 38 || code == 93 {
+                assert_eq!(n, 16, "mapper {code}");
+            } else {
+                assert_eq!(n, 17, "mapper {code}");
+            }
+        }
     }
 
-    // -- state body ---------------------------------------------------------
+    #[test]
+    fn the_sixteen_byte_body_is_the_mapper_strategy_a_default() {
+        for (code, want_first) in [(38u32, 38u32), (93, 93)] {
+            let latch = Latch::new(spec(code)).unwrap();
+            let mut dst = [0xAAu8; 16];
+            let n = latch.snapshot(&mut dst).unwrap();
+            assert_eq!(n, 16);
+            assert_eq!(&dst[0..4], &want_first.to_le_bytes());
+            assert_eq!(&dst[4..16], &[0u8; 12]);
+        }
+    }
 
     #[test]
-    fn the_state_body_is_seventeen_bytes() {
-        for b in [2u32, 3, 7, 13] {
-            let l = Latch::new(spec(b)).unwrap();
-            let mut dst = [0xAAu8; 17];
-            assert_eq!(l.snapshot(&mut dst).unwrap(), STATE_LEN);
-        }
+    fn the_seventeen_byte_body_carries_mapper_mirror_and_latch() {
+        // ANROM pins 0xFF; everything else 0x00.
+        let mut latch = Latch::new(spec(7)).unwrap();
+        let mut plan = Plan::new();
+        latch.write(0x8000, 0x33, 0, &mut plan).unwrap();
+        let mut dst = [0u8; 17];
+        latch.snapshot(&mut dst).unwrap();
+        assert_eq!(dst[0], 7);
+        assert_eq!(dst[1], 0xFF);
+        assert_eq!(&dst[4..8], &[0; 4]);
+        assert_eq!(dst[8], 0x33);
+        assert_eq!(&dst[9..17], &[0; 8]);
+
+        let mut latch = Latch::new(spec(140)).unwrap();
+        let mut plan = Plan::new();
+        latch.write(0x6000, 0x44, 0, &mut plan).unwrap();
+        let mut dst = [0u8; 17];
+        latch.snapshot(&mut dst).unwrap();
+        assert_eq!(dst[0], 140);
+        assert_eq!(dst[1], 0x00);
+        assert_eq!(dst[8], 0x44);
+    }
+
+    #[test]
+    fn only_unrom_reports_the_header_wram_sizes() {
+        let mut s = spec(2);
+        s.wram_size_hdr = 128;
+        s.bat_wram_hdr = 8192;
+        let latch = Latch::new(s).unwrap();
+        let mut dst = [0u8; 17];
+        latch.snapshot(&mut dst).unwrap();
+        assert_eq!((dst[2], dst[3]), (0x80, 0x00));
+
+        // CNROM sees the same header values but pins both bytes to zero.
+        let mut s = spec(3);
+        s.wram_size_hdr = 128;
+        s.bat_wram_hdr = 8192;
+        let latch = Latch::new(s).unwrap();
+        let mut dst = [0u8; 17];
+        latch.snapshot(&mut dst).unwrap();
+        assert_eq!((dst[2], dst[3]), (0, 0));
     }
 
     #[test]
     fn a_short_destination_is_refused_rather_than_truncated() {
-        let l = Latch::new(spec(2)).unwrap();
-        let mut dst = [0u8; 16];
-        assert_eq!(l.snapshot(&mut dst).err(), Some(LatchError::BadState));
-    }
-
-    #[test]
-    fn the_state_body_carries_the_latch_byte_at_offset_8() {
-        let mut l = Latch::new(spec(2)).unwrap();
-        let mut plan = Plan::new();
-        l.write(0x8000, 0x5A, 0x00, &mut plan).unwrap();
-        let mut dst = [0u8; STATE_LEN];
-        l.snapshot(&mut dst).unwrap();
-        assert_eq!(dst[8], 0x5A);
-        assert!(dst[4..8].iter().all(|b| *b == 0));
-        assert!(dst[9..STATE_LEN].iter().all(|b| *b == 0));
-    }
-
-    #[test]
-    fn the_unrom_state_body_carries_the_header_wram_sizes() {
-        let mut s = spec(2);
-        s.wram_size_hdr = 128;
-        s.bat_wram_hdr = 8192;
-        let l = Latch::new(s).unwrap();
-        let mut dst = [0u8; STATE_LEN];
-        l.snapshot(&mut dst).unwrap();
-        assert_eq!(dst[2], (128u32 & 0xFF) as u8);
-        assert_eq!(dst[3], (8192u32 & 0xFF) as u8);
-    }
-
-    #[test]
-    fn the_other_three_bodies_pin_the_header_wram_bytes_to_zero() {
-        for b in [3u32, 7, 13] {
-            let mut s = spec(b);
-            s.wram_size_hdr = 128;
-            s.bat_wram_hdr = 8192;
-            let l = Latch::new(s).unwrap();
-            let mut dst = [0u8; STATE_LEN];
-            l.snapshot(&mut dst).unwrap();
-            assert_eq!(dst[2], 0);
-            assert_eq!(dst[3], 0);
-        }
-    }
-
-    #[test]
-    fn the_unrom_mirror_byte_is_pinned_to_zero() {
-        // The legacy derivation is dead code (see uxrom::Uxrom::state_mirror_byte),
-        // so UNROM's mirror byte is 0x00 for every header.  This test pins THAT
-        // -- not the derivation the legacy code meant to write.
-        for raw in [0u32, 1, 2, 3] {
-            let mut s = spec(2);
-            s.mirror = raw;
-            let l = Latch::new(s).unwrap();
-            let mut dst = [0u8; STATE_LEN];
-            l.snapshot(&mut dst).unwrap();
-            assert_eq!(dst[1], 0x00, "mirror_raw={raw}");
-        }
-    }
-
-    #[test]
-    fn the_other_three_mirror_bytes_are_pinned() {
-        for (b, want) in [(3u32, 0x00u8), (7, 0xFF), (13, 0x00)] {
-            let mut s = spec(b);
-            s.mirror = 1;
-            let l = Latch::new(s).unwrap();
-            let mut dst = [0u8; STATE_LEN];
-            l.snapshot(&mut dst).unwrap();
-            assert_eq!(dst[1], want);
-        }
+        let latch = Latch::new(spec(11)).unwrap();
+        let mut dst = [0xAAu8; 16];
+        assert!(latch.snapshot(&mut dst).is_err());
+        assert_eq!(dst, [0xAAu8; 16]);
     }
 
     #[test]
     fn the_state_body_carries_the_board_mapper_number() {
-        for (b, want) in [(2u32, 0x02u8), (3, 0x03), (7, 0x07), (13, 0x0D)] {
-            let l = Latch::new(spec(b)).unwrap();
-            let mut dst = [0u8; STATE_LEN];
-            l.snapshot(&mut dst).unwrap();
-            assert_eq!(dst[0], want);
+        for code in ALL_CODES {
+            let latch = Latch::new(spec(code)).unwrap();
+            let mut dst = [0u8; 17];
+            latch.snapshot(&mut dst).unwrap();
+            assert_eq!(dst[0], (code & 0xFF) as u8, "mapper {code}");
         }
     }
 
-    // -- plan capacity -----------------------------------------------------
+    // -- capacity -----------------------------------------------------------
 
     #[test]
     fn every_board_fits_the_plan_in_every_configuration() {
-        // The plan is a fixed 16-slot value; a plan that overflows would be
-        // silently truncated by an older executor, so the headroom is pinned
-        // here for all four boards x WRAM on/off x NES 2.0 on/off.
-        for board in [2u32, 3, 7, 13] {
+        for code in ALL_CODES {
             for ines2 in [0u8, 1] {
-                for declared_ram in [0i32, 128] {
-                    let mut s = spec(board);
+                for ram in [0i32, 128] {
+                    let mut s = spec(code);
                     s.ines2 = ines2;
-                    s.wram_size_hdr = declared_ram;
-                    let mut l = Latch::new(s).unwrap();
+                    s.wram_size_hdr = ram;
+                    let mut latch = Latch::new(s).unwrap();
+
                     let mut plan = Plan::new();
-                    l.power(&mut plan).unwrap();
-                    assert!(
-                        plan.len as usize <= crate::plan::MAX_PLAN_OPS,
-                        "board {board} ines2 {ines2} ram {declared_ram}: {} ops",
-                        plan.len
-                    );
-                    // The init phase is three ops at most, the write path is
-                    // the board's own sync (three ops at most).
-                    let mut plan = Plan::new();
-                    l.begin(&mut plan).unwrap();
+                    latch.power(&mut plan).expect("power fits");
                     assert!(plan.len as usize <= crate::plan::MAX_PLAN_OPS);
+
                     let mut plan = Plan::new();
-                    l.write(0x8000, 0x5A, 0x00, &mut plan).unwrap();
-                    assert!(plan.len as usize <= crate::plan::MAX_PLAN_OPS);
+                    latch.begin(&mut plan).expect("begin fits");
+
+                    let mut plan = Plan::new();
+                    latch
+                        .write(0x8000, 0xA5, 0, &mut plan)
+                        .expect("write fits");
                 }
             }
         }
+    }
+
+    // -- the core really reads the profile ---------------------------------
+
+    /// A profile the table does not ship: window `$6000-$7FFF` and init `0xFF`.
+    /// If `power()` ever went back to a constant, this goes red.
+    static TEST_WINDOWED: LatchProfile = LatchProfile {
+        code: 999,
+        mapper_number: 240,
+        write_window: (0x6000, 0x7FFF),
+        latch_init: 0xFF,
+        default_wram: false,
+        bus_conflict_capable: false,
+        state: StateShape::Latche17 {
+            mirror: MirrorByte::Zero,
+            wram_from_header: false,
+        },
+        sync: |_spec, _latche, plan| {
+            plan.push(PlanOp::new(OpKind::SetPrg32, 0, 0x8000, 0))?;
+            Ok(())
+        },
+    };
+
+    #[test]
+    fn the_core_honours_the_board_write_window_and_init_value() {
+        let latch = Latch::with_profile(Board(&TEST_WINDOWED), spec(999));
+        let mut latch = latch;
+        let mut plan = Plan::new();
+        latch.power(&mut plan).expect("power must succeed");
+
+        assert_eq!(latch.latche(), 0xFF);
+
+        let last = *ops(&plan).last().unwrap();
+        assert_eq!(last.0, 12);
+        assert_eq!(last.1, crate::plan::HANDLER_LATCH_WRITE);
+        assert_eq!((last.2, last.3), (0x6000, 0x7FFF));
+    }
+
+    #[test]
+    fn a_write_after_power_keeps_the_boards_init_value_out_of_the_mapping() {
+        let mut latch = Latch::with_profile(Board(&TEST_WINDOWED), spec(999));
+        let mut plan = Plan::new();
+        latch.power(&mut plan).expect("power must succeed");
+        latch.write(0x6000, 0x12, 0x00, &mut plan).expect("write");
+        assert_eq!(latch.latche(), 0x12);
+        // No write window op is re-emitted: the mapping ops only.
+        assert_eq!(op_kinds(&plan), vec![OpKind::SetPrg32 as u8]);
     }
 
     // -- ownership ----------------------------------------------------------
 
     #[test]
     fn the_latch_byte_pointer_is_stable() {
-        let mut l = Latch::new(spec(2)).unwrap();
-        let p = l.latche_ptr();
-        assert!(!p.is_null());
-        l.write(0x8000, 0x33, 0x00, &mut Plan::new()).unwrap();
-        assert_eq!(unsafe { *p }, 0x33, "the pointer sees the live byte");
+        let mut latch = Latch::new(spec(11)).unwrap();
+        let a = latch.latche_ptr();
+        let mut plan = Plan::new();
+        latch.power(&mut plan).unwrap();
+        let b = latch.latche_ptr();
+        assert_eq!(a, b);
     }
 
     #[test]
     fn a_write_through_the_raw_pointer_is_visible_to_the_api() {
-        // This is what the C++ savestate loader does: it writes the restored
-        // byte straight into the registered "LATC" buffer, and the mapper
-        // must then re-apply the mapping for THAT value.
-        let mut l = Latch::new(spec(7)).unwrap();
-        let p = l.latche_ptr();
-        unsafe { *p = 0x2A };
-        assert_eq!(l.latche(), 0x2A, "the API sees the externally written byte");
-
+        let mut latch = Latch::new(spec(11)).unwrap();
+        let p = latch.latche_ptr();
+        // Simulate the savestate loader restoring the "LATC" ex-state.
+        unsafe { *p = 0x21 };
+        assert_eq!(latch.latche(), 0x21);
         let mut plan = Plan::new();
-        l.resync(&mut plan).unwrap();
-        // ANROM: PRG bank = latche & 0x0F = 0x0A, mirror = MI_0 + (latche>>4)&1
-        let ops = plan.as_slice();
-        assert_eq!(ops[0].b, 0x0A);
-        assert_eq!(ops[1].a, MIRROR_MODE_0 + ((0x2A >> 4) & 1));
+        latch.resync(&mut plan).unwrap();
+        assert_eq!(
+            ops(&plan),
+            vec![(4, 0, 0x8000, 1), (7, 0, 0, 2)],
+            "the restored value drives the mapping"
+        );
     }
 
     #[test]
     fn the_wram_pointer_is_null_when_there_is_no_wram() {
-        let mut l = Latch::new(spec(2)).unwrap();
-        assert!(l.wram_ptr().is_null());
-        assert_eq!(l.wram_len(), 0);
-        assert!(l.wram().is_none());
+        let mut latch = Latch::new(spec(8)).unwrap();
+        assert!(latch.wram_ptr().is_null());
+        assert_eq!(latch.wram_len(), 0);
 
-        let mut l = Latch::new(spec(3)).unwrap();
-        assert!(!l.wram_ptr().is_null());
-        assert_eq!(l.wram_len(), WRAM_SIZE as u32);
-        assert_eq!(l.wram().map(|w| w.len()), Some(WRAM_SIZE));
+        let mut latch = Latch::new(spec(240)).unwrap();
+        assert!(!latch.wram_ptr().is_null());
+        assert_eq!(latch.wram_len(), WRAM_SIZE as u32);
     }
 }

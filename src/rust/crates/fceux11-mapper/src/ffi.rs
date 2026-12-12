@@ -339,11 +339,12 @@ pub unsafe extern "C" fn fceux11_mapper_snapshot(
     }
     // SAFETY: null-checked above; the caller owns a live context.
     let ctx = unsafe { &*ctx };
-    // The body length is a property of the family, so it has to be known
+    // The body length is a property of the board (16 bytes for mappers 38/93,
+    // 17 for every other latch board, 16 for NROM), so it has to be known
     // before the destination slice is built.
     let need = match ctx.board() {
         Ok(Board::Nrom(_)) => SNAPSHOT_LEN,
-        Ok(Board::Latch(_)) => STATE_LEN,
+        Ok(Board::Latch(latch)) => latch.state_len(),
         Err(_) => return 0,
     };
     if (cap as usize) < need {
