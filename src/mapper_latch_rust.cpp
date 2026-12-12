@@ -19,15 +19,16 @@
 //
 // Layout of this file:
 //   1. live context
-//   2. the plan executor — the single place that writes to the bus
-//   3. the latch write handler (the only place that reads the bus)
-//   4. init / power / close / state-restore thunks
-//   5. RustLatchCart
+//   2. the latch write handler (the only place that reads the bus)
+//   3. init / power / close / state-restore thunks
+//   4. RustLatchCart
 //
-// Two rules this file exists to enforce:
-//   * Rust decides, C++ executes.  Every op in a plan lands here, through the
-//     same Bus entry points the legacy code uses, so the bank-mask math has
-//     exactly one implementation.
+// The plan executor moved to src/mapper_rust_exec.cpp in P1: every Rust mapper
+// runs through that one now, so the op table has exactly one implementation.
+// The two rules it enforces are unchanged:
+//   * Rust decides, C++ executes.  Every op in a plan lands on the same Bus
+//     entry points the legacy code uses, so the bank-mask math has exactly one
+//     implementation.
 //   * An unknown op or handler id is a hard error, never a skipped item.
 //
 // Parity notes (read before changing anything):
@@ -53,6 +54,7 @@
 //   side, exactly like legacy's `FCEU_gmalloc` did it.
 
 #include "mapper_latch_rust.h"
+#include "mapper_rust_exec.h"
 
 #include <cstring>
 #include <memory>
@@ -93,91 +95,26 @@ bool      g_bus_conflict = false;
 // itself is defined further down.
 void RustLatchWrite(uint32 A, uint8 V);
 
-// ---------------------------------------------------------------------------
-// 2. The plan executor — the single place that writes to the bus
-// ---------------------------------------------------------------------------
-
-// Apply one op.  Returns false on anything it does not recognise.
-bool apply_op(const PlanOp& op) noexcept {
-    switch (op.kind) {
-        case 1:  // SETPRG8
-            setprg8(op.a, op.b);
-            return true;
-        case 2:  // SETPRG8R (aux = chip)
-            setprg8r(op.aux, op.a, op.b);
-            return true;
-        case 3:  // SETPRG16
-            setprg16(op.a, op.b);
-            return true;
-        case 4:  // SETPRG32
-            setprg32(op.a, op.b);
-            return true;
-        case 5:  // SETCHR1
-            setchr1(op.a, op.b);
-            return true;
-        case 6:  // SETCHR4
-            setchr4(op.a, op.b);
-            return true;
-        case 7:  // SETCHR8
-            setchr8(op.b);
-            return true;
-        case 8:  // SETMIRROR
-            setmirror(op.a);
-            return true;
-        case 9:  // SETMIRRORW — the latch family never uses it.
-            FCEU_PrintError("mapper latch rust: SETMIRRORW is not implemented");
-            return false;
-        case 10:  // SETNTAMEM — the latch family never uses it.
-            FCEU_PrintError("mapper latch rust: SETNTAMEM is not implemented");
-            return false;
-        case 11:  // INSTALL_READ
-            if (op.aux != 0) {
-                FCEU_PrintError("mapper latch rust: unknown read handler id %u",
-                                static_cast<unsigned>(op.aux));
-                return false;
-            }
-            SetReadHandler(static_cast<int32>(op.a), static_cast<int32>(op.b), CartBR);
-            return true;
-        case 12:  // INSTALL_WRITE
-            if (op.aux == 0) {
-                SetWriteHandler(static_cast<int32>(op.a), static_cast<int32>(op.b), CartBW);
-                return true;
-            }
-            if (op.aux == kLatchWriteHandlerId) {
-                SetWriteHandler(static_cast<int32>(op.a), static_cast<int32>(op.b),
-                                RustLatchWrite);
-                return true;
-            }
-            FCEU_PrintError("mapper latch rust: unknown write handler id %u",
-                            static_cast<unsigned>(op.aux));
-            return false;
-        case 13:  // CHEAT_RAM (a = pages, b = addr)
-            FCEU_CheatAddRAM(static_cast<int>(op.a), op.b, g_wram);
-            return true;
-        default:
-            FCEU_PrintError("mapper latch rust: unknown plan op kind %u",
-                            static_cast<unsigned>(op.kind));
-            return false;
-    }
-}
-
-// Apply a whole plan.  Stops at the first op it cannot apply — continuing
-// would leave the bus in a state no mapper asked for.
-void apply_plan(const Plan& plan) noexcept {
-    g_last_plan_len = 0;
-    g_last_plan_errors = 0;
-    for (uint32_t i = 0; i < plan.len; ++i) {
-        if (!apply_op(plan.ops[i])) {
-            ++g_last_plan_errors;
-            g_init_failed = true;
-            return;
-        }
-        ++g_last_plan_len;
-    }
+// What the shared executor needs to know about this family.  Built per call
+// because `g_wram` changes with every cartridge.
+fceu11::mapper_exec::Env make_env() noexcept {
+    // The one handler this family adds on top of the engine's id 0 (CartBW).
+    static const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
+        {kLatchWriteHandlerId, RustLatchWrite},
+    };
+    fceu11::mapper_exec::Env env;
+    env.tag = "mapper latch rust";
+    env.wram = g_wram;
+    env.writes = kWrites;
+    env.n_writes = sizeof(kWrites) / sizeof(kWrites[0]);
+    env.init_failed = &g_init_failed;
+    env.last_plan_len = &g_last_plan_len;
+    env.last_plan_errors = &g_last_plan_errors;
+    return env;
 }
 
 // ---------------------------------------------------------------------------
-// 3. The latch write handler — the only place that reads the bus
+// 2. The latch write handler — the only place that reads the bus
 // ---------------------------------------------------------------------------
 
 // The bus byte the CPU would read at `addr` BEFORE the re-mapping.  Legacy
@@ -204,13 +141,13 @@ void RustLatchWrite(uint32 A, uint8 V) {
         g_init_failed = true;
         return;
     }
-    apply_plan(plan);
+    fceu11::mapper_exec::apply_plan(plan, make_env());
 }
 
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// 4. Init / power / close / state-restore thunks
+// 3. Init / power / close / state-restore thunks
 // ---------------------------------------------------------------------------
 
 void fceu11::LatchRustReleaseContext() noexcept {
@@ -281,7 +218,7 @@ void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
             g_init_failed = true;
             return;
         }
-        apply_plan(plan);
+        fceu11::mapper_exec::apply_plan(plan, make_env());
     }
 
     if (init.wram_enabled) {
@@ -320,7 +257,7 @@ void fceu11::LatchRustPower(void) {
         g_init_failed = true;
         return;
     }
-    apply_plan(plan);
+    fceu11::mapper_exec::apply_plan(plan, make_env());
 }
 
 void fceu11::LatchRustClose(void) {
@@ -346,11 +283,11 @@ void fceu11::LatchRustStateRestore(int version) {
         g_init_failed = true;
         return;
     }
-    apply_plan(plan);
+    fceu11::mapper_exec::apply_plan(plan, make_env());
 }
 
 // ---------------------------------------------------------------------------
-// 5. RustLatchCart
+// 4. RustLatchCart
 // ---------------------------------------------------------------------------
 
 namespace fceu11 {

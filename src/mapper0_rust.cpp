@@ -17,18 +17,20 @@
 // mapper0_rust.cpp — the ONLY C++ call site of the fceux11_mapper0_* C ABI.
 //
 // Layout of this file:
-//   1. backend snapshot (config + env)
-//   2. the plan executor — the single place that writes to the bus
-//   3. NROM_Init trampoline + rust init/power/close thunks
-//   4. RustNromCart
+//   1. live context (the Rust cart, its WRAM) and the failure flags
+//   2. NROM_Init trampoline + rust init/power/close thunks
+//   3. RustNromCart
 //
-// Two rules this file exists to enforce:
-//   * Rust decides, C++ executes. Every op in a plan lands here, through the
-//     same Bus entry points the legacy code uses, so the bank-mask math has
-//     exactly one implementation.
+// The plan executor moved to src/mapper_rust_exec.cpp in P1: every Rust mapper
+// runs through that one now, so the op table has exactly one implementation.
+// The two rules it enforces are unchanged:
+//   * Rust decides, C++ executes. Every op in a plan lands on the same Bus
+//     entry points the legacy code uses, so the bank-mask math has exactly one
+//     implementation.
 //   * An unknown op or handler id is a hard error, never a skipped item.
 
 #include "mapper0_rust.h"
+#include "mapper_rust_exec.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -56,82 +58,21 @@ uint8_t* g_wram = nullptr;
 uint32_t g_wram_len = 0;
 
 // ---------------------------------------------------------------------------
-// 2. Plan executor
+// 2. Executor environment
 // ---------------------------------------------------------------------------
 
-// Apply one op. Returns false on anything it does not recognise.
-bool apply_op(const PlanOp& op) noexcept {
-    switch (op.kind) {
-        case 1:  // SETPRG8
-            setprg8(op.a, op.b);
-            return true;
-        case 2:  // SETPRG8R (aux = chip)
-            setprg8r(op.aux, op.a, op.b);
-            return true;
-        case 3:  // SETPRG16
-            setprg16(op.a, op.b);
-            return true;
-        case 4:  // SETPRG32
-            setprg32(op.a, op.b);
-            return true;
-        case 5:  // SETCHR1
-            setchr1(op.a, op.b);
-            return true;
-        case 6:  // SETCHR4
-            setchr4(op.a, op.b);
-            return true;
-        case 7:  // SETCHR8
-            setchr8(op.b);
-            return true;
-        case 8:  // SETMIRROR
-            setmirror(op.a);
-            return true;
-        case 9:  // SETMIRRORW — c/d are not representable in one op yet.
-            FCEU_PrintError("mapper0 rust: SETMIRRORW is not implemented");
-            return false;
-        case 10:  // SETNTAMEM — the memory pointer is not representable in one op.
-            FCEU_PrintError("mapper0 rust: SETNTAMEM is not implemented");
-            return false;
-        case 11:  // INSTALL_READ
-            if (op.aux != 0) {
-                FCEU_PrintError("mapper0 rust: unknown read handler id %u",
-                                static_cast<unsigned>(op.aux));
-                return false;
-            }
-            SetReadHandler(static_cast<int32>(op.a), static_cast<int32>(op.b), CartBR);
-            return true;
-        case 12:  // INSTALL_WRITE
-            if (op.aux != 0) {
-                FCEU_PrintError("mapper0 rust: unknown write handler id %u",
-                                static_cast<unsigned>(op.aux));
-                return false;
-            }
-            SetWriteHandler(static_cast<int32>(op.a), static_cast<int32>(op.b), CartBW);
-            return true;
-        case 13:  // CHEAT_RAM (a = pages, b = addr)
-            FCEU_CheatAddRAM(static_cast<int>(op.a), op.b, g_wram);
-            return true;
-        default:
-            FCEU_PrintError("mapper0 rust: unknown plan op kind %u",
-                            static_cast<unsigned>(op.kind));
-            return false;
-    }
-}
-
-// Apply a whole plan. Stops at the first op it cannot apply — continuing would
-// leave the bus in a state no mapper asked for.
-void apply_plan(const Plan& plan) noexcept {
-    g_last_plan_len = 0;
-    g_last_plan_errors = 0;
-    const uint32_t n = plan.len;
-    for (uint32_t i = 0; i < n; ++i) {
-        if (!apply_op(plan.ops[i])) {
-            ++g_last_plan_errors;
-            g_init_failed = true;
-            return;
-        }
-        ++g_last_plan_len;
-    }
+// What the shared executor needs to know about mapper 0.  Built per call
+// because `g_wram` changes with every cartridge.
+fceu11::mapper_exec::Env make_env() noexcept {
+    fceu11::mapper_exec::Env env;
+    env.tag = "mapper0 rust";
+    env.wram = g_wram;
+    // No extra handlers: mapper 0 accepts handler id 0 only, so any other id
+    // stays a hard error — exactly what its private executor did.
+    env.init_failed = &g_init_failed;
+    env.last_plan_len = &g_last_plan_len;
+    env.last_plan_errors = &g_last_plan_errors;
+    return env;
 }
 
 }  // namespace
@@ -223,7 +164,7 @@ void Mapper0RustPower(void) {
         g_init_failed = true;
         return;
     }
-    apply_plan(plan);
+    fceu11::mapper_exec::apply_plan(plan, make_env());
 }
 
 void Mapper0RustClose(void) {

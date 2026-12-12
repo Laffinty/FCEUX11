@@ -1,0 +1,97 @@
+/* FCE Ultra - NES/Famicom Emulator
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+// mapper_rust_exec.h — the ONE plan executor every Rust mapper runs through.
+//
+// Plan: docs/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md (§四 P1)
+//
+// Before P1 each family carried its own copy of `apply_op` / `apply_plan`
+// (src/mapper0_rust.cpp and src/mapper_latch_rust.cpp).  The two copies were
+// textually identical except for one thing — which write-handler ids the
+// family accepts — so the duplication bought nothing and was certain to drift
+// the first time the op table grew.  P1 collapses them into this one.
+//
+// What deliberately stays OUT of this file:
+//   * which handler ids a family knows — the Env's tables own that;
+//   * where the failure flags live — each bridge passes its own storage, so
+//     P1 does not change which failures the loaders can see (that is P2);
+//   * the bank-mask math, which is still the engine's (Bus::setprg* / setchr*).
+//
+// The two rules the executor exists to enforce are unchanged:
+//   * Rust decides, C++ executes — every op lands on the same Bus entry points
+//     the legacy code uses.
+//   * An unknown op kind or handler id is a hard error, never a skipped item.
+
+#ifndef FCEUX11_MAPPER_RUST_EXEC_H
+#define FCEUX11_MAPPER_RUST_EXEC_H
+
+#include <cstddef>
+#include <cstdint>
+
+#include "types.h"               // readfunc / writefunc
+#include "rust/fceux11_rust.h"   // Plan / PlanOp
+
+namespace fceu11 {
+namespace mapper_exec {
+
+// One handler a family adds on top of the engine's own (id 0 = CartBR / CartBW).
+struct ReadHandlerEntry {
+    uint8_t  id;
+    readfunc fn;
+};
+
+struct WriteHandlerEntry {
+    uint8_t   id;
+    writefunc fn;
+};
+
+// Everything the executor needs that is family-specific.
+struct Env {
+    // Error-message prefix, without the colon: "mapper0 rust",
+    // "mapper latch rust", ...
+    const char* tag = "";
+
+    // The WRAM buffer the CheatRam op hands to FCEU_CheatAddRAM.
+    uint8_t* wram = nullptr;
+
+    // Handlers this family adds beyond id 0.  A null table means "id 0 only",
+    // which is exactly what mapper 0 wants.
+    const ReadHandlerEntry*  reads    = nullptr;
+    size_t                   n_reads  = 0;
+    const WriteHandlerEntry* writes   = nullptr;
+    size_t                   n_writes = 0;
+
+    // Where the executor reports.  Each bridge keeps its OWN storage, because
+    // merging the two families' flags is a semantic change (it would let a
+    // latch init failure fail the load) and that is P2's job, not P1's.
+    // A null pointer is tolerated and simply not recorded.
+    bool* init_failed      = nullptr;
+    int*  last_plan_len    = nullptr;
+    int*  last_plan_errors = nullptr;
+};
+
+// Apply one op.  Returns false on anything it does not recognise — a refused
+// op is never skipped, because the bus would end up in a state no mapper
+// asked for.
+bool apply_op(const PlanOp& op, const Env& env) noexcept;
+
+// Apply a whole plan, stopping at the first op it cannot apply.
+void apply_plan(const Plan& plan, const Env& env) noexcept;
+
+}  // namespace mapper_exec
+}  // namespace fceu11
+
+#endif  // FCEUX11_MAPPER_RUST_EXEC_H
