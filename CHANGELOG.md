@@ -5,11 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.1] — 2026-12-12
 
-> **本段未发版**：`src/version.h` **不动**（本批不提升版本号，口径由业主另行决定）。
+> **已发布（2026-12-12）**：`src/version.h` 提升到 2.1.1（`FCEU_VERSION_PATCH` 0 → 1，
+> NUMERIC **20101**，公式 `MAJOR*10000 + MINOR*100 + PATCH`）；`CMakeLists.txt` 的
+> `project(VERSION)` 同步到 2.1.1。该数值进 FCSX 存档头与 FM2 录像头，但两侧读取器只把它当
+> **信息性字段**、从不拒绝比对 ⇒ **旧存档与旧录像照常可读**。tag `v2.1.1` 与 GitHub Release
+> 由 `release.yml` 手动 dispatch 创建（本仓无分支保护，门槛由发版流水线的依赖链承担）。
 >
-> **本段主线：mapper 规范化重构的第二块** —— **datalatch 一族（mapper 2 UNROM / 3 CNROM /
+> **本版主线：mapper 规范化重构的第二块** —— **datalatch 一族（mapper 2 UNROM / 3 CNROM /
 > 7 ANROM / 13 CPROM）已全量移植到 Rust**（第一块是 mapper 0，见 `[2.1.0]`）。
 >
 > **形态**：Rust 侧仍是零依赖叶子 crate `crates/fceux11-mapper`，新增 `latch/`
