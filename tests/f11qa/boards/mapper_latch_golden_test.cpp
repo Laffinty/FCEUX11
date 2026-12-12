@@ -466,7 +466,16 @@ bool write_case_rom(const CaseSpec& s, const std::filesystem::path& path) {
         for (int b = 0; b < rl.prg_banks_16k; ++b) {
             uint8_t* bank = prg.data() + b * 16384;
             std::memcpy(bank, prog.data(), prog.size());
-            std::memset(bank + prog.size(), 0xEA, 16384 - prog.size() - 6);
+            // P3 fix (2026-12-13): the padding used to be a constant 0xEA in
+            // every bank, which made all four 16 KiB banks **byte-identical**
+            // and therefore made the PRG mapping unobservable: mutating
+            // mapper 86's latch_init from 0xFF to 0x00 (bank 1 -> bank 0 at
+            // power) left the whole fingerprint green. The program ends with
+            // `BEQ *-0` — a self-loop inside its own 20 bytes — so nothing
+            // past `prog.size()` ever executes and the padding is free to
+            // carry the bank's identity. Same helper as the non-dup layouts.
+            std::memset(bank + prog.size(), kBankFill[b & 7],
+                        16384 - prog.size() - 6);
             bank[0x3FFA] = 0x00; bank[0x3FFB] = 0x80;  // NMI   -> $8000
             bank[0x3FFC] = 0x00; bank[0x3FFD] = 0x80;  // RESET -> $8000
             bank[0x3FFE] = 0x00; bank[0x3FFF] = 0x80;  // IRQ   -> $8000
