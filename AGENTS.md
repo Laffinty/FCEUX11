@@ -263,8 +263,19 @@ FCEUX11 是 NES 模拟器。`wip2.0` 分支上并行着 **GBAEUX11 v2.0**：把�
 > **已于 2026-11-12 由 CI 复核通过**（`main` 发布提交 `45fec33` 上 CI #320 / F11QA #95 全绿）。
 
 > ⚠️ **不变式 1 的判据是 F11QA 矩阵 `108P/12F`**，本机跑的是它的**本地近似**
-> `ctest`。**本地确定性门禁 = `ctest -LE perf`（55 项，须全绿；计数随新增测试增长，
-> 以 `ctest -N -LE perf` 的 `Total Tests` 为准）**（**v2.0.9 起为 55 项**：54 +
+> `ctest`。**本地确定性门禁 = `ctest -LE perf`（**61 项**，须全绿；计数随新增测试增长，
+> 以 `ctest -N -LE perf` 的 `Total Tests` 为准）**（**2026-12-12 起为 61 项**：60 +
+> `unif_load_test`（**仓内第一个 `.unf` 夹具** · 14 条：标准容器装载 · `PRG0` 到达 `$8000` ·
+> `CHR0` 不被 CHR-RAM 覆盖 · UNROM 板拿到**自己的** cart（17 字节状态体）且 latch 窗口能切 bank ·
+> 无 MAPR 装载不凭空造 mapper-0 cart）——UNIF 装载器专项 P1/P3，变异腿 U1/U2/U3 闭合、
+> **U4（N1 悬空指针）不红 ⇒ 如实登记无确定性锚**；
+> mapper 框架化 P3-0 前置 A 起为 60 项：59 + `mapper_op_setchr8r_test`（第 14 个 op kind
+> `setchr8r` —— 该 kind 目前**无板使用**，故直接驱动执行器：bank 跟随 `b` · chip 跟随 `aux` ·
+> 未知 kind 仍硬错误）；
+> mapper P2 起为 59 项：58 + `mapper_init_failure_test`（失败语义：注入失败 ⇒ 装载必须失败 ·
+> 下一次装载必须成功（R23）——`FCEUX11_TEST_MAPPER_INIT_FAIL` 每板每进程触发一次）；
+> v2.1.1 起为 58 项（mapper 0 指纹 / datalatch 指纹 / phase lock 等）；
+> **v2.0.9 起曾为 55 项**：54 +
 > `crash_once_test`（崩溃报告一次性化：terminate / abort / SEH 三条路径各须
 > **恰好 1 个非空 dump + 1 行摘要**；同秒两次 `write_crash_dump` 须产出**两个不同名**
 > 的转储——三条变异腿逐条实测可红）；
@@ -513,19 +524,28 @@ src/drivers/Qt/ConsoleViewerSDL.{h,cpp}   GBA 的呈现分支（NES 那一侧逐
 src/drivers/Qt/fceuWrapper.cpp            每帧分支 + 限速/音量/音频排空
 src/rust/crates/gba-core/    vendor 的 GBA 硬件核心（clementine, MIT）
 src/rust/crates/fceux11-mapper/  mapper core（**零依赖叶子 crate**）：mapper 0（NROM）与 datalatch 族（2/3/7/13）已全量迁入
-  plan.rs                    13 个冻结 op 编号 + 定长 `Plan`（满则拒绝，不截断）
-  nrom.rs                    mapper 0 状态机：spec 校验、WRAM 所有权、power 8 条 op、16 字节快照
+                             （2026-12-12 框架化 P1 ② 起按目标架构重组：新增 core/ + boards/，ffi_latch.rs 已删）
+  plan.rs                    **14** 个冻结 op 编号（1..13 + P3-0 前置 A 的 `SetChr8r = 14`）+ 定长 `Plan`
+                             （满则拒绝，不截断）；常量经 build.rs 手工块进生成头
+  core/mod.rs                板无关核心：统一 `MapperSpec`（32 B）/ 唯一 `MapperError`(-1..-4) / 两族投影
+  boards/nrom.rs             mapper 0 状态机：spec 校验、WRAM 所有权、power 8 条 op、16 字节快照
+  boards/latch/mod.rs        datalatch 共享核心（纯算法、无全局状态）：latche / bus conflict / 17 字节状态体
+                             骨架 / WRAM 与 iNES2 规则 / **board profile（写窗口 `write_window()` · 初值
+                             `latch_init()`）**
+  boards/latch/{uxrom,cnrom,axrom,cprom}.rs   四个独立板模块（各自 profile + sync + 状态体三字节）
   state.rs                   mapper 状态体编解码（短缓冲不写，避免与短金标假性相等）
-  ffi.rs                     6 个 `extern "C"`；自检空指针、返回错误码、**不 panic**
-  latch/mod.rs               datalatch 共享核心（纯算法、无全局状态）：latche / bus conflict / 17 字节状态体骨架 / WRAM 与 iNES2 规则
-  latch/{uxrom,cnrom,axrom,cprom}.rs   四个独立板模块（各自 profile + sync + 状态体三字节）
-  ffi_latch.rs               本族 8 个 C ABI 符号（运行时按 board 分派，不做 4×8 样板）
-src/mapper0_rust.{h,cpp}     mapper 0 的 C++ 侧：**唯一**的 fceux11_mapper0_* 调用点
-                              （trampoline `NROM_Init` + 计划执行器 `apply_plan` + `RustNromCart`）
-src/mapper_latch_rust.{h,cpp} datalatch 族的 C++ 侧：**唯一**的 fceux11_mapper_latch_* 调用点
-                              （四个 `*_Init` trampoline + 执行器 + `RustLatchWrite` + `RustLatchCart`；
-                               P4 后已无后端开关）
-src/rust/build.rs            cbindgen → fceux11_rust.h（GBA 的 C ABI 是**手写**的）
+  ffi.rs                     **唯一一套** 8 个 `extern "C"`（probe/create/begin/power/write/resync/
+                             snapshot/close，板在 create 时按 `spec.board` 解析一次）；自检空指针、
+                             返回错误码、**不 panic**；NROM 的 begin/resync = **空 plan**
+src/mapper_rust_exec.{h,cpp} **唯一的计划执行器**（P1 ①）：13+1 个 op kind 的 switch + handler id 分派
+                              （`Env` 参数化：tag / wram / 额外处理器表 / 失败标志与计数存储）
+                              + **唯一**的共享 init 失败标志（P2：两个 loader 入口清零 ⇒ 修 R23）
+src/mapper0_rust.{h,cpp}     mapper 0 的 C++ 侧：**唯一**的 fceux11_mapper_* 调用点（板 0）
+                              （trampoline `NROM_Init` + `RustNromCart`；执行器在 mapper_rust_exec）
+src/mapper_latch_rust.{h,cpp} datalatch 族的 C++ 侧：**唯一**的 fceux11_mapper_* 调用点（板 2/3/7/13）
+                              （四个 `*_Init` trampoline + `RustLatchWrite` + `RustLatchCart`；无后端开关）
+src/rust/build.rs            cbindgen → fceux11_rust.h（GBA 的 C ABI 是**手写**的；mapper 的 op / handler
+                             常量块也是**手工追加**的 —— `extract_body` 会丢掉 cbindgen 的 `#define`）
 ```
 
 > 根 crate 的 `Cargo.toml` 里有 `rtrb`、`serde`（带 `derive`）、`serde_json` 三个
@@ -552,11 +572,19 @@ cmd /c "call `"$vc`" >nul 2>&1 && cd /d D:\Project\FCEUX11\src\rust && cargo tes
 cmd /c "call `"$vc`" >nul 2>&1 && cd /d D:\Project\FCEUX11\src\rust && cargo test -p fceux11-media"
 # **FC loader/formats crate（r8 补录，2026-11-10）**：此前的门禁清单漏了它——
 # `fceux11-formats` 的 150 项测试**一次都没被任何命令跑过**（纪律 10 的活例）。
-# v2.0.3 S4（FC 侧修复批次）要动 iNES loader，这条是它的门禁；基线 **160 项全绿**
+# v2.0.3 S4（FC 侧修复批次）要动 iNES loader，这条是它的门禁；基线 **168 项全绿**
 # （r9 加 1 条 S4 锁 + r11 加 2 条 S5 锁；r12 V20 再加 1 条 = 154；v2.0.8 批 2
-# P2 原子写锁 +2 = 156/158，末次实测 **160/0**）。
+# P2 原子写锁 +2 = 156/158 = **160/0**；**2026-12-12 UNIF 装载器专项 P1 加 8 条解析器单测
+# ⇒ 168/0**，其中 4 条是 R21 的锚：标准 `PRG0`/`CHR0` 被识别 · 越界 chunk id 硬失败 ·
+# index 15 合法 · MD5 计入 —— **该解析器此前零单测覆盖**）。
 # ✅ **v2.0.9 起该 crate 的锁也在 CI 跑**（此前 CI 无 cargo 环节，见门禁节）。
 cmd /c "call `"$vc`" >nul 2>&1 && cd /d D:\Project\FCEUX11\src\rust && cargo test -p fceux11-formats --lib"
+# **mapper crate（2026-12-12 补录）**：此前**本地门禁清单里没有它**（纪律 10 又一例 —— CI 的
+# STEP1 有 `-p fceux11-mapper`，但本地清单漏了）⇒ 那 100+ 条锁只在 CI 跑。基线 **117 项全绿**
+# （109 → 框架化 P1 ② 重组后仍 109 → P3-0 前置 A 加 3 条：`the_op_kinds_are_contiguous_from_one` ·
+# `the_plan_capacity_still_has_headroom` · 头锁表 +1 → 112 … 加上 G1/G2 两条源码扫描锁与
+# 前置 A 的编号锁，实测 **117/0**）。动该 crate 必跑。
+cmd /c "call `"$vc`" >nul 2>&1 && cd /d D:\Project\FCEUX11\src\rust && cargo test -p fceux11-mapper --lib"
 # **utils crate（r8 补录）**：V24 的 5 条锁在此；基线 **51 项全绿**。
 cmd /c "call `"$vc`" >nul 2>&1 && cd /d D:\Project\FCEUX11\src\rust && cargo test -p fceux11-utils --lib"
 # **Lua 绑定 crate（r11 补录，2026-11-14）**：V25/V22 之前 `fceux11-lua` 的测试**不在任何门禁里**
