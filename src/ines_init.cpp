@@ -47,6 +47,13 @@ extern iNES_HEADER head;
 int iNES_Init(int num) {
 	BMAPPINGLocal *tmp = bmap;
 
+	// mapper Rust P2 (R23): clear the shared board-init failure flag BEFORE
+	// any board init runs, so a load that failed earlier in this session cannot
+	// poison this one. Clearing it inside each board init would not do: a later
+	// load of a board that never calls a Rust init would still see the stale
+	// flag and fail.
+	fceu11::clear_mapper_init_failed();
+
 	iNESCart.mapper_number = num;
 	CHRRAMSize = -1;
 

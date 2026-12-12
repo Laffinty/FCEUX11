@@ -24,6 +24,8 @@
 
 #include "mapper_rust_exec.h"
 
+#include <cstdlib>   // std::getenv, for the test probe
+
 #include "boards/mapinc_bus.h"   // setprg*/setchr*/setmirror, CartBR/CartBW, FCEU_CheatAddRAM
 
 namespace fceu11 {
@@ -60,6 +62,14 @@ constexpr size_t kPlanOpsInHeader =
 static_assert(kPlanOpsInHeader == FCEUX11_MAPPER_MAX_PLAN_OPS,
               "the generated Plan does not hold FCEUX11_MAPPER_MAX_PLAN_OPS ops");
 
+// The one init-failure flag every Rust board path reports through. See the
+// header for why it is cleared at loader entry rather than per board init.
+bool g_init_failed = false;
+
+// Boards the test probe can fire for, indexed by mapper number.
+constexpr uint32_t kMaxProbedBoards = 256;
+bool g_probe_fired[kMaxProbedBoards] = {};
+
 // The engine's own handlers, which every family shares under id 0.
 readfunc engine_read_handler() noexcept { return CartBR; }
 writefunc engine_write_handler() noexcept { return CartBW; }
@@ -81,6 +91,19 @@ writefunc find_write(const Env& env, uint8_t id) noexcept {
 }
 
 }  // namespace
+
+bool init_failed() noexcept { return g_init_failed; }
+void clear_init_failed() noexcept { g_init_failed = false; }
+void set_init_failed() noexcept { g_init_failed = true; }
+
+bool test_inject_init_failure(uint32_t board) noexcept {
+    const char* env = std::getenv("FCEUX11_TEST_MAPPER_INIT_FAIL");
+    if (!env || env[0] == '\0' || env[0] == '0') return false;
+    if (board >= kMaxProbedBoards) return false;
+    if (g_probe_fired[board]) return false;
+    g_probe_fired[board] = true;
+    return true;
+}
 
 bool apply_op(const PlanOp& op, const Env& env) noexcept {
     switch (op.kind) {
@@ -160,7 +183,7 @@ void apply_plan(const Plan& plan, const Env& env) noexcept {
     for (uint32_t i = 0; i < n; ++i) {
         if (!apply_op(plan.ops[i], env)) {
             if (env.last_plan_errors) ++*env.last_plan_errors;
-            if (env.init_failed) *env.init_failed = true;
+            set_init_failed();
             return;
         }
         if (env.last_plan_len) ++*env.last_plan_len;

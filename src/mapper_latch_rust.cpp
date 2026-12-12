@@ -75,7 +75,6 @@ namespace {
 // fingerprint would go red, which is still the real guard.
 constexpr uint8_t kLatchWriteHandlerId = FCEUX11_MAPPER_HANDLER_LATCH_WRITE;
 
-bool g_init_failed = false;
 int  g_last_plan_len = 0;
 int  g_last_plan_errors = 0;
 
@@ -104,7 +103,6 @@ fceu11::mapper_exec::Env make_env() noexcept {
     env.wram = g_wram;
     env.writes = kWrites;
     env.n_writes = sizeof(kWrites) / sizeof(kWrites[0]);
-    env.init_failed = &g_init_failed;
     env.last_plan_len = &g_last_plan_len;
     env.last_plan_errors = &g_last_plan_errors;
     return env;
@@ -124,7 +122,7 @@ fceu11::mapper_exec::Env make_env() noexcept {
 void RustLatchWrite(uint32 A, uint8 V) {
     if (!g_ctx) {
         FCEU_PrintError("mapper latch rust: write without a context");
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     uint8 busval = 0;
@@ -135,7 +133,7 @@ void RustLatchWrite(uint32 A, uint8 V) {
     std::memset(&plan, 0, sizeof(plan));
     if (fceux11_mapper_write(g_ctx, A, V, busval, &plan) != 0) {
         FCEU_PrintError("mapper latch rust: write failed");
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     fceu11::mapper_exec::apply_plan(plan, make_env());
@@ -177,13 +175,20 @@ void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
     spec.wram_size_hdr = info->wram_size;
     spec.bat_wram_hdr = info->battery_wram_size;
 
+    if (fceu11::mapper_exec::test_inject_init_failure(board)) {
+        FCEU_PrintError("mapper %u: injected init failure (test probe)",
+                        static_cast<unsigned>(board));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+
     MapperInit init;
     std::memset(&init, 0, sizeof(init));
     const int rc = fceux11_mapper_create(&spec, &init);
     if (rc != 0) {
         FCEU_PrintError("mapper %u: rust latch create failed (%d)",
                         static_cast<unsigned>(board), rc);
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     g_ctx = init.ctx;
@@ -215,7 +220,7 @@ void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
         if (fceux11_mapper_begin(g_ctx, &plan) != 0) {
             FCEU_PrintError("mapper %u: rust latch begin failed",
                             static_cast<unsigned>(board));
-            g_init_failed = true;
+            fceu11::mapper_exec::set_init_failed();
             return;
         }
         fceu11::mapper_exec::apply_plan(plan, make_env());
@@ -247,14 +252,14 @@ void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
 void fceu11::LatchRustPower(void) {
     if (!g_ctx) {
         FCEU_PrintError("mapper latch rust: power without a context");
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     Plan plan;
     std::memset(&plan, 0, sizeof(plan));
     if (fceux11_mapper_power(g_ctx, &plan) != 0) {
         FCEU_PrintError("mapper latch rust: power failed");
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     fceu11::mapper_exec::apply_plan(plan, make_env());
@@ -280,7 +285,7 @@ void fceu11::LatchRustStateRestore(int version) {
     std::memset(&plan, 0, sizeof(plan));
     if (fceux11_mapper_resync(g_ctx, &plan) != 0) {
         FCEU_PrintError("mapper latch rust: resync failed");
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     fceu11::mapper_exec::apply_plan(plan, make_env());

@@ -47,7 +47,6 @@ namespace {
 // 1. State
 // ---------------------------------------------------------------------------
 
-bool g_init_failed = false;
 int  g_last_plan_len = 0;
 int  g_last_plan_errors = 0;
 
@@ -71,7 +70,6 @@ fceu11::mapper_exec::Env make_env() noexcept {
     env.wram = g_wram;
     // No extra handlers: mapper 0 accepts handler id 0 only, so any other id
     // stays a hard error — exactly what its private executor did.
-    env.init_failed = &g_init_failed;
     env.last_plan_len = &g_last_plan_len;
     env.last_plan_errors = &g_last_plan_errors;
     return env;
@@ -84,7 +82,9 @@ fceu11::mapper_exec::Env make_env() noexcept {
 // ---------------------------------------------------------------------------
 
 void NROM_Init(CartInfo* info) {
-    fceu11::clear_mapper_init_failed();
+    // The init-failure flag is cleared at loader entry (iNES_Init /
+    // InitializeBoard), not here: clearing it per board init would leave a
+    // later load of a non-Rust board poisoned by an earlier failure (R23).
 
     // --- rust path -------------------------------------------------------
     // Release the previous cartridge first. This is the one place a context is
@@ -119,12 +119,18 @@ void NROM_Init(CartInfo* info) {
     spec.wram_size_hdr = info->wram_size;
     spec.bat_wram_hdr = info->battery_wram_size;
 
+    if (fceu11::mapper_exec::test_inject_init_failure(0)) {
+        FCEU_PrintError("mapper 0 rust: injected init failure (test probe)");
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+
     MapperInit init;
     std::memset(&init, 0, sizeof(init));
     const int rc = fceux11_mapper_create(&spec, &init);
     if (rc != 0) {
         FCEU_PrintError("mapper 0 rust: create failed (%d)", rc);
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
 
@@ -156,7 +162,7 @@ void NROM_Init(CartInfo* info) {
 void Mapper0RustPower(void) {
     if (!g_ctx) {
         FCEU_PrintError("mapper 0 rust: power without a context");
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     Plan plan;
@@ -164,7 +170,7 @@ void Mapper0RustPower(void) {
     const int rc = fceux11_mapper_power(g_ctx, &plan);
     if (rc != 0) {
         FCEU_PrintError("mapper 0 rust: power failed (%d)", rc);
-        g_init_failed = true;
+        fceu11::mapper_exec::set_init_failed();
         return;
     }
     fceu11::mapper_exec::apply_plan(plan, make_env());
@@ -185,8 +191,11 @@ void Mapper0RustClose(void) {
 
 namespace fceu11 {
 
-bool mapper_init_failed() noexcept { return g_init_failed; }
-void clear_mapper_init_failed() noexcept { g_init_failed = false; }
+// The flag itself lives in mapper_rust_exec.{h,cpp} since P2 — every Rust
+// board path reports through it. These two keep the name the loaders already
+// include this header for.
+bool mapper_init_failed() noexcept { return mapper_exec::init_failed(); }
+void clear_mapper_init_failed() noexcept { mapper_exec::clear_init_failed(); }
 
 int mapper_last_plan_len() noexcept { return g_last_plan_len; }
 int mapper_last_plan_errors() noexcept { return g_last_plan_errors; }

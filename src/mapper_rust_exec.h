@@ -74,14 +74,39 @@ struct Env {
     const WriteHandlerEntry* writes   = nullptr;
     size_t                   n_writes = 0;
 
-    // Where the executor reports.  Each bridge keeps its OWN storage, because
-    // merging the two families' flags is a semantic change (it would let a
-    // latch init failure fail the load) and that is P2's job, not P1's.
+    // Diagnostics for the phase lock.  These stay per-family: only mapper 0
+    // exposes them, and nothing about the load contract depends on them.
     // A null pointer is tolerated and simply not recorded.
-    bool* init_failed      = nullptr;
-    int*  last_plan_len    = nullptr;
-    int*  last_plan_errors = nullptr;
+    int* last_plan_len    = nullptr;
+    int* last_plan_errors = nullptr;
 };
+
+// ---------------------------------------------------------------------------
+// The one init-failure flag (P2)
+// ---------------------------------------------------------------------------
+//
+// Every Rust board path reports through this single flag, and both loaders
+// turn it into a load failure (`src/ines_init.cpp`, `src/unif_load.cpp`).
+// It used to be two flags — mapper 0's was the one the loaders read and the
+// latch family's was never read at all, so a latch init failure left a
+// half-initialised cartridge running.
+//
+// ⚠️ The flag is cleared at the ENTRY of each loader, before any board init
+// runs (`iNES_Init` / `InitializeBoard`). That is what keeps a failed load
+// from poisoning the next one (R23): clearing it inside each board init would
+// not cover a later load of a board that never calls a Rust init at all.
+bool init_failed() noexcept;
+void clear_init_failed() noexcept;
+void set_init_failed() noexcept;
+
+// Test probe: make the next Rust board init for `board` fail, once per board
+// per process. Armed by `FCEUX11_TEST_MAPPER_INIT_FAIL` (any non-empty value
+// other than "0"). Without it this returns false and nothing else changes.
+//
+// It fires exactly once per board so one test process can assert both halves
+// of the contract: the injected failure must fail the load, and the load right
+// after it must succeed.
+bool test_inject_init_failure(uint32_t board) noexcept;
 
 // Apply one op.  Returns false on anything it does not recognise — a refused
 // op is never skipped, because the bus would end up in a state no mapper

@@ -93,6 +93,10 @@ void MooMirroring(void) {
 
 int InitializeBoard(void) {
 	if (!sboardname) return 0;
+	// mapper Rust P2 (R23): same contract as iNES_Init — clear the shared
+	// board-init failure flag before any board init runs, so an earlier failed
+	// load cannot poison this one.
+	fceu11::clear_mapper_init_failed();
 	int x = 0;
 	while (bmap[x].name) {
 		if (!strcmp((char*)sboardname, (char*)bmap[x].name)) {
