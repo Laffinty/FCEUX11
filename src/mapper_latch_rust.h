@@ -56,14 +56,6 @@ namespace fceu11 {
 // before or after one of these four.
 void LatchRustReleaseContext() noexcept;
 
-// Release the legacy file-scope WRAM owner.
-//
-// Defined in src/boards/datalatch.cpp (that file owns the static).  The Rust
-// path owns its own WRAM, so the legacy one has to be released explicitly
-// when the Rust backend takes over: legacy releases it by reassigning
-// WRAM_owner on every latch load.
-void LatchReleaseLegacyWram() noexcept;
-
 // The Rust-path init for one board: 2 = UNROM, 3 = CNROM, 7 = ANROM,
 // 13 = CPROM.
 void LatchRustInit(CartInfo* info, uint32_t board);

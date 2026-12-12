@@ -156,11 +156,11 @@ void fceu11::LatchRustReleaseContext() noexcept {
 }
 
 void fceu11::LatchRustInit(CartInfo* info, uint32_t board) {
-    // Release the previous context and the legacy WRAM.  Legacy frees the
-    // previous WRAM on every latch load; the Rust path must do the same or the
-    // two backends would leave different amounts of memory behind.
+    // Release the previous context.  The Rust path owns its own WRAM and the
+    // legacy one no longer exists (mapper Rust P3 deleted it), so releasing the
+    // context is the whole job — it happens at the next init, which is when
+    // legacy reassigned its WRAM owner too.
     LatchRustReleaseContext();
-    LatchReleaseLegacyWram();
 
     MapperSpec spec;
     std::memset(&spec, 0, sizeof(spec));

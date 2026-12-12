@@ -161,4 +161,114 @@ mod tests {
             "the mapper C ABI must be called from exactly the two bridges"
         );
     }
+
+    /// G6: the legacy datalatch mechanism is gone.
+    ///
+    /// `Latch_Init` still exists in `src/boards/addrlatch.cpp` — that is a
+    /// **different, independent** mechanism with its own statics and a wider
+    /// signature, and P3 explicitly does not touch it. So the guard is scoped
+    /// to `datalatch.cpp`.
+    #[test]
+    fn the_legacy_latch_mechanism_is_gone_from_datalatch() {
+        let root = repo_root();
+        let path = root.join("src/boards/datalatch.cpp");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{} must exist: {e}", path.display()));
+
+        assert!(
+            !text.contains("Latch_Init("),
+            "datalatch.cpp still defines or calls Latch_Init — every board must be a \
+             LatchRustInit trampoline by now"
+        );
+        // The ten file-scope statics. `latche` is checked as a word so the
+        // build's `latche_ptr` (a different, Rust-owned name) does not trip it.
+        for token in ["WSync", "WRAM_owner", "WRAMSIZE", "addrreg", "latcheinit"] {
+            assert!(
+                !text.contains(token),
+                "datalatch.cpp still mentions `{token}` — the shared statics must be gone"
+            );
+        }
+        for token in ["latche", "submapper", "bus_conflict"] {
+            let word_hits = text
+                .match_indices(token)
+                .filter(|(i, _)| {
+                    let after = text[*i + token.len()..].chars().next();
+                    !matches!(after, Some(c) if c == '_' || c.is_alphanumeric())
+                })
+                .count();
+            assert_eq!(
+                word_hits, 0,
+                "datalatch.cpp still mentions `{token}` — the shared statics must be gone"
+            );
+        }
+    }
+
+    /// G10: no migrated board keeps a C++ sync, cart subclass or power routine.
+    ///
+    /// This is the "no legacy islands" rule: the whole family moved to the
+    /// profile table, so none of these names may survive anywhere under `src/`.
+    ///
+    /// The judgement is "**defines**", not "mentions" — the same distinction G1
+    /// had to make. Historical comments legitimately name the deleted functions
+    /// ("the legacy UNROMSync / Latch_Init path is gone"), and a name in a
+    /// comment cannot execute.
+    #[test]
+    fn no_migrated_board_keeps_a_cpp_sync_or_cart() {
+        let root = repo_root();
+        let mut offenders = Vec::new();
+
+        let syncs = [
+            "M8Sync", "M11Sync", "M29Sync", "M38Sync", "MHROMSync", "M70Sync", "M78Sync",
+            "M86Sync", "M87Sync", "M89Sync", "SSUNROMSync", "M94Sync", "M97Sync",
+            "M101Sync", "M107Sync", "M113Sync", "M152Sync", "M180Sync", "M184Sync",
+            "M203Sync", "M240Sync", "M241Sync", "BMCA65ASSync", "BMC11160Sync",
+            "UNROMSync", "CNROMSync", "ANROMSync", "CPROMSync",
+        ];
+        let carts = [
+            "ColorDreamsCart", "GnromCart", "Mapper70Cart", "Mapper78Cart", "Mapper86Cart",
+            "Mapper87Cart", "Mapper89Cart", "Mapper94Cart", "Mapper97Cart", "Mapper93Cart",
+            "Mapper38Cart",
+        ];
+
+        let mut needles: Vec<String> = syncs
+            .iter()
+            .map(|s| format!("static void {s}("))
+            .collect();
+        for c in carts {
+            needles.push(format!("class {c}"));
+            needles.push(format!("{c}::save_mapper_state"));
+        }
+
+        // Search every C/C++ source under src/, excluding the Rust target dir.
+        let mut stack = vec![root.join("src")];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if entry.file_name().to_string_lossy() == "target" {
+                        continue;
+                    }
+                    stack.push(path);
+                } else if matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("cpp" | "h" | "c")
+                ) {
+                    if let Ok(text) = std::fs::read_to_string(&path) {
+                        for needle in &needles {
+                            if text.contains(needle.as_str()) {
+                                offenders.push(format!("{needle} in {}", path.display()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "migrated boards must not keep a C++ implementation: {offenders:?}"
+        );
+    }
 }

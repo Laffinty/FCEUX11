@@ -27,113 +27,6 @@
 #include "../mapper0_rust.h"       // v2.0.10 P4: mapper 0 lives in Rust now
 #include "../mapper_latch_rust.h"  // v2.1.1 datalatch P2: the Rust backend for 2/3/7/13
 
-FCEUX11_MAPPER_HOT static uint8 latche=0, latcheinit=0, bus_conflict=0;
-FCEUX11_MAPPER_HOT static uint16 addrreg0=0, addrreg1=0;
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE=0;
-static void (*WSync)(void) = nullptr;
-static uint8 submapper;
-
-static DECLFW(LatchWrite) {
-//	FCEU_printf("bs %04x %02x\n",A,V);
-	if (bus_conflict)
-		latche = V & CartBR(A);
-	else
-		latche = V;
-	WSync();
-}
-
-static void LatchPower(void) {
-	latche = latcheinit;
-	WSync();
-	if (WRAM) {
-		SetReadHandler(0x6000, 0xFFFF, CartBR);
-		SetWriteHandler(0x6000, 0x7FFF, CartBW);
-		FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-	} else {
-		SetReadHandler(0x8000, 0xFFFF, CartBR);
-	}
-	SetWriteHandler(addrreg0, addrreg1, LatchWrite);
-}
-
-static void LatchClose(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	WSync();
-}
-
-static void Latch_Init(CartInfo *info, void (*proc)(void), uint8 init, uint16 adr0, uint16 adr1, uint8 wram, uint8 busc) {
-	// v2.1.1 datalatch P2: a live Rust latch context is released here, so the
-	// two backends leave the same amount of memory behind whichever order
-	// they are used in.  Legacy frees the previous WRAM by reassigning
-	// WRAM_owner below, so the Rust context has to die at the same point.
-	fceu11::LatchRustReleaseContext();
-	bus_conflict = busc;
-	latcheinit = init;
-	addrreg0 = adr0;
-	addrreg1 = adr1;
-	WSync = proc;
-	info->Power = LatchPower;
-	info->Close = LatchClose;
-	GameStateRestore = StateRestore;
-	submapper = info->submapper;
-	if(info->ines2)
-		if(info->battery_wram_size + info->wram_size > 0)
-			wram = 1;
-	if (wram)
-	{
-		if(info->ines2)
-		{
-			//I would like to do it in this way, but FCEUX is woefully inadequate
-			//for instance if WRAMSIZE is large, the cheat pointers may get overwritten. and it's just a giant mess.
-			//WRAMSIZE = info->battery_wram_size + info->wram_size;
-			//WRAM = (uint8*)FCEU_gmalloc(WRAMSIZE);
-			//if(!info->wram_size && !info->battery_wram_size) {}
-			//else if(info->wram_size && !info->battery_wram_size)
-			//	SetupCartPRGMapping(0x10, WRAM, info->wram_size, 1);
-			//else if(!info->wram_size && info->battery_wram_size)
-			//{
-			//	SetupCartPRGMapping(0x10, WRAM, info->battery_wram_size, 1);
-			//	info->addSaveGameBuf( WRAM, info->battery_wram_size );
-			//} else {
-			//	//well, this is annoying
-			//	SetupCartPRGMapping(0x10, WRAM, info->wram_size, 1);
-			//	SetupCartPRGMapping(0x11, WRAM, info->battery_wram_size, 1); //? ? ? there probably isnt even a way to select this
-			//	info->addSaveGameBuf( WRAM + info->wram_size, info->battery_wram_size );
-			//}
-			
-			//this is more likely the only practical scenario
-			WRAMSIZE = 8192;
-			WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-			WRAM = WRAM_owner.get();
-			SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-			SetReadHandler(0x6000, 0x7FFF, CartBR);
-			SetWriteHandler(0x6000, 0x7FFF, CartBW);
-			setprg8r(0x10, 0x6000, 0);
-			if(info->battery_wram_size)
-			{
-				info->addSaveGameBuf( WRAM, 8192 );
-			}
-		}
-		else
-		{
-			WRAMSIZE = 8192;
-			WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-			WRAM = WRAM_owner.get();
-			SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-			if (info->battery) {
-				info->addSaveGameBuf( WRAM, WRAMSIZE );
-			}
-			AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-		}
-		
-	}
-	AddExState(&latche, 1, 0, "LATC");
-}
 
 //------------------ Map 0 ---------------------------
 //
@@ -144,12 +37,13 @@ static void Latch_Init(CartInfo *info, void (*proc)(void), uint8 init, uint16 ad
 // implementation on 2026-12-06, before the deletion).
 //
 // The DEBUG_MAPPER write tracer was part of the legacy implementation and is
-// gone with it; the shared latch statics stay for UNROM / CNROM / ANROM /
-// CPROM.
+// gone with it.
 //
-// The shared statics below (WRAM / WRAM_owner / WRAMSIZE / latche /
-// Latch_Init / LatchClose) are NOT mapper 0's: UNROM / CNROM / ANROM / CPROM
-// and the other P0 latch boards still use them. Do not delete them here.
+// mapper Rust P3: the shared latch mechanism and its ten file-scope statics
+// are gone too. Every board in this file is now a `LatchRustInit` trampoline
+// and the family lives in `crates/fceux11-mapper`
+// (`boards/latch/profiles.rs`). `addrlatch.cpp` keeps its own, unrelated,
+// `Latch_Init`.
 
 //------------------ Map 2 ---------------------------
 
@@ -187,22 +81,11 @@ void ANROM_Init(CartInfo *info) {
 
 //------------------ Map 8 ---------------------------
 
-static void M8Sync() {
-	setprg16(0x8000, latche >> 3);
-	setprg16(0xc000, 1);
-	setchr8(latche & 3);
-}
-
 void Mapper8_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 8);
 }
 
 //------------------ Map 11 ---------------------------
-
-static void M11Sync(void) {
-	setprg32(0x8000, latche & 0xF);
-	setchr8(latche >> 4);
-}
 
 void Mapper11_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 11);
@@ -223,13 +106,6 @@ void CPROM_Init(CartInfo *info) {
 
 //------------------ Map 29 ---------------------------	//Used by Glider, http://www.retrousb.com/product_info.php?cPath=30&products_id=58
 
-static void M29Sync() {
-	setprg16(0x8000, (latche & 0x1C) >> 2);
-	setprg16(0xc000, ~0);
-	setchr8r(0, latche & 3);
-	setprg8r(0x10, 0x6000, 0);
-}
-
 void Mapper29_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 29);
 }
@@ -237,21 +113,11 @@ void Mapper29_Init(CartInfo *info) {
 
 //------------------ Map 38 ---------------------------
 
-static void M38Sync(void) {
-	setprg32(0x8000, latche & 3);
-	setchr8(latche >> 2);
-}
-
 void Mapper38_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 38);
 }
 
 //------------------ Map 66 ---------------------------
-
-static void MHROMSync(void) {
-	setprg32(0x8000, latche >> 4);
-	setchr8(latche & 0xF);
-}
 
 void MHROM_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 66);
@@ -259,39 +125,17 @@ void MHROM_Init(CartInfo *info) {
 
 //------------------ Map 70 ---------------------------
 
-static void M70Sync() {
-	setprg16(0x8000, latche >> 4);
-	setprg16(0xc000, ~0);
-	setchr8(latche & 0xf);
-}
-
 void Mapper70_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 70);
 }
 
 //------------------ Map 78 ---------------------------
 /* Should be two separate emulation functions for this "mapper".  Sigh.  URGE TO KILL RISING. */
-static void M78Sync() {
-	setprg16(0x8000, (latche & 7));
-	setprg16(0xc000, ~0);
-	setchr8(latche >> 4);
-	if (submapper == 3) {
-		setmirror((latche >> 3) & 1);	
-	} else {
-		setmirror(MI_0 + ((latche >> 3) & 1));
-	}
-}
-
 void Mapper78_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 78);
 }
 
 //------------------ Map 86 ---------------------------
-
-static void M86Sync(void) {
-	setprg32(0x8000, (latche >> 4) & 3);
-	setchr8((latche & 3) | ((latche >> 4) & 4));
-}
 
 void Mapper86_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 86);
@@ -299,23 +143,11 @@ void Mapper86_Init(CartInfo *info) {
 
 //------------------ Map 87 ---------------------------
 
-static void M87Sync(void) {
-	setprg32(0x8000, 0);
-	setchr8(((latche >> 1) & 1) | ((latche << 1) & 2));
-}
-
 void Mapper87_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 87);
 }
 
 //------------------ Map 89 ---------------------------
-
-static void M89Sync(void) {
-	setprg16(0x8000, (latche >> 4) & 7);
-	setprg16(0xc000, ~0);
-	setchr8((latche & 7) | ((latche >> 4) & 8));
-	setmirror(MI_0 + ((latche >> 3) & 1));
-}
 
 void Mapper89_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 89);
@@ -323,23 +155,11 @@ void Mapper89_Init(CartInfo *info) {
 
 //------------------ Map 93 ---------------------------
 
-static void SSUNROMSync(void) {
-	setprg16(0x8000, latche >> 4);
-	setprg16(0xc000, ~0);
-	setchr8(0);
-}
-
 void SUNSOFT_UNROM_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 93);
 }
 
 //------------------ Map 94 ---------------------------
-
-static void M94Sync(void) {
-	setprg16(0x8000, latche >> 2);
-	setprg16(0xc000, ~0);
-	setchr8(0);
-}
 
 void Mapper94_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 94);
@@ -347,29 +167,11 @@ void Mapper94_Init(CartInfo *info) {
 
 //------------------ Map 97 ---------------------------
 
-static void M97Sync(void) {
-	setchr8(0);
-	setprg16(0x8000, ~0);
-	setprg16(0xc000, latche & 15);
-	switch (latche >> 6) {
-	case 0: break;
-	case 1: setmirror(MI_H); break;
-	case 2: setmirror(MI_V); break;
-	case 3: break;
-	}
-	setchr8(((latche >> 1) & 1) | ((latche << 1) & 2));
-}
-
 void Mapper97_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 97);
 }
 
 //------------------ Map 101 ---------------------------
-
-static void M101Sync(void) {
-	setprg32(0x8000, 0);
-	setchr8(latche);
-}
 
 void Mapper101_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 101);
@@ -377,22 +179,11 @@ void Mapper101_Init(CartInfo *info) {
 
 //------------------ Map 107 ---------------------------
 
-static void M107Sync(void) {
-	setprg32(0x8000, (latche >> 1) & 3);
-	setchr8(latche & 7);
-}
-
 void Mapper107_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 107);
 }
 
 //------------------ Map 113 ---------------------------
-
-static void M113Sync(void) {
-	setprg32(0x8000, (latche >> 3) & 7);
-	setchr8(((latche >> 3) & 8) | (latche & 7));
-//	setmirror(latche>>7); // only for HES 6in1
-}
 
 void Mapper113_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 113);
@@ -406,24 +197,11 @@ void Mapper140_Init(CartInfo *info) {
 
 //------------------ Map 152 ---------------------------
 
-static void M152Sync() {
-	setprg16(0x8000, (latche >> 4) & 7);
-	setprg16(0xc000, ~0);
-	setchr8(latche & 0xf);
-	setmirror(MI_0 + ((latche >> 7) & 1));	/* Saint Seiya...hmm. */
-}
-
 void Mapper152_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 152);
 }
 
 //------------------ Map 180 ---------------------------
-
-static void M180Sync(void) {
-	setprg16(0x8000, 0);
-	setprg16(0xc000, latche);
-	setchr8(0);
-}
 
 void Mapper180_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 180);
@@ -431,23 +209,11 @@ void Mapper180_Init(CartInfo *info) {
 
 //------------------ Map 184 ---------------------------
 
-static void M184Sync(void) {
-	setchr4(0x0000, latche);
-	setchr4(0x1000, latche >> 4);
-	setprg32(0x8000, 0);
-}
-
 void Mapper184_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 184);
 }
 
 //------------------ Map 203 ---------------------------
-
-static void M203Sync(void) {
-	setprg16(0x8000, (latche >> 2) & 3);
-	setprg16(0xC000, (latche >> 2) & 3);
-	setchr8(latche & 3);
-}
 
 void Mapper203_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 203);
@@ -493,12 +259,6 @@ void Mapper218_Init(CartInfo *info)
 
 //------------------ Map 240 ---------------------------
 
-static void M240Sync(void) {
-	setprg8r(0x10, 0x6000, 0);
-	setprg32(0x8000, latche >> 4);
-	setchr8(latche & 0xF);
-}
-
 void Mapper240_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 240);
 }
@@ -506,15 +266,6 @@ void Mapper240_Init(CartInfo *info) {
 //------------------ Map 241 ---------------------------
 // Mapper 7 mostly, but with SRAM or maybe prot circuit
 // figure out, which games do need 5xxx area reading
-
-static void M241Sync(void) {
-	setchr8(0);
-	setprg8r(0x10, 0x6000, 0);
-	if (latche & 0x80)
-		setprg32(0x8000, latche | 8);	// no 241 actually, but why not afterall?
-	else
-		setprg32(0x8000, latche);
-}
 
 void Mapper241_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 241);
@@ -527,33 +278,12 @@ void Mapper241_Init(CartInfo *info) {
 // 16 bankswitching mode and normal mirroring... But there is no any
 // correlations between modes and they can be used in one mapper code.
 
-static void BMCA65ASSync(void) {
-	if (latche & 0x40)
-		setprg32(0x8000, (latche >> 1) & 0x0F);
-	else {
-		setprg16(0x8000, ((latche & 0x30) >> 1) | (latche & 7));
-		setprg16(0xC000, ((latche & 0x30) >> 1) | 7);
-	}
-	setchr8(0);
-	if (latche & 0x80)
-		setmirror(MI_0 + (((latche >> 5) & 1)));
-	else
-		setmirror(((latche >> 3) & 1) ^ 1);
-}
-
 void BMCA65AS_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 300);
 }
 
 //------------------ BMC-11160 ---------------------------
 // Simple BMC discrete mapper by TXC
-
-static void BMC11160Sync(void) {
-	uint32 bank = (latche >> 4) & 7;
-	setprg32(0x8000, bank);
-	setchr8((bank << 2) | (latche & 3));
-	setmirror((latche >> 7) & 1);
-}
 
 void BMC11160_Init(CartInfo *info) {
 	fceu11::LatchRustInit(info, 301);
@@ -573,18 +303,6 @@ void BMC11160_Init(CartInfo *info) {
 #include "boards/registry.h"
 
 namespace fceu11 {
-
-// v2.1.1 datalatch P2: release the legacy file-scope WRAM.
-//
-// Legacy frees the previous WRAM on every latch load, by reassigning
-// WRAM_owner (a unique-owner assignment frees the old block).  The Rust
-// backend owns its own WRAM, so when it takes over the legacy one has to be
-// released explicitly — otherwise the two backends would leave different
-// amounts of memory behind, and the legacy WRAM would leak.
-void LatchReleaseLegacyWram() noexcept {
-	WRAM_owner.reset();
-	WRAM = nullptr;
-}
 
 namespace {
 
@@ -640,10 +358,9 @@ static MapperEntryRegister kCpromRegister{
         }}
 };
 
-// v1.8 Masonry Phase E.2 step 9.1: ColorDreams (mapper 11) and GNROM
-// (mapper 66) complete the P0 batch step 1 missed.  Both live in
-// src/boards/datalatch.cpp's Latch_* family; their Cart subclasses share
-// the 16-byte MapperStrategyA default + 1-byte latche body layout.
+// mapper Rust P3: ColorDreams (mapper 11) and GNROM (mapper 66). Their former
+// cart subclasses are gone — `RustLatchCart` serves every board in the family,
+// and the state body comes from the Rust profile (17 bytes here).
 static MapperEntryRegister kColordreamsRegister{
     MapperEntry{11, "Color Dreams", &Mapper11_Init,
         [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
@@ -653,9 +370,8 @@ static MapperEntryRegister kGnromRegister{
         [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
 };
 
-// v1.8 Masonry Phase E.2 step 9.2: 7 more Latch-family P1 mappers (70, 78,
-// 86, 87, 89, 94, 97).  All in src/boards/datalatch.cpp's Latch_* family;
-// Cart subclasses inherit MapperStrategyA and capture the shared latche byte.
+// mapper Rust P3: 7 more Latch-family mappers (70, 78, 86, 87, 89, 94, 97),
+// all served by `RustLatchCart` and the Rust profile table.
 static MapperEntryRegister kMapper70Register{
     MapperEntry{70, "BA KAMEN DISCRETE", &Mapper70_Init,
         [](Bus& bus) { return std::make_unique<RustLatchCart>(bus); }}
