@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+> ⚠️ **本段尚未随任何版本发布**（业主裁决 D5 = 先只入库、暂不发）。下面这条是**用户可见的
+> 行为变更**，发版时必须原样带出去。
+
+### Changed
+
+- **UNIF 装载路径修复**（专项计划 `docs/history/plans/FCEUX11-UNIF装载器专项-构建计划-2026-12-12.md`）：
+  **每一个标准 UNIF 文件的装载结果都变了** —— 此前标准 `PRG0`/`CHR0` chunk 会被**静默丢弃**，
+  卡带装成"空卡"（NROM 系报误导性的 "UNIF mapper is not supported at all."，其余板"装载成功"
+  但黑屏）；现在它们能被正确装载，板级 `Power`/`Reset`/`Close` 也不再被一个 mapper-0 的
+  forwarder 顶掉。**此前能跑的 UNIF 不受影响**（它今天本来就只有"空卡 / 黑屏 / 静默用陈旧
+  mapper-0 上下文上电"三种结果）。
+  - R21：chunk 下标改按 legacy 口径（`ID[3] - '0'`、域 0..15、**越界硬失败**），不再静默丢弃
+  - R22：按**真实板**建 cart（经 Init 函数指针在注册表里解析，零手写映射表）；注册表没有的板
+    **不建 cart**、保留板级指针（不再恒建 mapper-0 cart）
+  - N1：修掉 `sboardname` 的悬空指针（UB：非首次装载且无 MAPR chunk 时 `strcmp` 读已释放内存）
+  - N2：CHR-RAM 不再无条件分配到 chip 0（原来会覆盖 `CHR0`）
+  - 解析失败现在还原 legacy 的报错：`Error reading UNIF ROM image.` + `LOADER_HANDLED_ERROR`
+    （此前会被映射成 `LOADER_INVALID_FORMAT` ⇒ 装载器链继续试 FDS/GBA 并报
+    "Unknown ROM file format."）
+
+### Added
+
+- 仓内**第一个 `.unf` 夹具**与第一个 UNIF 门禁 `unif_load_test`（ctest 61 项），以及
+  `fceux11_rust_unif_load` 的 8 条解析器单测（formats crate 160 → 168）。
+
+### Known limitations
+
+- **N1 的修复没有确定性锚**：还原悬空指针后测试仍全绿（读已释放内存是 UB，这次读到的是不匹配的
+  垃圾）—— 修复按构造正确，但不要声称它被测到了。
+- **N3–N10 登记不改**：无「未装到任何 ROM」校验 · 无板名=装载成功 · 镜像跑两次致 `EXNR` 状态标签
+  重复注册 · `CRC32` 从不设置 · 装载器错误分支缺 `LOADER_HANDLED_ERROR` case ·
+  **iNES 全局量（`ROM_size`/`VROM_size`/`head.*`）在 UNIF 路径从不设置**，读它们的板
+  （`unrom512.cpp` / `235.cpp` 等 8+ 个文件）会看到陈旧/零值 · legacy 处理的
+  `CTRL`/`NAME`/`DINF` chunk 被当未知 chunk 跳过 · `BMCFLAG_128KCHRR` 无板使用。
+- **MD5 口径与 legacy 不同**：Rust 对文件序原始 chunk 字节求 MD5，legacy 对按 bank 填充后的缓冲
+  求 ⇒ 即使 R21 修好，两者也不会逐字相同。
+- **C 类两板（UNIF-only `A65AS` / `11160`）仍未迁移**（属 mapper 计划 P3）；本专项只让它们**可被
+  正确装载**，迁移前必须重新捕获它们的 legacy 行为。
+
 ## [2.1.1] — 2026-12-12
 
 > **已发布（2026-12-12）**：`src/version.h` 提升到 2.1.1（`FCEU_VERSION_PATCH` 0 → 1，
