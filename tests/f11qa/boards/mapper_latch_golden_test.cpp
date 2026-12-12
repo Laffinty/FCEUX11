@@ -124,7 +124,14 @@ constexpr int kRamInitSeed = 0x1234;
 // Case table
 // ---------------------------------------------------------------------------
 
-enum class Layout { Unrom, Cnrom, Axrom, Cprom };
+enum class Layout {
+    Unrom, Cnrom, Axrom, Cprom,
+    // P3: generic shapes for the rest of the family. The program and its
+    // vectors are duplicated into every 16 KiB bank (`dup_program`), so these
+    // only carry the bank counts.
+    Gen64Chr,   // 64 KiB PRG, 16 KiB CHR-ROM
+    Gen64Ram,   // 64 KiB PRG, CHR-RAM
+};
 
 struct CaseSpec {
     const char* id;
@@ -143,6 +150,15 @@ struct CaseSpec {
     // the CartBW write window observable. Defaults to false, so the 15
     // original cases are untouched.
     bool        writes_6000 = false;
+    // P3: the address the program latches through. The 26 P3 boards use eight
+    // different write windows, so a case whose program writes $8000 would
+    // never reach the latch on most of them (and the case would be toothless).
+    uint16_t    write_addr = 0x8000;
+    // P3: build a position-independent program and copy it — plus its vectors
+    // — into EVERY 16 KiB bank, so whichever bank the board maps at $8000 the
+    // program runs. The 16 pre-P3 cases keep the hand-placed program, so their
+    // ROMs stay byte-identical.
+    bool        dup_program = false;
 };
 
 // 15 cases:
@@ -205,6 +221,26 @@ const CaseSpec kCases[] = {
     // installed the `CartBW` write window on `$6000-$7FFF`; the other 15 never
     // write there, so deleting that op left them all green (plan §8.8).
     {"W1", Layout::Cnrom, 3,  false, 0, 0x00, false, false, true,  0, 60, true},
+    // ---- P3: one case per P3 board -------------------------------------
+    //
+    // Each row names the board's own latch write address, because the family
+    // uses eight different windows; a program writing $8000 would never reach
+    // the latch on most of these boards.
+    //
+    // The 11 below are the A class — registered with carts and, for nine of
+    // them, pinned by `mapper_byte_diff` goldens.  The B class (13) follows in
+    // P3-3, the two UNIF-only boards in `unif_load_test` (P3-4).
+    {"M11", Layout::Gen64Chr, 11, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"M38", Layout::Gen64Chr, 38, false, 0, 0x00, false, false, false, 0, 60, false, 0x7000, true},
+    {"M66", Layout::Gen64Chr, 66, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"M70", Layout::Gen64Chr, 70, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"M78", Layout::Gen64Chr, 78, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"M86", Layout::Gen64Chr, 86, false, 0, 0x00, false, false, false, 0, 60, false, 0x6000, true},
+    {"M87", Layout::Gen64Ram, 87, false, 0, 0x00, false, false, false, 0, 60, false, 0x6000, true},
+    {"M89", Layout::Gen64Chr, 89, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"M93", Layout::Gen64Ram, 93, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"M94", Layout::Gen64Ram, 94, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
+    {"M97", Layout::Gen64Ram, 97, false, 0, 0x00, false, false, false, 0, 60, false, 0x8000, true},
 };
 constexpr size_t kCaseCount = sizeof(kCases) / sizeof(kCases[0]);
 
@@ -251,6 +287,16 @@ RomLayout layout_info(Layout l) {
             r.chr_banks_8k = 4;
             r.program_offsets = {0x4000};
             r.vector_offsets = {0x7FFA};
+            break;
+        // P3 generic shapes: the `dup_program` path fills every bank itself,
+        // so the offsets here are unused.
+        case Layout::Gen64Chr:
+            r.prg_banks_16k = 4;
+            r.chr_banks_8k = 2;
+            break;
+        case Layout::Gen64Ram:
+            r.prg_banks_16k = 4;
+            r.chr_banks_8k = 0;
             break;
     }
     return r;
@@ -317,6 +363,39 @@ const uint8_t kProgramWrites6000[] = {
     0x4C, 0x16, 0xC0,       // JMP $C016
 };
 
+// P3: the position-independent program used by the 26 P3 boards.
+//
+// It has to run from ANY bank mapping, so it ends with a taken branch instead
+// of an absolute `JMP`, and the vectors in every bank point at $8000 where the
+// program's first bytes sit.
+//
+//   0000  A2 00       LDX #$00
+//   0002  8A          TXA
+//   0003  8D lo hi    STA <addr>     ; latch write
+//   0006  E8          INX
+//   0007  E0 20       CPX #$20
+//   0009  D0 F7       BNE $0002
+//   000B  A9 A5       LDA #$A5       ; a distinctive final value
+//   000D  8D lo hi    STA <addr>
+//   0010  A9 00       LDA #$00       ; Z=1
+//   0012  F0 FE       BEQ $0012      ; spin (position independent)
+std::vector<uint8_t> make_program(uint16_t addr) {
+    const uint8_t lo = static_cast<uint8_t>(addr & 0xFF);
+    const uint8_t hi = static_cast<uint8_t>(addr >> 8);
+    return {
+        0xA2, 0x00,             // LDX #$00
+        0x8A,                   // TXA
+        0x8D, lo, hi,           // STA addr
+        0xE8,                   // INX
+        0xE0, 0x20,             // CPX #$20
+        0xD0, 0xF7,             // BNE
+        0xA9, 0xA5,             // LDA #$A5
+        0x8D, lo, hi,           // STA addr
+        0xA9, 0x00,             // LDA #$00
+        0xF0, 0xFE,             // BEQ *-0
+    };
+}
+
 // Distinct fill per 16 KiB PRG bank.  The low bits matter: with bus conflict
 // on, latche = V & CartBR($8000), so the fill byte of the currently mapped
 // bank is what the CPU actually ANDs against.  0x03 / 0x0C / 0x30 / 0xC0 give
@@ -361,6 +440,22 @@ bool write_case_rom(const CaseSpec& s, const std::filesystem::path& path) {
         const uint8_t fill = kBankFill[b & 7];
         std::memset(prg.data() + b * 16384, fill, 16384);
     }
+    if (s.dup_program) {
+        // P3 generic path: the same position-independent program and the same
+        // vectors in every 16 KiB bank, so whichever bank the board maps at
+        // $8000 the program runs. The vectors all point at $8000, which is
+        // offset 0 of whatever bank is mapped there.
+        const std::vector<uint8_t> prog = make_program(s.write_addr);
+        if (prog.size() + 6 > 16384) return false;
+        for (int b = 0; b < rl.prg_banks_16k; ++b) {
+            uint8_t* bank = prg.data() + b * 16384;
+            std::memcpy(bank, prog.data(), prog.size());
+            std::memset(bank + prog.size(), 0xEA, 16384 - prog.size() - 6);
+            bank[0x3FFA] = 0x00; bank[0x3FFB] = 0x80;  // NMI   -> $8000
+            bank[0x3FFC] = 0x00; bank[0x3FFD] = 0x80;  // RESET -> $8000
+            bank[0x3FFE] = 0x00; bank[0x3FFF] = 0x80;  // IRQ   -> $8000
+        }
+    } else {
     for (size_t off : rl.program_offsets) {
         // P2: the $6000-writing variant is what makes the CartBW write window
         // observable; every other case keeps the original program byte for
@@ -381,6 +476,7 @@ bool write_case_rom(const CaseSpec& s, const std::filesystem::path& path) {
         prg[off + 0] = 0x00; prg[off + 1] = 0xC0;  // NMI   -> $C000
         prg[off + 2] = 0x00; prg[off + 3] = 0xC0;  // RESET -> $C000
         prg[off + 4] = 0x00; prg[off + 5] = 0xC0;  // IRQ   -> $C000
+    }
     }
 
     // ---- CHR -------------------------------------------------------------

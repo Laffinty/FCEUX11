@@ -48,8 +48,6 @@ class Mapper18Cart : public MapperStrategyA { public: explicit Mapper18Cart(Bus&
 // subclassing).  Cart subclass declarations are forward-only here; the
 // save_mapper_state() overrides live next to the MapperEntryRegister in
 // src/boards/datalatch.cpp / vrc7.cpp / mmc5.cpp.
-class ColorDreamsCart : public MapperStrategyA { public: explicit ColorDreamsCart(Bus& bus) noexcept : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class GnromCart : public MapperStrategyA { public: explicit GnromCart(Bus& bus) noexcept : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
 // v1.8 Phase G: ExpansionAudio subclass overrides.
 class Vrc7Cart : public MapperStrategyA { public: explicit Vrc7Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} void install_expansion_audio(Apu& apu) noexcept override; };
 class Mmc5Cart : public MapperStrategyA { public: explicit Mmc5Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} void install_expansion_audio(Apu& apu) noexcept override; };
@@ -61,13 +59,6 @@ class Mapper105Cart : public MapperStrategyA { public: explicit Mapper105Cart(Bu
 // 89, 94, 97) live in src/boards/datalatch.cpp and share the Latch_*
 // infrastructure with the P0 batch.  Each emits a 17-byte body
 // (MapperStrategyA 16-byte default + 1-byte latche).
-class Mapper70Cart  : public MapperStrategyA { public: explicit Mapper70Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class Mapper78Cart  : public MapperStrategyA { public: explicit Mapper78Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class Mapper86Cart  : public MapperStrategyA { public: explicit Mapper86Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class Mapper87Cart  : public MapperStrategyA { public: explicit Mapper87Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class Mapper89Cart  : public MapperStrategyA { public: explicit Mapper89Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class Mapper94Cart  : public MapperStrategyA { public: explicit Mapper94Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
-class Mapper97Cart  : public MapperStrategyA { public: explicit Mapper97Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} std::vector<uint8_t> save_mapper_state() const noexcept override; };
 // v1.8 Masonry Phase E.2 step 9.3: 24 P1 mappers outside the Latch family.
 // Each inherits MapperStrategyA (16-byte default body).  Registrations land
 // in their respective source files (51.cpp / 57.cpp / 62.cpp / 65.cpp / 67.cpp
@@ -95,7 +86,6 @@ class Mapper88Cart  : public MapperStrategyA { public: explicit Mapper88Cart(Bus
 class Mapper90Cart  : public MapperStrategyA { public: explicit Mapper90Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper91Cart  : public MapperStrategyA { public: explicit Mapper91Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper92Cart  : public MapperStrategyA { public: explicit Mapper92Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
-class Mapper93Cart  : public MapperStrategyA { public: explicit Mapper93Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper96Cart  : public MapperStrategyA { public: explicit Mapper96Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper99Cart  : public MapperStrategyA { public: explicit Mapper99Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 // v1.8 Phase E.2 step 9.4: remaining P1 mappers (53, 58, 60, 76, 95).

@@ -30,7 +30,6 @@ class Mapper32Cart : public MapperStrategyA { public: explicit Mapper32Cart(Bus&
 class Mapper33Cart : public MapperStrategyA { public: explicit Mapper33Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} };
 class Mapper34Cart : public MapperStrategyA { public: explicit Mapper34Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} };
 class Mapper36Cart : public MapperStrategyA { public: explicit Mapper36Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} };
-class Mapper38Cart : public MapperStrategyA { public: explicit Mapper38Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} };
 
 } // namespace fceu11
 

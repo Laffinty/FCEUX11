@@ -302,16 +302,24 @@ void RustLatchCart::on_power() noexcept {
 }
 
 std::vector<uint8_t> RustLatchCart::save_mapper_state() const noexcept {
-    // 17 bytes.  An empty body (not a short one) on failure: a short body
-    // would compare equal to a truncated golden file and hide a difference.
+    // The body length is a property of the board: 17 bytes for the latch body
+    // (with the live latch byte at offset 8), 16 for mappers 38 and 93, whose
+    // legacy carts used `MapperStrategyA`'s default body and whose goldens
+    // (`mapper38.bin` / `mapper93.bin`) pin the shorter one. The Rust side
+    // knows which is which and returns the length it wrote.
+    //
+    // An empty body (not a short one) on failure: a short body would compare
+    // equal to a truncated golden file and hide a difference.
     std::vector<uint8_t> out;
     if (!g_ctx) return out;
-    out.resize(17);
+    out.resize(17);   // capacity for the longest body
     const uint32_t n = fceux11_mapper_snapshot(g_ctx, out.data(), 17);
-    if (n != 17) {
+    if (n == 0 || n > out.size()) {
         FCEU_PrintError("mapper latch rust: snapshot failed (%u)",
                         static_cast<unsigned>(n));
         out.clear();
+    } else {
+        out.resize(n);
     }
     return out;
 }
