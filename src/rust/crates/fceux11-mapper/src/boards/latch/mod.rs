@@ -149,6 +149,22 @@ pub trait LatchBoard {
     /// Whether the board supports the bus-conflict behaviour at all.
     fn supports_bus_conflict(&self) -> bool;
 
+    /// The window the board's own write handler is installed on — legacy
+    /// `Latch_Init`'s `adr0` / `adr1`.
+    ///
+    /// The four migrated boards all use `$8000-$FFFF`, which is why the core
+    /// used to hardcode it. The rest of the family does not: the remaining 26
+    /// `Latch_Init` calls use nine different windows (`0x8000-0xFFFF`,
+    /// `0x8001-0xFFFF`, `0x7000-0x7FFF`, `0x6000-0x6FFF`, `0x6000-0xFFFF`,
+    /// `0x6000-0x7FFF`, `0x4100-0x7FFF`, `0x4020-0x5FFF`), so the core reads
+    /// the profile instead.
+    fn write_window(&self) -> (u32, u32);
+
+    /// The value the latch byte resets to at power — legacy `Latch_Init`'s
+    /// `init` parameter. Every board migrated so far passes 0; five of the
+    /// remaining 26 pass `~0`.
+    fn latch_init(&self) -> u8;
+
     /// Emit the mapping ops for `latche`.
     fn sync(&self, latche: u8, plan: &mut Plan) -> Result<(), PlanFull>;
 }
@@ -210,8 +226,16 @@ impl Latch {
     /// default, the NES 2.0 forcing rule, and the bus-conflict flag.
     pub fn new(spec: LatchSpec) -> Result<Self, LatchError> {
         let board = Board::from_code(spec.board).ok_or(LatchError::BadSpec)?;
-        let instance = board.instance();
+        Ok(Self::with_instance(board.instance(), spec))
+    }
 
+    /// Build the cartridge around a board instance.
+    ///
+    /// Split out of [`Latch::new`] so a test can drive the core with a board
+    /// the crate does not ship — that is what proves the core really reads the
+    /// board profile instead of a constant it happens to share with all four
+    /// shipped boards.
+    fn with_instance(instance: Box<dyn LatchBoard>, spec: LatchSpec) -> Self {
         // Latch_Init:78-80 — a NES 2.0 cart whose header declares PRG-(NV)RAM
         // gets WRAM whatever the board's own default says.
         let mut wram_enabled = instance.default_wram();
@@ -230,15 +254,24 @@ impl Latch {
             None
         };
 
-        Ok(Self {
+        // Legacy `Latch_Init`'s `init` parameter, read from the board profile.
+        // Read before the struct literal moves `instance` into `board`.
+        let latch_init = instance.latch_init();
+
+        Self {
             board: instance,
             spec,
-            // Every board's legacy Init passes `init = 0`.
             latche: Box::new(0),
-            latche_init: 0,
+            latche_init: latch_init,
             bus_conflict,
             wram,
-        })
+        }
+    }
+
+    /// Test-only constructor around a board the crate does not ship.
+    #[cfg(test)]
+    pub(crate) fn with_test_board(instance: Box<dyn LatchBoard>, spec: LatchSpec) -> Self {
+        Self::with_instance(instance, spec)
     }
 
     pub fn spec(&self) -> &LatchSpec {
@@ -365,15 +398,15 @@ impl Latch {
             ))?;
         }
 
-        // The latch write window covers the whole $8000-$FFFF range on all
-        // four boards (addrreg0/addrreg1 are 0x8000/0xFFFF for every one of
-        // them), so the window is a constant here rather than a board trait
-        // method.
+        // The latch write window comes from the board profile (legacy
+        // `Latch_Init`'s `adr0` / `adr1`). The four migrated boards all report
+        // `$8000-$FFFF`; the rest of the family does not.
+        let (adr0, adr1) = self.board.write_window();
         plan.push(PlanOp::new(
             OpKind::InstallWrite,
             crate::plan::HANDLER_LATCH_WRITE,
-            0x8000,
-            0xFFFF,
+            adr0,
+            adr1,
         ))?;
         Ok(())
     }
@@ -452,6 +485,90 @@ mod tests {
 
     fn op_kinds(plan: &Plan) -> Vec<u8> {
         plan.as_slice().iter().map(|o| o.kind).collect()
+    }
+
+    // -- board profile ------------------------------------------------------
+
+    /// The four shipped boards' profiles are pinned here, because the frozen
+    /// fingerprint depends on every op the core emits for them.
+    #[test]
+    fn every_shipped_board_reports_the_window_and_init_legacy_passes() {
+        for board in [Board::Uxrom, Board::Cnrom, Board::Axrom, Board::Cprom] {
+            let b = board.instance();
+            assert_eq!(b.write_window(), (0x8000, 0xFFFF), "{board:?} window");
+            assert_eq!(b.latch_init(), 0, "{board:?} init");
+        }
+    }
+
+    /// A board the crate does not ship, with a window and an init value none of
+    /// the four real boards uses. It exists so the core's use of the profile
+    /// is observable: if `power()` ever went back to hardcoding `$8000-$FFFF`
+    /// or `init = 0`, this test goes red.
+    struct WindowedBoard;
+
+    impl LatchBoard for WindowedBoard {
+        fn mapper_number(&self) -> u32 {
+            240
+        }
+
+        fn state_mirror_byte(&self, _mirror_raw: u32) -> u8 {
+            0x00
+        }
+
+        fn state_wram_bytes(&self, _spec: &LatchSpec) -> (u8, u8) {
+            (0, 0)
+        }
+
+        fn default_wram(&self) -> bool {
+            false
+        }
+
+        fn supports_bus_conflict(&self) -> bool {
+            false
+        }
+
+        fn write_window(&self) -> (u32, u32) {
+            (0x6000, 0x7FFF)
+        }
+
+        fn latch_init(&self) -> u8 {
+            0xFF
+        }
+
+        fn sync(&self, _latche: u8, plan: &mut Plan) -> Result<(), PlanFull> {
+            plan.push(PlanOp::new(OpKind::SetPrg32, 0, 0x8000, 0))?;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_core_honours_the_board_write_window_and_init_value() {
+        let mut latch = Latch::with_test_board(Box::new(WindowedBoard), spec(0));
+        let mut plan = Plan::new();
+        latch.power(&mut plan).expect("power must succeed");
+
+        // The latch byte resets to the board's own init value.
+        assert_eq!(latch.latche(), 0xFF);
+
+        // The last op installs the latch write handler on the board's window.
+        let last = plan.as_slice()[plan.len as usize - 1];
+        assert_eq!(last.kind, OpKind::InstallWrite as u8);
+        assert_eq!(last.aux, crate::plan::HANDLER_LATCH_WRITE);
+        assert_eq!((last.a, last.b), (0x6000, 0x7FFF));
+    }
+
+    /// The write path keeps the profile's window too: a write through the
+    /// handler re-applies the board's own mapping, and the window itself is
+    /// installed once, at power.
+    #[test]
+    fn a_write_after_power_keeps_the_boards_init_value_out_of_the_mapping() {
+        let mut latch = Latch::with_test_board(Box::new(WindowedBoard), spec(0));
+        let mut plan = Plan::new();
+        latch.power(&mut plan).expect("power must succeed");
+        latch.write(0x6000, 0x12, 0x00, &mut plan).expect("write");
+        assert_eq!(latch.latche(), 0x12);
+        // No write window op is re-emitted: the mapping ops only.
+        assert_eq!(op_kinds(&plan), vec![OpKind::SetPrg32 as u8]);
     }
 
     // -- board resolution ---------------------------------------------------

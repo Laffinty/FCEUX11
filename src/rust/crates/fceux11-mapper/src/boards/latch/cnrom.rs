@@ -63,6 +63,16 @@ impl LatchBoard for Cnrom {
         true
     }
 
+    /// Legacy `CNROM_Init` passes `adr0 = 0x8000`, `adr1 = 0xFFFF`.
+    fn write_window(&self) -> (u32, u32) {
+        (0x8000, 0xFFFF)
+    }
+
+    /// Legacy `CNROM_Init` passes `init = 0`.
+    fn latch_init(&self) -> u8 {
+        0
+    }
+
     fn sync(&self, latche: u8, plan: &mut Plan) -> Result<(), PlanFull> {
         plan.push(PlanOp::new(OpKind::SetChr8, 0, 0, latche as u32))?;
         plan.push(PlanOp::new(OpKind::SetPrg32, 0, 0x8000, 0))?;

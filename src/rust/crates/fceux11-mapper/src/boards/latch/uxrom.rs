@@ -81,6 +81,16 @@ impl LatchBoard for Uxrom {
         true
     }
 
+    /// Legacy `UNROM_Init` passes `adr0 = 0x8000`, `adr1 = 0xFFFF`.
+    fn write_window(&self) -> (u32, u32) {
+        (0x8000, 0xFFFF)
+    }
+
+    /// Legacy `UNROM_Init` passes `init = 0`.
+    fn latch_init(&self) -> u8 {
+        0
+    }
+
     fn sync(&self, latche: u8, plan: &mut Plan) -> Result<(), PlanFull> {
         plan.push(PlanOp::new(OpKind::SetPrg16, 0, 0x8000, latche as u32))?;
         // `~0` is reproduced as a u32 bit pattern; the C++ side masks it with
