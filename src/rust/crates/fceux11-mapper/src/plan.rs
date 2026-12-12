@@ -47,6 +47,14 @@ pub enum OpKind {
     InstallWrite = 12,
     /// `FCEU_CheatAddRAM(a /*pages*/, b /*addr*/)`
     CheatRam = 13,
+    /// `setchr8r(aux /*chip*/, b /*bank*/)` — the 8 KiB CHR window of a chip
+    /// other than the default, with no address argument.
+    ///
+    /// Added by P3-0 前置 A. It is the one engine call the remaining datalatch
+    /// boards need that the original 13 kinds could not express (mapper 29's
+    /// `M29Sync` is the only one in this family), and the "no legacy islands"
+    /// rule leaves no room for keeping that board on the C++ side instead.
+    SetChr8r = 14,
 }
 
 /// Handler id for the shared C++ `CartBR` read handler.
@@ -206,6 +214,57 @@ mod tests {
         assert_eq!(OpKind::InstallRead as u8, 11);
         assert_eq!(OpKind::InstallWrite as u8, 12);
         assert_eq!(OpKind::CheatRam as u8, 13);
+        // P3-0 前置 A: the 14th kind. Numbering only ever grows.
+        assert_eq!(OpKind::SetChr8r as u8, 14);
+    }
+
+    /// The kinds must be exactly 1..=N with no gaps and no duplicates.
+    ///
+    /// The per-value assertions above pin each number; this one catches a new
+    /// kind that lands on an existing number or leaves a hole, which the
+    /// per-value list alone would not notice.
+    #[test]
+    fn the_op_kinds_are_contiguous_from_one() {
+        let all = [
+            OpKind::SetPrg8,
+            OpKind::SetPrg8r,
+            OpKind::SetPrg16,
+            OpKind::SetPrg32,
+            OpKind::SetChr1,
+            OpKind::SetChr4,
+            OpKind::SetChr8,
+            OpKind::SetMirror,
+            OpKind::SetMirrorW,
+            OpKind::SetNtaMem,
+            OpKind::InstallRead,
+            OpKind::InstallWrite,
+            OpKind::CheatRam,
+            OpKind::SetChr8r,
+        ];
+        let mut seen: Vec<u8> = all.iter().map(|k| *k as u8).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (1u8..=14).collect::<Vec<u8>>());
+    }
+
+    /// `MAX_PLAN_OPS` headroom, rechecked after 前置 A added a kind.
+    ///
+    /// The op-table size and the plan capacity are independent — adding a kind
+    /// does not make a plan longer — but the largest plan any datalatch board
+    /// emits is what the bound has to cover. P0 measured 8 for the 26 boards
+    /// still on the C++ side; mapper 29's `M29Sync` emits 4 and its power plan
+    /// adds 4, so 8 + the new kind's own op stays far below the bound.
+    #[test]
+    fn the_plan_capacity_still_has_headroom() {
+        let mut plan = Plan::new();
+        for i in 0..8u32 {
+            plan.push(PlanOp::new(OpKind::SetPrg16, 0, 0x8000, i))
+                .expect("8 ops fit");
+        }
+        // One more, the largest shape any board in this family can reach.
+        plan.push(PlanOp::new(OpKind::SetChr8r, 0, 0, 1))
+            .expect("a 9th op still fits");
+        assert_eq!(plan.len as usize, 9);
+        assert!(MAX_PLAN_OPS >= 16);
     }
 
     #[test]
@@ -246,6 +305,7 @@ mod tests {
             ("FCEUX11_MAPPER_OP_INSTALL_READ", OpKind::InstallRead as u32),
             ("FCEUX11_MAPPER_OP_INSTALL_WRITE", OpKind::InstallWrite as u32),
             ("FCEUX11_MAPPER_OP_CHEAT_RAM", OpKind::CheatRam as u32),
+            ("FCEUX11_MAPPER_OP_SETCHR8R", OpKind::SetChr8r as u32),
             ("FCEUX11_MAPPER_HANDLER_CART_BR", HANDLER_CART_BR as u32),
             ("FCEUX11_MAPPER_HANDLER_CART_BW", HANDLER_CART_BW as u32),
             (

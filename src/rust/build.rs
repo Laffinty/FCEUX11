@@ -280,6 +280,7 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_OP_INSTALL_READ 11\n");
     output.push_str("#define FCEUX11_MAPPER_OP_INSTALL_WRITE 12\n");
     output.push_str("#define FCEUX11_MAPPER_OP_CHEAT_RAM 13\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR8R 14\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BR 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BW 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_LATCH_WRITE 1\n");

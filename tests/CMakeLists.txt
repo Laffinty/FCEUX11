@@ -220,6 +220,17 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_init_failure_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # mapper Rust P3-0 前置 A — the 14th op kind (setchr8r). No board uses it
+    # until P3 migrates mapper 29, so this drives the executor directly with a
+    # hand-built plan instead of leaving the case untested.
+    fceux11_add_test_executable(fceux11_mapper_op_setchr8r_test
+        f11qa/boards/mapper_op_setchr8r_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_op_setchr8r_test
+             COMMAND fceux11_mapper_op_setchr8r_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # ROM regression test (v0.2.15 / v0.3.0) — migrated to Rust
     # (f11qa_rom_regression_runner, Task 1 / C-2). The C++ harness
     # rom_regression_test.cpp was deleted after Rust parity: 12 shared
