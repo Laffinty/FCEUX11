@@ -1054,4 +1054,261 @@ mod tests {
         assert!(!latch.wram_ptr().is_null());
         assert_eq!(latch.wram_len(), WRAM_SIZE as u32);
     }
+
+    // ---------------------------------------------------------------------
+    // P3 mapping lock (2026-12-13)
+    // ---------------------------------------------------------------------
+    //
+    // Why this exists. The C++ fingerprint's PRG dimension was blind: the
+    // `dup_program` ROM builder filled every 16 KiB bank with the same bytes,
+    // so a wrong `setprg16` / `setprg32` bank could not turn it red. Proved
+    // on 2026-12-13 — mapper 86's `latch_init` 0xFF -> 0x00, which moves the
+    // power-time PRG bank, left all 615 fingerprint assertions green.
+    //
+    // The fingerprint now fills each bank differently, but its expected
+    // values had to be re-captured, and there is no legacy binary left to
+    // capture from, so that capture is this implementation describing itself:
+    // it guards against **future drift**, it does not prove the migration.
+    //
+    // This table is the other half, and it is the one that proves the
+    // migration: every P3 board's mapping decisions, transcribed by hand from
+    // the legacy `*Sync` bodies in `src/boards/datalatch.cpp` as of `0908283`
+    // (the commit before P3 (1)). Read a row against that file line by line.
+    // It is a transcription, not a recording, and it is deliberately written
+    // out in full rather than derived from the profile table.
+    //
+    // Op encoding, as (kind, aux, a, b):
+    //    2  setprg8r(aux = chip, a = addr, b = bank)
+    //    3  setprg16(a, b)        4  setprg32(a, b)
+    //    6  setchr4(a, b)         7  setchr8(a = 0, b = bank)
+    //    8  setmirror(a = mode)  14  setchr8r(aux = chip, b = bank)
+    //   11  install_read(aux, a..b)   12  install_write(handler, a..b)
+    //   13  cheat_ram(a = KiB, b = 0x6000)
+    type Op = (u8, u8, u32, u32);
+
+    const LAST: u32 = !0u32; // legacy `~0`: the engine masks it against PRG size
+
+    #[test]
+    fn the_p3_boards_map_exactly_as_the_legacy_sync_bodies_do() {
+        // (board, latch write window, wram, plan at power (latche = init),
+        //  plan after one write of 0xA5)
+        let table: [(u32, (u32, u32), bool, &[Op], &[Op]); 26] = [
+            // M8Sync: setprg16(0x8000, latche >> 3); setprg16(0xc000, 1); setchr8(latche & 3)
+            (8, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, 1), (7, 0, 0, 0)],
+             &[(3, 0, 0x8000, 20), (3, 0, 0xC000, 1), (7, 0, 0, 1)]),
+            // M11Sync: setprg32(0x8000, latche & 0xF); setchr8(latche >> 4)
+            (11, (0x8000, 0xFFFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0)],
+             &[(4, 0, 0x8000, 5), (7, 0, 0, 10)]),
+            // M29Sync: setprg16(0x8000, (latche & 0x1C) >> 2); setprg16(0xc000, ~0);
+            //          setchr8r(0, latche & 3); setprg8r(0x10, 0x6000, 0)
+            (29, (0x8000, 0xFFFF), true,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, LAST), (14, 0, 0, 0), (2, 0x10, 0x6000, 0)],
+             &[(3, 0, 0x8000, 1), (3, 0, 0xC000, LAST), (14, 0, 0, 1), (2, 0x10, 0x6000, 0)]),
+            // M38Sync: setprg32(0x8000, latche & 3); setchr8(latche >> 2)
+            (38, (0x7000, 0x7FFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0)],
+             &[(4, 0, 0x8000, 1), (7, 0, 0, 41)]),
+            // MHROMSync: setprg32(0x8000, latche >> 4); setchr8(latche & 0xF)
+            (66, (0x8000, 0xFFFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0)],
+             &[(4, 0, 0x8000, 10), (7, 0, 0, 5)]),
+            // M70Sync: setprg16(0x8000, latche >> 4); setprg16(0xc000, ~0); setchr8(latche & 0xf)
+            (70, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, LAST), (7, 0, 0, 0)],
+             &[(3, 0, 0x8000, 10), (3, 0, 0xC000, LAST), (7, 0, 0, 5)]),
+            // M78Sync (submapper 0 => MI_0 + bit):
+            //   setprg16(0x8000, latche & 7); setprg16(0xc000, ~0);
+            //   setchr8(latche >> 4); setmirror(MI_0 + ((latche >> 3) & 1))
+            (78, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, LAST), (7, 0, 0, 0), (8, 0, 2, 0)],
+             &[(3, 0, 0x8000, 5), (3, 0, 0xC000, LAST), (7, 0, 0, 10), (8, 0, 2, 0)]),
+            // M86Sync: setprg32(0x8000, (latche >> 4) & 3);
+            //          setchr8((latche & 3) | ((latche >> 4) & 4))     [init = ~0]
+            (86, (0x6000, 0x6FFF), false,
+             &[(4, 0, 0x8000, 3), (7, 0, 0, 7)],
+             &[(4, 0, 0x8000, 2), (7, 0, 0, 1)]),
+            // M87Sync: setprg32(0x8000, 0); setchr8(((latche >> 1) & 1) | ((latche << 1) & 2))
+            (87, (0x6000, 0xFFFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 3)],
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 2)]),
+            // M89Sync: setprg16(0x8000, (latche >> 4) & 7); setprg16(0xc000, ~0);
+            //          setchr8((latche & 7) | ((latche >> 4) & 8));
+            //          setmirror(MI_0 + ((latche >> 3) & 1))
+            (89, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, LAST), (7, 0, 0, 0), (8, 0, 2, 0)],
+             &[(3, 0, 0x8000, 2), (3, 0, 0xC000, LAST), (7, 0, 0, 13), (8, 0, 2, 0)]),
+            // SSUNROMSync: setprg16(0x8000, latche >> 4); setprg16(0xc000, ~0); setchr8(0)
+            (93, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, LAST), (7, 0, 0, 0)],
+             &[(3, 0, 0x8000, 10), (3, 0, 0xC000, LAST), (7, 0, 0, 0)]),
+            // M94Sync: setprg16(0x8000, latche >> 2); setprg16(0xc000, ~0); setchr8(0)
+            (94, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, LAST), (7, 0, 0, 0)],
+             &[(3, 0, 0x8000, 41), (3, 0, 0xC000, LAST), (7, 0, 0, 0)]),
+            // M97Sync: setchr8(0); setprg16(0x8000, ~0); setprg16(0xc000, latche & 15);
+            //          switch (latche >> 6) { 0: none, 1: MI_H, 2: MI_V, 3: none }
+            //          setchr8(((latche >> 1) & 1) | ((latche << 1) & 2))
+            //   init ~0 => latche >> 6 == 3, i.e. no mirror op at all
+            (97, (0x8000, 0xFFFF), false,
+             &[(7, 0, 0, 0), (3, 0, 0x8000, LAST), (3, 0, 0xC000, 15), (7, 0, 0, 3)],
+             &[(7, 0, 0, 0), (3, 0, 0x8000, LAST), (3, 0, 0xC000, 5), (8, 0, 1, 0), (7, 0, 0, 2)]),
+            // M101Sync: setprg32(0x8000, 0); setchr8(latche)          [init = ~0]
+            (101, (0x6000, 0x7FFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0xFF)],
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0xA5)]),
+            // M107Sync: setprg32(0x8000, (latche >> 1) & 3); setchr8(latche & 7)   [init = ~0]
+            (107, (0x8000, 0xFFFF), false,
+             &[(4, 0, 0x8000, 3), (7, 0, 0, 7)],
+             &[(4, 0, 0x8000, 2), (7, 0, 0, 5)]),
+            // M113Sync: setprg32(0x8000, (latche >> 3) & 7);
+            //           setchr8(((latche >> 3) & 8) | (latche & 7));   (setmirror commented out)
+            (113, (0x4100, 0x7FFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0)],
+             &[(4, 0, 0x8000, 4), (7, 0, 0, 5)]),
+            // Mapper140 = MHROMSync with window 0x6000-0x7FFF
+            (140, (0x6000, 0x7FFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0)],
+             &[(4, 0, 0x8000, 10), (7, 0, 0, 5)]),
+            // Mapper144 = M11Sync with window 0x8001-0xFFFF
+            (144, (0x8001, 0xFFFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0)],
+             &[(4, 0, 0x8000, 5), (7, 0, 0, 10)]),
+            // M152Sync: setprg16(0x8000, (latche >> 4) & 7); setprg16(0xc000, ~0);
+            //           setchr8(latche & 0xf); setmirror(MI_0 + ((latche >> 7) & 1))
+            (152, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, LAST), (7, 0, 0, 0), (8, 0, 2, 0)],
+             &[(3, 0, 0x8000, 2), (3, 0, 0xC000, LAST), (7, 0, 0, 5), (8, 0, 3, 0)]),
+            // M180Sync: setprg16(0x8000, 0); setprg16(0xc000, latche); setchr8(0)
+            //           (the latch byte is used unmasked, as legacy does)
+            (180, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, 0), (7, 0, 0, 0)],
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, 0xA5), (7, 0, 0, 0)]),
+            // M184Sync: setchr4(0x0000, latche); setchr4(0x1000, latche >> 4); setprg32(0x8000, 0)
+            (184, (0x6000, 0x7FFF), false,
+             &[(6, 0, 0x0000, 0), (6, 0, 0x1000, 0), (4, 0, 0x8000, 0)],
+             &[(6, 0, 0x0000, 0xA5), (6, 0, 0x1000, 10), (4, 0, 0x8000, 0)]),
+            // M203Sync: setprg16(0x8000, (latche >> 2) & 3); setprg16(0xC000, (latche >> 2) & 3);
+            //           setchr8(latche & 3)  -- both PRG windows follow the same bank
+            (203, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, 0), (7, 0, 0, 0)],
+             &[(3, 0, 0x8000, 1), (3, 0, 0xC000, 1), (7, 0, 0, 1)]),
+            // M240Sync: setprg8r(0x10, 0x6000, 0); setprg32(0x8000, latche >> 4);
+            //           setchr8(latche & 0xF)
+            (240, (0x4020, 0x5FFF), true,
+             &[(2, 0x10, 0x6000, 0), (4, 0, 0x8000, 0), (7, 0, 0, 0)],
+             &[(2, 0x10, 0x6000, 0), (4, 0, 0x8000, 10), (7, 0, 0, 5)]),
+            // M241Sync: setchr8(0); setprg8r(0x10, 0x6000, 0);
+            //           latche & 0x80 ? setprg32(0x8000, latche | 8) : setprg32(0x8000, latche)
+            (241, (0x8000, 0xFFFF), true,
+             &[(7, 0, 0, 0), (2, 0x10, 0x6000, 0), (4, 0, 0x8000, 0)],
+             &[(7, 0, 0, 0), (2, 0x10, 0x6000, 0), (4, 0, 0x8000, 0xAD)]),
+            // BMCA65ASSync, 0xA5 has bit 6 clear (0xA5 = 1010_0101) so it takes
+            // the two 16 KiB windows:
+            //   setprg16(0x8000, ((latche & 0x30) >> 1) | (latche & 7));
+            //   setprg16(0xC000, ((latche & 0x30) >> 1) | 7); setchr8(0);
+            //   latche & 0x80 ? setmirror(MI_0 + ((latche >> 5) & 1))
+            //                 : setmirror(((latche >> 3) & 1) ^ 1)
+            (300, (0x8000, 0xFFFF), false,
+             &[(3, 0, 0x8000, 0), (3, 0, 0xC000, 7), (7, 0, 0, 0), (8, 0, 1, 0)],
+             &[(3, 0, 0x8000, 21), (3, 0, 0xC000, 23), (7, 0, 0, 0), (8, 0, 3, 0)]),
+            // BMC11160Sync: bank = (latche >> 4) & 7; setprg32(0x8000, bank);
+            //               setchr8((bank << 2) | (latche & 3)); setmirror((latche >> 7) & 1)
+            (301, (0x8000, 0xFFFF), false,
+             &[(4, 0, 0x8000, 0), (7, 0, 0, 0), (8, 0, 0, 0)],
+             &[(4, 0, 0x8000, 2), (7, 0, 0, 9), (8, 0, 1, 0)]),
+        ];
+
+        for (code, (adr0, adr1), wram, at_power, after_write) in table {
+            let mut latch = Latch::new(spec(code)).expect("known board");
+            assert_eq!(latch.has_wram(), wram, "board {code}: wram window");
+
+            // LatchPower: sync first, then the read/write windows, then the
+            // latch write window (datalatch.cpp:47-58).
+            let mut expected: Vec<Op> = at_power.to_vec();
+            if wram {
+                expected.extend_from_slice(&[
+                    (11, 0, 0x6000, 0xFFFF),
+                    (12, 0, 0x6000, 0x7FFF),
+                    (13, 0, 8, 0x6000),
+                ]);
+            } else {
+                expected.push((11, 0, 0x8000, 0xFFFF));
+            }
+            expected.push((12, 1, adr0, adr1));
+
+            let mut plan = Plan::new();
+            latch.power(&mut plan).unwrap();
+            assert_eq!(ops(&plan), expected, "board {code}: power plan");
+
+            let mut plan = Plan::new();
+            latch.write(0x0000, 0xA5, 0, &mut plan).unwrap();
+            assert_eq!(
+                ops(&plan),
+                after_write.to_vec(),
+                "board {code}: plan after writing 0xA5"
+            );
+        }
+    }
+
+    /// The four boards whose `*Sync` has a real branch, at the branch the
+    /// 0xA5 row above does not reach. Same legacy source as the table.
+    #[test]
+    fn the_conditional_sync_branches_follow_legacy() {
+        // M78Sync: `submapper == 3` passes the raw bit, everything else adds MI_0.
+        for (submapper, mode) in [(0u8, 3u32), (3, 1)] {
+            let mut sp = spec(78);
+            sp.submapper = submapper;
+            let mut latch = Latch::new(sp).expect("board 78");
+            let mut plan = Plan::new();
+            latch.write(0x0000, 0x08, 0, &mut plan).unwrap();
+            assert_eq!(
+                ops(&plan),
+                vec![
+                    (3, 0, 0x8000, 0),
+                    (3, 0, 0xC000, LAST),
+                    (7, 0, 0, 0),
+                    (8, 0, mode, 0)
+                ],
+                "board 78, submapper {submapper}"
+            );
+        }
+
+        // M97Sync: `latche >> 6 == 1` is MI_H (mode 0), 2 is MI_V, 3 emits nothing.
+        let mut latch = Latch::new(spec(97)).expect("board 97");
+        let mut plan = Plan::new();
+        latch.write(0x0000, 0x45, 0, &mut plan).unwrap();
+        assert_eq!(
+            ops(&plan),
+            vec![
+                (7, 0, 0, 0),
+                (3, 0, 0x8000, LAST),
+                (3, 0, 0xC000, 5),
+                (8, 0, 0, 0),
+                (7, 0, 0, 2)
+            ],
+            "board 97: latche >> 6 == 1 is MI_H"
+        );
+
+        // M241Sync: a latch byte with bit 7 set maps `latche | 8`.
+        let mut latch = Latch::new(spec(241)).expect("board 241");
+        let mut plan = Plan::new();
+        latch.write(0x0000, 0x85, 0, &mut plan).unwrap();
+        assert_eq!(
+            ops(&plan),
+            vec![(7, 0, 0, 0), (2, 0x10, 0x6000, 0), (4, 0, 0x8000, 0x8D)],
+            "board 241: latche & 0x80 maps latche | 8"
+        );
+
+        // BMCA65ASSync: bit 6 set (0x45) takes the 32 KiB branch instead.
+        let mut latch = Latch::new(spec(300)).expect("board 300");
+        let mut plan = Plan::new();
+        latch.write(0x0000, 0x45, 0, &mut plan).unwrap();
+        assert_eq!(
+            ops(&plan),
+            vec![(4, 0, 0x8000, 2), (7, 0, 0, 0), (8, 0, 1, 0)],
+            "board 300: bit 6 set takes the 32 KiB branch"
+        );
+    }
 }
