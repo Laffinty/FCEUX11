@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.1</title>
-<meta name="description" content="FCEUX11 v2.1.1 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다." />
+<title>FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.2</title>
+<meta name="description" content="FCEUX11 v2.1.2 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 표준 UNIF 카트리지의 로딩 경로를 수정하고 datalatch 계열 mapper 26종을 Rust로 이전했으며, 외부 동작은 바이트 단위로 동일합니다." />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.1" />
-<meta property="og:description" content="FCEUX11 v2.1.1 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다." />
+<meta property="og:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.2" />
+<meta property="og:description" content="FCEUX11 v2.1.2 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 표준 UNIF 카트리지의 로딩 경로를 수정하고 datalatch 계열 mapper 26종을 Rust로 이전했으며, 외부 동작은 바이트 단위로 동일합니다." />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/ko/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="ko_KR" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.1" />
-<meta name="twitter:description" content="FCEUX11 v2.1.1 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다." />
+<meta name="twitter:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.2" />
+<meta name="twitter:description" content="FCEUX11 v2.1.2 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 표준 UNIF 카트리지의 로딩 경로를 수정하고 datalatch 계열 mapper 26종을 Rust로 이전했으며, 외부 동작은 바이트 단위로 동일합니다." />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.1 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다.",
-  "softwareVersion":"2.1.1",
+  "description":"FCEUX11 v2.1.2 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 표준 UNIF 카트리지의 로딩 경로를 수정하고 datalatch 계열 mapper 26종을 Rust로 이전했으며, 외부 동작은 바이트 단위로 동일합니다.",
+  "softwareVersion":"2.1.2",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/ko/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.1</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.2</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">FCEUX 기반의 NES/Famicom 에뮬레이터, Windows 전용 최적화</span><br>정확한 코어, 현대적인 네이티브 경험, 12개 UI 언어 지원.</p>
     <div class="cta reveal">
@@ -208,29 +208,36 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">새 기능</div>
-      <h2>v2.1.1</h2>
-      <div class="sub">2026-12-12 릴리스 · UNROM / CNROM / ANROM / CPROM 네 가지 mapper를 Rust로 구현, 외부 동작은 바이트 단위로 동일</div>
+      <h2>v2.1.2</h2>
+      <div class="sub">2026-12-13 릴리스 · 표준 UNIF 카트리지 로딩 경로 수정. datalatch 계열 mapper 26종을 Rust로 이전했으며 외부 동작은 바이트 단위로 동일</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>매핑 결정을 Rust로 이전</h3>
-          <p>전원 인가 시와 레지스터 쓰기마다 PRG/CHR 윈도우와 미러링을 계산해 연산 목록을 만들고, C++ 실행기가 버스에 적용합니다. 기존 C++ 구현은 삭제되어 두 구현이 공존하지 않으며, Latch_Init을 공유하는 나머지 26개 mapper는 변경되지 않았습니다.</p>
+          <h3>UNIF 로딩 경로 수정</h3>
+          <p>표준 UNIF 파일의 PRG0 / CHR0 청크가 조용히 버려지고 있었습니다. NROM 계열은 “지원하지 않는 mapper”를 보고했고, 나머지 보드는 “로딩 성공” 상태로 검은 화면이었습니다. 이번에 레거시 기준으로 파싱을 바로잡아(청크 인덱스 처리, 범위 초과 판정, 실패 분기 포함) 카트리지가 올바르게 로딩됩니다. 보드 수준의 전원 인가·리셋·종료도 더 이상 mapper-0 포워더에 빼앗기지 않습니다. 기존에 정상 동작하던 UNIF에는 영향이 없습니다.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>동등성은 동결 핑거프린트로 고정</h3>
-          <p>이관 전에 기존 구현에서 동작 핑거프린트를 확보했습니다: 15개 케이스, 236개 단언. 버스 충돌, iNES 2.0과 구형 헤더의 두 초기화 분기, 두 배터리 저장 분기, RAMInitOption 세 단계, 저장 후 다시 불러오기를 다룹니다. mapper_latch_golden_test가 CI마다 모든 항목을 비교하며, 차이가 있으면 빌드가 실패합니다.</p>
+          <h3>datalatch 계열 Rust 이전</h3>
+          <p>mapper 2 / 3 / 7 / 13 외에 8 / 11 / 29 / 38 / 66 / 70 / 78 / 86 / 87 / 89 / 93 / 94 / 97 / 101 / 107 / 113 / 140 / 144 / 152 / 180 / 184 / 203 / 240 / 241 그리고 UNIF 전용 보드 두 종(A65AS, 11160)이 하나의 Rust 상태 머신으로 동작합니다. 보드 정의는 단일 파라미터 표, mapper마다 하나의 매핑 함수입니다. 기존 C++ 공유 구현(Latch_Init / LatchPower / LatchWrite / LatchClose / StateRestore 및 파일 스코프 정적 변수 10개)은 삭제되어 병행 구현이 남지 않았습니다.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">03</div>
         <div class="wn-text">
-          <h3>외부 동작 변경 없음</h3>
-          <p>화면, 세이브스테이트 바이트, 녹화, 기존 카트리지에 영향이 없으며 세이브와 배터리 세이브는 그대로 읽힙니다. 변경은 매핑 결정 계층에 한정되며, 읽기 핫 패스는 여전히 전부 C++에 있습니다.</p>
+          <h3>매핑 수준 동등성 검증</h3>
+          <p>기존 16개 지문 케이스는 모든 필드가 그대로입니다. 26개 케이스를 추가해 총 40 케이스 / 615 어설션이 되었습니다. 또한 레거시 소스를 기준으로 옮겨 적은 매핑 기대값 표를 두어 mapper별로 PRG / CHR 뱅크와 미러링 판단을 검증합니다. 매핑 계산이 틀리면 즉시 실패합니다.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">04</div>
+        <div class="wn-text">
+          <h3>수명 주기와 상태 본문 조정</h3>
+          <p>카트리지를 닫을 때 WRAM을 즉시 해제하지 않고 다음 로딩 시 해제합니다. 이전에 등록되지 않았던 mapper 번호 13개는 표준 등록과 17바이트 mapper 상태 본문을 갖게 됩니다. 이 상태 본문은 세이브스테이트에 기록되지 않으므로 세이브, 무비, 화면 바이트에 영향이 없습니다.</p>
         </div>
       </div>
 <div class="wn-cta reveal">

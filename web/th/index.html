@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.1</title>
-<meta name="description" content="FCEUX11 v2.1.1 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์" />
+<title>FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.2</title>
+<meta name="description" content="FCEUX11 v2.1.2 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้แก้เส้นทางการโหลดตลับ UNIF มาตรฐาน และย้ายตระกูล datalatch (26 mapper) ไป Rust โดยพฤติกรรมภายนอกไม่เปลี่ยนแม้แต่ไบต์เดียว" />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.1" />
-<meta property="og:description" content="FCEUX11 v2.1.1 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์" />
+<meta property="og:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.2" />
+<meta property="og:description" content="FCEUX11 v2.1.2 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้แก้เส้นทางการโหลดตลับ UNIF มาตรฐาน และย้ายตระกูล datalatch (26 mapper) ไป Rust โดยพฤติกรรมภายนอกไม่เปลี่ยนแม้แต่ไบต์เดียว" />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/th/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="th_TH" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.1" />
-<meta name="twitter:description" content="FCEUX11 v2.1.1 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์" />
+<meta name="twitter:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.2" />
+<meta name="twitter:description" content="FCEUX11 v2.1.2 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้แก้เส้นทางการโหลดตลับ UNIF มาตรฐาน และย้ายตระกูล datalatch (26 mapper) ไป Rust โดยพฤติกรรมภายนอกไม่เปลี่ยนแม้แต่ไบต์เดียว" />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.1 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์",
-  "softwareVersion":"2.1.1",
+  "description":"FCEUX11 v2.1.2 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้แก้เส้นทางการโหลดตลับ UNIF มาตรฐาน และย้ายตระกูล datalatch (26 mapper) ไป Rust โดยพฤติกรรมภายนอกไม่เปลี่ยนแม้แต่ไบต์เดียว",
+  "softwareVersion":"2.1.2",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/th/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.1</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.2</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows</span><br>ความแม่นยำดั้งเดิม ประสบการณ์เนทีฟยุคใหม่ รองรับ 12 ภาษา.</p>
     <div class="cta reveal">
@@ -208,29 +208,36 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">มีอะไรใหม่</div>
-      <h2>v2.1.1</h2>
-      <div class="sub">2026-12-12 · mapper ทั้งสี่ชนิด UNROM / CNROM / ANROM / CPROM เขียนด้วย Rust แล้ว โดยพฤติกรรมภายนอกเหมือนเดิมทุกไบต์</div>
+      <h2>v2.1.2</h2>
+      <div class="sub">เผยแพร่ 2026-12-13 · แก้ไขเส้นทางการโหลดตลับ UNIF มาตรฐาน; ตระกูล datalatch (26 mapper) ย้ายไป Rust พฤติกรรมภายนอกไม่เปลี่ยนแม้แต่ไบต์เดียว</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>ย้ายการตัดสินใจการแมปไปที่ Rust</h3>
-          <p>คำนวณหน้าต่าง PRG/CHR และการมิเรอร์ทั้งตอนเปิดเครื่องและทุกครั้งที่เขียนรีจิสเตอร์ ได้เป็นลำดับคำสั่ง แล้วให้ตัวประมวลผลฝั่ง C++ นำไปใช้กับบัส อิมพลีเมนเทชัน C++ เดิมถูกลบแล้ว ไม่มีสองอิมพลีเมนเทชันอยู่ร่วมกัน และ mapper อีก 26 ตัวที่ใช้ Latch_Init ร่วมกันไม่ถูกแก้ไข</p>
+          <h3>แก้ไขเส้นทางการโหลด UNIF</h3>
+          <p>ก่อนหน้านี้บล็อก PRG0 / CHR0 ของไฟล์ UNIF มาตรฐานถูกทิ้งอย่างเงียบ ๆ ทำให้บอร์ด NROM รายงานว่าไม่รองรับ mapper ส่วนบอร์ดอื่น “โหลดสำเร็จ” แต่จอดำ ตอนนี้การแยกไฟล์อ้างตามแนวเดิม (การคำนวณดัชนี chunk การตรวจสอบเกินช่วง และสาขาความล้มเหลว) ตลับเหล่านี้จึงโหลดได้ถูกต้อง และการจ่ายไฟ/รีเซ็ต/ปิดในระดับบอร์ดไม่ถูก forwarder ของ mapper 0 ยึดอีก ไฟล์ UNIF ที่ใช้งานได้อยู่แล้วไม่ได้รับผลกระทบ</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>ความเท่ากันถูกล็อกด้วยลายนิ้วมือแช่แข็ง</h3>
-          <p>ก่อนการย้ายได้เก็บลายนิ้วมือพฤติกรรมจากอิมพลีเมนเทชันเดิมไว้: 15 เคส 236 แอสเซอร์ชัน ครอบคลุมบัสคอนฟลิกต์ สองสาขาการเริ่มต้น (iNES 2.0 และเฮดเดอร์เดิม) สองสาขาการเซฟแบตเตอรี่ RAMInitOption สามระดับ และการเซฟแล้วโหลดกลับ mapper_latch_golden_test เทียบทุกฟิลด์ทุกครั้งที่ CI รัน หากมีความต่างจะทำให้บิลด์ล้มเหลว</p>
+          <h3>ตระกูล datalatch ย้ายไป Rust</h3>
+          <p>นอกจาก mapper 2 / 3 / 7 / 13 แล้ว mapper 8 / 11 / 29 / 38 / 66 / 70 / 78 / 86 / 87 / 89 / 93 / 94 / 97 / 101 / 107 / 113 / 140 / 144 / 152 / 180 / 184 / 203 / 240 / 241 และบอร์ดเฉพาะ UNIF สองตัว (A65AS, 11160) ใช้สถานะแมชชีน Rust ชุดเดียวกัน: ตารางพารามิเตอร์บอร์ดชุดเดียว หนึ่งฟังก์ชันแมปปิงต่อบอร์ด กลไก C++ ที่ใช้ร่วมกัน (Latch_Init / LatchPower / LatchWrite / LatchClose / StateRestore และสแตติกสิบตัว) ถูกลบออกทั้งหมด ไม่มีการทำงานซ้อนกัน</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">03</div>
         <div class="wn-text">
-          <h3>พฤติกรรมภายนอกไม่เปลี่ยน</h3>
-          <p>ภาพ ไบต์ของเซฟสเตต การบันทึก และคาร์ทริดจ์เดิมไม่ได้รับผลกระทบ เซฟและเซฟแบตเตอรี่ยังอ่านได้ตามปกติ การเปลี่ยนแปลงจำกัดอยู่ที่ชั้นการตัดสินใจการแมป ส่วนฮอตพาธการอ่านยังอยู่ที่ฝั่ง C++ ทั้งหมด</p>
+          <h3>ตรวจสอบความเท่าเทียมระดับการแมป</h3>
+          <p>เคสลายนิ้วมือเดิม 16 เคสไม่เปลี่ยนทุกฟิลด์ เพิ่มอีก 26 เคส รวมเป็น 40 เคส / 615 การยืนยัน พร้อมตารางค่าคาดหวังที่คัดลอกจากซอร์สเดิม ตรวจสอบการเลือกแบงก์ PRG / CHR และการตัดสินใจ mirror ของทุก mapper คำนวณผิดก็ล้มเหลวทันที</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">04</div>
+        <div class="wn-text">
+          <h3>ปรับวงจรชีวิตและเนื้อหาสถานะ</h3>
+          <p>การปิดตลับไม่ปล่อย WRAM ทันทีอีกต่อไป แต่ปล่อยตอนโหลดครั้งถัดไป หมายเลข mapper 13 หมายเลขที่เคยไม่ลงทะเบียนได้รับการลงทะเบียนมาตรฐานและเนื้อหาสถานะ 17 ไบต์ เนื้อหานี้ไม่ถูกเขียนลงเซฟสเตต เซฟ ภาพบันทึก และไบต์ภาพจึงไม่ได้รับผลกระทบ</p>
         </div>
       </div>
 <div class="wn-cta reveal">

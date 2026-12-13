@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — Émulateur NES/Famicom pour Windows · v2.1.1</title>
-<meta name="description" content="FCEUX11 v2.1.1 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels." />
+<title>FCEUX11 — Émulateur NES/Famicom pour Windows · v2.1.2</title>
+<meta name="description" content="FCEUX11 v2.1.2 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels. Cette version corrige le chemin de chargement des cartouches UNIF standard et fait passer la famille datalatch (26 mappers) en Rust, sans changement de comportement externe octet pour octet." />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — Émulateur NES/Famicom pour Windows · v2.1.1" />
-<meta property="og:description" content="FCEUX11 v2.1.1 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels." />
+<meta property="og:title" content="FCEUX11 — Émulateur NES/Famicom pour Windows · v2.1.2" />
+<meta property="og:description" content="FCEUX11 v2.1.2 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels. Cette version corrige le chemin de chargement des cartouches UNIF standard et fait passer la famille datalatch (26 mappers) en Rust, sans changement de comportement externe octet pour octet." />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/fr/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="fr_FR" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — Émulateur NES/Famicom pour Windows · v2.1.1" />
-<meta name="twitter:description" content="FCEUX11 v2.1.1 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels." />
+<meta name="twitter:title" content="FCEUX11 — Émulateur NES/Famicom pour Windows · v2.1.2" />
+<meta name="twitter:description" content="FCEUX11 v2.1.2 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels. Cette version corrige le chemin de chargement des cartouches UNIF standard et fait passer la famille datalatch (26 mappers) en Rust, sans changement de comportement externe octet pour octet." />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.1 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels.",
-  "softwareVersion":"2.1.1",
+  "description":"FCEUX11 v2.1.2 — émulateur NES/Famicom dérivé de FCEUX, optimisé pour Windows, désormais avec une émulation expérimentale de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 langues avec détection automatique, outils de débogage, éditeur TAS, scripts Lua et sauvegardes fiables. Le GBA est entièrement découplé du côté NES et en phase Beta ; sa précision continue d'être affinée à l'aide de tests matériels. Cette version corrige le chemin de chargement des cartouches UNIF standard et fait passer la famille datalatch (26 mappers) en Rust, sans changement de comportement externe octet pour octet.",
+  "softwareVersion":"2.1.2",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/fr/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.1</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.2</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">Émulateur NES/Famicom basé sur FCEUX, optimisé pour Windows</span><br>précision d'origine, expérience native moderne, 12 langues d'interface.</p>
     <div class="cta reveal">
@@ -208,29 +208,36 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">Nouveautés</div>
-      <h2>v2.1.1</h2>
-      <div class="sub">2026-12-12 · UNROM / CNROM / ANROM / CPROM réimplémentés en Rust ; comportement externe identique à l’octet près</div>
+      <h2>v2.1.2</h2>
+      <div class="sub">Sortie du 2026-12-13 · Chargement des cartouches UNIF standard corrigé ; la famille datalatch (26 mappers) passe en Rust, comportement externe identique octet pour octet</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Les décisions de mappage passent en Rust</h3>
-          <p>Les fenêtres PRG/CHR et la symétrie sont calculées à la mise sous tension et à chaque écriture de registre, produisant une séquence d’opérations qu’un exécuteur C++ applique au bus. L’ancienne implémentation C++ a été supprimée, il n’existe plus deux implémentations ; les 26 autres mappers partageant Latch_Init restent inchangés.</p>
+          <h3>Correction du chemin de chargement UNIF</h3>
+          <p>Les blocs PRG0 / CHR0 des fichiers UNIF standard étaient silencieusement ignorés : les cartes NROM signalaient un mapper non pris en charge, les autres « se chargeaient » sur un écran noir. L'analyse suit désormais les règles de l'ancienne implémentation — arithmétique de l'indice de chunk, contrôle de plage et branche d'échec compris —, ces cartouches se chargent correctement et la mise sous tension, la réinitialisation et la fermeture au niveau de la carte ne sont plus confisquées par un forwarder mapper 0. Les UNIF qui fonctionnaient déjà ne sont pas affectés.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>L’équivalence est verrouillée par une empreinte figée</h3>
-          <p>Avant la migration, une empreinte de comportement a été capturée depuis l’ancienne implémentation : 15 cas et 236 assertions, couvrant les conflits de bus, les deux branches d’initialisation (iNES 2.0 et ancien en-tête), les deux branches de sauvegarde sur batterie, trois niveaux de RAMInitOption et le cycle sauvegarde/chargement. mapper_latch_golden_test compare chaque champ à chaque exécution de CI ; toute dérive fait échouer la compilation.</p>
+          <h3>La famille datalatch passe en Rust</h3>
+          <p>Outre les mappers 2 / 3 / 7 / 13, les mappers 8 / 11 / 29 / 38 / 66 / 70 / 78 / 86 / 87 / 89 / 93 / 94 / 97 / 101 / 107 / 113 / 140 / 144 / 152 / 180 / 184 / 203 / 240 / 241 et les deux cartes réservées à l'UNIF (A65AS, 11160) partagent une même machine à états Rust : une seule table de paramètres de carte, une fonction de mapping par carte. Le mécanisme C++ partagé (Latch_Init / LatchPower / LatchWrite / LatchClose / StateRestore et dix variables statiques de fichier) est supprimé, sans implémentation parallèle.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">03</div>
         <div class="wn-text">
-          <h3>Aucun changement du comportement externe</h3>
-          <p>L’image, les octets des sauvegardes, les enregistrements et les cartouches existantes ne sont pas affectés ; les sauvegardes et les piles restent lisibles. La modification se limite à la couche de décision du mappage ; le chemin de lecture critique reste entièrement en C++.</p>
+          <h3>Équivalence vérifiée au niveau du mapping</h3>
+          <p>Les 16 cas d'empreinte existants sont inchangés champ par champ ; 26 nouveaux cas portent la suite à 40 cas et 615 assertions. Une table d'attentes, transcrite depuis le code d'origine, vérifie pour chaque mapper la sélection des banques PRG / CHR et la décision de miroir : tout calcul erroné échoue immédiatement.</p>
+        </div>
+      </div>
+      <div class="wn-item">
+        <div class="wn-num">04</div>
+        <div class="wn-text">
+          <h3>Ajustements de cycle de vie et de corps d'état</h3>
+          <p>La fermeture d'un cartouche ne libère plus immédiatement sa WRAM ; elle l'est au chargement suivant. Les 13 numéros de mapper jusque-là non enregistrés disposent maintenant d'une entrée standard et d'un corps d'état de 17 octets. Ce corps n'est pas écrit dans les sauvegardes d'état : sauvegardes, films et image restent identiques.</p>
         </div>
       </div>
 <div class="wn-cta reveal">
