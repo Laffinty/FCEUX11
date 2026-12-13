@@ -151,12 +151,20 @@ inline constexpr int FCEU_VERSION_MINOR = 1;
 // tests/fixtures/golden_mapper_latch_fingerprint.json (15 cases / 236
 // assertions, captured from the legacy implementation before deletion),
 // checked by mapper_latch_golden_test on every CI run.
+// v2.1.2 (2026-12-13): the rest of the datalatch family -- 24 more iNES
+// numbers (8 / 11 / 29 / 38 / 66 / 70 / 78 / 86 / 87 / 89 / 93 / 94 / 97 /
+// 101 / 107 / 113 / 140 / 144 / 152 / 180 / 184 / 203 / 240 / 241) plus the two
+// UNIF-only boards (A65AS / 11160) -- moved to the same Rust state machine, and
+// the shared C++ mechanism was deleted. The fingerprint grew to 40 cases / 615
+// assertions: the 16 pre-existing cases are byte-identical, and mapping
+// fidelity is additionally pinned by an op-level lock transcribed from the
+// legacy source. This release also fixes the standard UNIF loading path.
 //
 // NUMERIC follows the whole-version convention (20008 -> 20009 -> 20100 ->
-// 20101). It is an informational field in the FCSX movie header and the
+// 20101 -> 20102). It is an informational field in the FCSX movie header and the
 // recording header -- the readers never reject on it, so old saves and movies
 // stay readable.
-inline constexpr int FCEU_VERSION_PATCH = 1;
+inline constexpr int FCEU_VERSION_PATCH = 2;
 inline constexpr int FCEU_VERSION_TWEAK = 0;	// hotfix 计数；**不参与** NUMERIC
 
 inline constexpr int FCEU_VERSION_NUMERIC = (FCEU_VERSION_MAJOR * 10000) + (FCEU_VERSION_MINOR * 100) + FCEU_VERSION_PATCH;
@@ -164,7 +172,7 @@ inline constexpr int FCEU_VERSION_MAJOR_DECODE(int x) { return x / 10000; }
 inline constexpr int FCEU_VERSION_MINOR_DECODE(int x) { return (x / 100) % 100; }
 inline constexpr int FCEU_VERSION_PATCH_DECODE(int x) { return x % 100; }
 
-// v2.1.1 is a whole-version release => no hotfix suffix (the hotfix
+// v2.1.2 is a whole-version release => no hotfix suffix (the hotfix
 // counter convention is unchanged: only FCEU_HOTFIX_TAG carries it, and it
 // never enters FCEU_VERSION_NUMERIC).
 #define FCEU_HOTFIX_TAG ""
@@ -173,12 +181,12 @@ inline constexpr int FCEU_VERSION_PATCH_DECODE(int x) { return x % 100; }
 // (AviRecord.cpp) -- it is NOT the savestate/movie format version (that is
 // FCEU_VERSION_NUMERIC). It had drifted to "2.0.6" since the v2.0.7 cycle;
 // it is brought back in line with the version constants here.
-#define FCEU_VERSION_STRING "2.1.1" FCEU_HOTFIX_TAG " " FCEU_SUBVERSION_STRING FCEU_FEATURE_STRING FCEU_COMPILER
+#define FCEU_VERSION_STRING "2.1.2" FCEU_HOTFIX_TAG " " FCEU_SUBVERSION_STRING FCEU_FEATURE_STRING FCEU_COMPILER
 // ⚠️ This one is a HARDCODED string -- it does NOT follow
 // FCEU_VERSION_PATCH automatically. Bumping the patch constant alone leaves
 // the binary reporting the previous version (verified: the v2.0.8 bump
 // initially produced a binary still saying "v2.0.7").
-#define FCEU_DISPLAY_VERSION "v2.1.1" FCEU_HOTFIX_TAG
+#define FCEU_DISPLAY_VERSION "v2.1.2" FCEU_HOTFIX_TAG
 #define FCEU_NAME_AND_VERSION FCEU_NAME " " FCEU_DISPLAY_VERSION
 
 // FCEUX11 Contributors — Derivative work based on FCEUX

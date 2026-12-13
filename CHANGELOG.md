@@ -7,23 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-> ⚠️ **本段尚未随任何版本发布**（业主裁决 D5 = 先只入库、暂不发）。下面两条是**用户可见的
-> 行为变更**，发版时必须原样带出去。
+### Added
+
+- （暂无）
+
+## [2.1.2] — 2026-12-13
+
+> **已发布（2026-12-13）**：`src/version.h` 提升到 2.1.2（`FCEU_VERSION_PATCH` 1 → 2，NUMERIC **20102**），
+> `CMakeLists.txt` 的 `project(VERSION)` 同步为 2.1.2。该数值进 FCSX 存档头与 FM2 录像头，但两侧读取器
+> 只把它当**信息性字段**、从不拒绝比对 ⇒ **旧存档与旧录像照常可读**。tag `v2.1.2` 与 GitHub Release
+> 由 `release.yml` 手动 dispatch 创建。
+>
+> **本版主线**：**标准 UNIF 卡带装载路径修复**（用户可见，此前这批卡带装成"空卡"）+
+> **datalatch 一族 26 种 mapper 迁移至 Rust**（对外行为逐字节不变）。两处非字节可见的语义变化见下。
 
 ### Changed
 
 - **datalatch 一族整族迁移到 Rust**（专项计划
-  `docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md`）：mapper **2 / 3 / 7 / 13 /
-  8 / 11 / 29 / 38 / 66 / 70 / 78 / 86 / 87 / 89 / 93 / 94 / 97 / 101 / 107 / 113 / 140 / 144 / 152 /
-  180 / 184 / 203 / 240 / 241** 共 28 个 iNES 号，外加 UNIF-only 的 `A65AS` / `11160`，全部走同一条
-  Rust 状态机（`crates/fceux11-mapper`：一张 profile 表 + 每板一个 sync 函数）；
-  `src/boards/datalatch.cpp` 里那套共享机制（`Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` /
-  `StateRestore` 与十个文件级静态量）**已删除**，26 个 `*_Init` 只留作 `LatchRustInit` 蹦床。
-  **对外行为逐字节不变**：16 个迁移前用例的冻结指纹、`mapper_byte_diff` 175 案金标、mapper 0 指纹
-  全部零改动。两处**非字节可见**的语义变化：① 卡带 `Close` 不再释放 WRAM，改为下一次 init 时释放
-  （与已迁四板一致）；② 13 个此前在 A1 名单内、未注册的号（8 / 29 / 101 / 107 / 113 / 140 / 144 /
-  152 / 180 / 184 / 203 / 240 / 241）现在有了 `MapperEntry` 注册与 17 字节 mapper 状态体
-  （状态体不进存档，无用户可见影响）。
+  `docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md`）：本版新增 **24 个 iNES 号**
+  （**8 / 11 / 29 / 38 / 66 / 70 / 78 / 86 / 87 / 89 / 93 / 94 / 97 / 101 / 107 / 113 / 140 / 144 / 152 /
+  180 / 184 / 203 / 240 / 241**）+ UNIF-only 的 `A65AS` / `11160`；连同 v2.1.1 已迁的 2 / 3 / 7 / 13，
+  一族 **28 个 iNES 号 + 2 张 UNIF 板**全部走同一条 Rust 状态机（`crates/fceux11-mapper`：一张 profile 表
+  + 每板一个 sync 函数）；`src/boards/datalatch.cpp` 里那套共享机制（`Latch_Init` / `LatchPower` /
+  `LatchWrite` / `LatchClose` / `StateRestore` 与十个文件级静态量）**已删除**，26 个 `*_Init` 只留作
+  `LatchRustInit` 蹦床。**对外行为逐字节不变**：16 个既有的迁移前指纹用例逐字段零改动、
+  `mapper_byte_diff` 175 案金标零改动、mapper 0 指纹零改动；新增 26 个用例后指纹为 40 用例 / 615 断言。
+  两处**非字节可见**的语义变化：① 卡带 `Close` 不再释放 WRAM，改为下一次 init 时释放（与已迁四板一致）；
+  ② 13 个此前在 A1 名单内、未注册的号（8 / 29 / 101 / 107 / 113 / 140 / 144 / 152 / 180 / 184 / 203 /
+  240 / 241）现在有了 `MapperEntry` 注册与 17 字节 mapper 状态体（状态体不进存档，无用户可见影响）。
 - **UNIF 装载路径修复**（专项计划 `docs/history/plans/FCEUX11-UNIF装载器专项-构建计划-2026-12-12.md`）：
   **每一个标准 UNIF 文件的装载结果都变了** —— 此前标准 `PRG0`/`CHR0` chunk 会被**静默丢弃**，
   卡带装成"空卡"（NROM 系报误导性的 "UNIF mapper is not supported at all."，其余板"装载成功"
