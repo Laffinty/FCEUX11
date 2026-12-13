@@ -1,12 +1,14 @@
 # FCEUX11 — mapper Rust 移植：框架化与 datalatch 族收口 · 构建计划
 
-> **STATUS: 在途（2026-12-12 立项，r1 → r8）** —— **业主原则（r4）：Rust 迁移尽量不保留 legacy 代码**。
-> 由此 **P3 的出口从"迁 N 板"改为"整族清零"**（26/26 迁完 + `Latch_Init` 与共享静态量删除），
-> **P3 暂停**，直到两个前置完成：**前置 A** 扩 `setchr8r` op kind（**推翻 r2 的 Q2**，**已落地 r7**）·
-> **前置 B** UNIF 装载器专项（C 类两板可迁的前提，**未开始**）。
-> **P0 已收口**（§十 附录 A，r3）· **P1 已收口**（r5，五个提交）· **P2 已收口**（r6，两个提交）·
-> **P3-0 前置 A 已落地**（r7）· **P3-0 前置 B 已落地**（r8，另立专项计划，已归档）。
-> **⇒ 两个前置都已完成，P3 的阻塞条件已解除。P3 / P4 未开始。**
+> **STATUS: 已收口（2026-12-12 立项 r1 → 2026-12-13 r14；内容冻结，14 轮全部落地）** ——
+> **业主原则（r4）：Rust 迁移尽量不保留 legacy 代码**。由此 **P3 的出口从"迁 N 板"改为"整族清零"**
+> （26/26 迁完 + `Latch_Init` 与共享静态量删除）。
+> 两个硬前置：**前置 A** 扩 `setchr8r` op kind（**r7 落地**）· **前置 B** UNIF 装载器专项（**r8 落地**，另立计划并归档）。
+> **P0 ✅（r3）· P1 ✅（r5，五提交）· P2 ✅（r6，两提交）· P3-0 ✅（r7/r8）· P3 ✅（r9–r13）· P4 ✅（r14）。**
+> **终态实测**：`datalatch.cpp` 30 个 `LatchRustInit` 蹦床 / 30 条注册 / `Latch_Init(` = 0 ·
+> A1 名单 75 → 62 · `ctest -LE perf` **61/61** · latch 指纹 **40 用例 / 615 断言全绿** ·
+> mapper crate **104/0** · 175 案 byte-diff **169 pass / 6 skip / 0 fail**。
+> **版本号未动；未 push、未 tag、未发版**（须业主另行明示）。
 > **坐标口径**：`main` @ `4281c68`（v2.1.1 发布后）读码，2026-12-12 实测。
 > **前置成果**：mapper 0（NROM）随 **v2.1.0** 发布、datalatch 族四板（2/3/7/13）随 **v2.1.1** 发布；
 > 两次迁移的范式（零依赖叶子 crate + 冻结指纹 + 变异腿 + 唯一 C ABI 调用点）见
@@ -31,7 +33,7 @@
 |---|---|---|
 | **G1** | **框架收敛**：单一计划执行器 · 统一 C ABI · op/handler 常量进生成头 · board profile 扩展 · 共享指纹夹具库 | ~~两套执行器、两套 ABI、常量到不了 C++、夹具各写一份~~ ⇒ **r5 已收敛**（`mapper_rust_exec.*` + 唯一 `fceux11_mapper_*` + `golden_common.h`） |
 | **G2** | **失败语义与覆盖洞**：Rust 路径的 init 失败必须让装载失败（并修掉"失败标志只由 `NROM_Init` 清零"的连锁毒化）· `$6000` 写窗口 op 补断言 | ~~失败标志只写不读 / 只由一处清零；该 op 零覆盖~~ ⇒ **r6 已关闭**（唯一共享标志 + loader 入口清零 · W1 用例） |
-| **G3** | **datalatch 族整族清零（P3 暂停中）**：26 处 `Latch_Init` 调用**全部**迁到 Rust 并**注册为单一拓扑** ⇒ 删除 `Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` / `StateRestore` 与 8 个共享静态量。**出口是"legacy 清零"，不是"迁了多少板"**；**两个前置（§四 P3-0）未完成前不开工** | 26 处调用 / 24 个 sync 仍在 C++；其中 13 板在 v2.0.5 A1 名单内未注册 · **⚠️ r8 起两个前置都已完成，阻塞条件已解除**（本行"暂停中"已不成立） |
+| **G3** | **datalatch 族整族清零（✅ r9–r13 完成）**：26 处 `Latch_Init` 调用**全部**迁到 Rust 并**注册为单一拓扑** ⇒ 删除 `Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` / `StateRestore` 与 8 个共享静态量。**出口是"legacy 清零"，不是"迁了多少板"** | ✅ 终态实测：`datalatch.cpp` 内 `Latch_Init(` = **0**、共享静态量零命中、30 个蹦床 / 30 条注册（26 + 已迁四板）、A1 名单 **75 → 62**、`addrlatch.cpp` 零改动 |
 | **G4** | **不扩到别的家族**：addrlatch（需新 ABI 维度）· MMC3/MMC5（需定时/事件通道）· 一次性板（无耦合收益）**一律不动** | — |
 
 **成功长什么样**：
@@ -381,12 +383,43 @@ CI 同款两条 cargo **全 0 failed**（mapper 115/0 · GBA 隔离 303/0/20 ign
 **行为出口**：`mapper_byte_diff` **175 案全绿**（金标零改动）· `mapper_load_test` **全绿**（A1 名单已同步）·
 两份既有指纹 + 新指纹全绿 · `ctest -LE perf` 不回归。
 
+**收口（2026-12-13，r9–r13）—— 六个提交，全部本地提交、未 push**：
+
+| 提交 | 内容 |
+|---|---|
+| `7e0b385` | ① 26 板收敛为**一张 profile 表**（`boards/latch/profiles.rs`；四个 per-board 模块删除，sync 函数按板保留） |
+| `a439f7b` | ② A 类 11 板迁移（已注册、有金标）——寄存器 + 工作窗口 + `submapper` 全部走 profile |
+| `3ea95ba` | ③ B 类 13 板注册 + **A1 名单 75 → 62**（单一拓扑；`mapper_load_test` 的 S1/S2 同步） |
+| `2dc6b19` | ④ C 类 2 板（UNIF-only）入 Rust + **UNIF-only 注册通道**（`UnifMapperEntryRegister`：不进按号寻址的注册表，故 `find_mapper(300/301)` 仍返回 null） |
+| `e5e6c59` | ⑤ 删除整套 legacy 机制（`Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` / `StateRestore` + 十个文件级静态量）+ **G6 / G10 两条 Rust 守卫** |
+| `cba93e3` | ⑥ **26 板映射 op 级锁**（见 r11） |
+| `d784291` | ⑦ **指纹 PRG 维度修复 + 重捕获**（见 r12） |
+
+**终态门禁（2026-12-13，全量重建后实测）**：`ctest -LE perf` **61/61** · latch 指纹 **40 用例 / 615 断言 0 失败** ·
+mapper0 指纹 64/0 · `mapper_load_test` 10/10 · `unif_load_test` 26/0 · `mapper_byte_diff` **175 案 169 pass / 6 skip / 0 fail** ·
+mapper crate **104/0** · 许可证头 EXIT=0 · `tests/fixtures/golden_mapper/*.bin` 与 `golden_savestate_hashes.json` 零改动 ·
+`src/boards/addrlatch.cpp` 零改动。
+
+**两处语义变化（§2.8 第 4 条，已按 R8 显式记录）**：
+
+1. **Close 不再释放 WRAM** —— legacy `LatchClose` 在关闭卡带时释放 WRAM；迁移后 `info->Close` 由
+   `LatchRustClose` 承担，它**不**释放，WRAM 改为「下一次 `LatchRustInit` 先 `LatchRustReleaseContext`
+   再新建」时释放。**非字节可见**（与已迁四板一致）；差别只是进程内驻留时机。
+   ⚠️ `mapper_latch_rust.cpp` 里那句 "LatchClose never runs either" 指的是**UNIF 路径下的 Close 相位**，
+   不要读成"Close 从不被调用"。
+2. **A1 名单 75 → 62** —— 13 个号移出 `kUnregisteredBoardPowerMappers`；`mapper_load_test` 的 A1-S1
+   （分类完备）与 A1-S2（条件断言 `Power` 是 forwarder）**随代码同提交**同步。
+
 ### P4 · 判据与收口
 
 1. 产出**"下一家族是否值得迁"的判据表**：addrlatch 的三个前提（16 位 latch / 读处理器 op / Reset 相位）、
    MMC3/MMC5 的前提（定时与事件通道）——**只写判据，不动手**。
 2. 计划移入 `docs/history/plans/`（内容冻结）· `CHANGELOG.md` 记一段 · `AGENTS.md` 治理表加一行。
 3. **版本号不动**；push / tag / 发版须业主另行明示。
+
+**收口（r14，2026-12-13）**：判据表见 **§十一**；计划移入 `docs/history/plans/`（内容冻结）；
+`CHANGELOG.md` `[Unreleased]` 增 P3 段并修掉过期的「C 类两板仍未迁移」；`AGENTS.md` 治理表加一行、
+门禁基线同步（mapper crate 117 → **104**，见 §十一 末条）。
 
 ---
 
@@ -419,6 +452,7 @@ CI 同款两条 cargo **全 0 failed**（mapper 115/0 · GBA 隔离 303/0/20 ign
 | **G8** | 失败语义 | 锁：一次失败装载后，下一次装载必须成功；失败时 loader 必须判失败 |
 | **G9** | **单一拓扑**（r4 新增） | 迁到 Rust 的板**必须**在 `MapperEntry` 注册表里；`kUnregisteredBoardPowerMappers`（75 号名单）**不得**再含本族已迁号；`mapper_load_test` 的 A1-S1/S2 同步更新后全绿 |
 | **G10** | **不留 legacy 岛**（r4 新增） | 任一已迁板在 `src/` 下**不得**再有对应的 C++ sync / Cart 子类 / 板级 Power 实现 |
+| **G11** | **映射决策有独立锚**（r11 新增） | Rust 锁 `the_p3_boards_map_exactly_as_the_legacy_sync_bodies_do`：26 板 × (power, 一次 0xA5 写) 的期望 op，**手抄自** legacy `*Sync`；外加 `the_conditional_sync_branches_follow_legacy` 覆盖 78 `submapper` / 97 镜像开关 / 241 `latche|8` / 300 bit 6 四条真分支。**这条是"迁对了"的证据，指纹只是"没变"的证据** |
 
 ---
 
@@ -474,6 +508,12 @@ CI 同款两条 cargo **全 0 failed**（mapper 115/0 · GBA 隔离 303/0/20 ign
 | **r6** | 2026-12-12 | **P2 完成（失败语义与覆盖洞）**，两个提交本地提交、**未 push**：① `d72786f` —— 失败标志由「mapper 0 私有 + latch 私有且无人读」收敛为 `mapper_rust_exec` 里的**唯一**标志（`init_failed` / `clear_init_failed` / `set_init_failed`，`mapper0_rust.h` 的两个访问器改为转发 ⇒ loader 与 phase lock 的调用点一字未改）；**R23 修复**把清零放在两个 loader 的**入口**（`iNES_Init` / `InitializeBoard`）而不是每个板级 init 开头（**与本计划字面不同，理由见 §四 P2 的收口块**）；失败路径做成**可触发**（`FCEUX11_TEST_MAPPER_INIT_FAIL` 探针，每板每进程只触发一次）；新增 ctest 项 `mapper_init_failure_test`（58 → **59**）· ② `ff5fb3c` —— datalatch 指纹新增第 16 个用例 **W1**（CNROM + 写 `$6000` 的程序变体），指纹文件 **+24/−0 行纯追加**，15 个既有用例逐字段比对 **0 处差异**，断言数 236 → **252**。**终态门禁**：构建 exit 0 · `ctest -LE perf` **59/59** · mapper0 指纹 64/0 · latch 指纹 252/0 · phase 8/0 · `mapper_load_test` 10/10 · `mapper_init_failure_test` 8/0 · CI 同款两条 cargo 全 0 failed（mapper 115/0 · GBA 隔离 303/0/20 ignored）· 许可证头 EXIT=0 · 金标零改动。**三条变异腿全闭合**（M3 删 CartBW op ⇒ 250/2 且红点恰是 W1 · M4 latch 不再上报 ⇒ 7/1 · M5 去掉 loader 清零 ⇒ 4/4）。⇒ datalatch 计划的 §8.8（`$6000` 写窗口零覆盖）与 §8.9（init 失败不让装载失败）**两条登记项就此关闭**。**版本号未动；P3-0 / P3 / P4 未开始。** |
 | **r7** | 2026-12-12 | **P3-0 前置 A 落地（扩 `setchr8r` op kind）**，一个提交本地提交、**未 push**（`4c71ee2`，按计划要求**单独提交、单独评审**）：`OpKind::SetChr8r = 14`（`setchr8r(aux /*chip*/, b /*bank*/)`，无地址参数 —— 剩余 26 板里唯一超出原 13 kind 的引擎调用，即 mapper 29 的 `M29Sync`；「不留 legacy 岛」不允许把那块板留在 C++ 侧）· 生成头常量 +1 · 执行器 case + `static_assert` · 编号锁扩到 14 · 新增两条 Rust 锁（**1..=14 连续无洞无重号** · **`MAX_PLAN_OPS` 余量复核**：op 表变长不会让 plan 变长，8+1 op 仍装得下）。⚠️ **这个 kind 目前没有任何板在用**（mapper 29 要等 P3）⇒ 新增 ctest 项 `mapper_op_setchr8r_test`（59 → **60**）**直接驱动共享执行器**（手工注册两个 CHR chip + hand-built plan）：bank 跟随 `b`（`$0000-$1FFF` 八个槽全部跟随）· chip 跟随 `aux` · op 被施加而非拒绝 · 未知 kind 仍然硬错误并置共享失败标志（否则「被施加」可能只是「被忽略」）。**终态门禁**：构建 exit 0 · `ctest -LE perf` **60/60** · 指纹 64/0 与 252/0 · phase 8/0 · `mapper_load_test` 10/10 · 新锁 8/0 · CI 同款两条 cargo 全 0 failed（mapper 117/0 · GBA 隔离 303/0/20 ignored）· 许可证头 EXIT=0 · 金标与 `src/boards/` 零改动。**变异腿 M6**：执行器删掉该 case ⇒ **2/6**（所有「op 被施加」类断言全红，未知 kind 的两条仍绿）⇒ 还原后 8/0。**登记**：mapper 29 的真实指纹要到 P3 才会有，本前置只保证该 kind 的**契约与执行器**正确。**版本号未动；前置 B / P3 / P4 未开始（P3 仍被前置 B 卡住）。** |
 | **r8** | 2026-12-12 | **P3-0 前置 B 落地（UNIF 装载器专项）**，按本计划 §七 R10 的要求**另立计划**并已收口归档 `docs/history/plans/FCEUX11-UNIF装载器专项-构建计划-2026-12-12.md`（r1 取证 → r2 五项裁决 → r3 实施与收口），三个提交：P1+P2 `26cf53c`（解析器 8 条单测 + R21 修复legacy 口径 + C++ 魔数预检 + 仓内首个 `.unf` 夹具与 `unif_load_test`；formats crate **163/4 → 168/0**）·P3 `88d588a`（R22 按**真实板**建 cart —— 经两边逐字相同的 **Init 函数指针**解析，新增 `find_mapper_by_init`，**零手写映射表、不会漂移**；无条目**不建 cart**、不回落 mapper 0 · N1 清 `sboardname` 悬空 · N2 CHR-RAM 不再覆盖 `CHR0`；`unif_load_test` 6 → **14**）· 本轮收口。**门禁**：构建 exit 0 · ctest **61/61** · 指纹 64/0 与 252/0 · phase 8/0 · mapper_load_test 10/10 · unif_load_test 14/0 · CI 同款两条 cargo 全 0 failed · 许可证头 EXIT=0 · **tests/fixtures/ 与板文件零改动**（只动 `boards/registry.{h,cpp}`）· src/ines*.cpp 零改动。**变异腿**：U1/U2/U3 闭合（U2 ⇒ **10/4** 且暴露「修复前是静默用陈旧 mapper-0 上下文上电，比报错更糟」）· **U4（N1 还原）⇒ 14/0 不红（读已释放内存是 UB）⇒ 如实登记 N1 无确定性锚**。**N3–N10 登记不改**（含「iNES 全局量在 UNIF 路径缺失」，波及 8+ 板文件，另立小项）。**业主裁决 D5 = 先只入库、暂不发** ⇒ 该行为变更**尚未随任何版本发布**，见 CHANGELOG `[Unreleased]`。**⇒ 两个前置都已完成，P3 的阻塞条件解除。版本号未动；未 push、未 tag、未发版。** |
+| **r9** | 2026-12-13 | **P3 ①–④ 落地**（四个提交，本地、未 push）：① `7e0b385` 26 板收敛为**一张 profile 表**（`boards/latch/profiles.rs`，1010 行；四个 per-board 模块删除，sync 函数按板保留，窗口/初值/wram/状态体形状/总线冲突全部变成行数据）· ② `a439f7b` A 类 11 板迁移（已注册、有金标；38/93 的 16 字节 `StrategyA` 体逐字复刻）· ③ `3ea95ba` B 类 13 板注册 + **A1 名单 75 → 62**（单一拓扑；13 个号移出 `kUnregisteredBoardPowerMappers`）· ④ `2dc6b19` C 类 2 板入 Rust + **UNIF-only 注册通道**（新增 `UnifMapperEntryRegister`：独立列表，不进按号寻址的注册表 ⇒ `find_mapper(300/301)` 仍返回 null；`find_mapper_by_init` 扫两个列表）。⚠️ 本阶段**当时没有任何门禁读数与变异腿入档**（P3 的 ③⑤ 两项在文档层面为空），r10–r13 补齐。 |
+| **r10** | 2026-12-13 | **P3 ⑤ 落地**（`e5e6c59`）：删除 `Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` / `StateRestore` 与十个文件级静态量（`latche` / `latcheinit` / `bus_conflict` / `addrreg0` / `addrreg1` / `WSync` / `WRAM` / `WRAM_owner` / `WRAMSIZE` / `submapper`）—— `datalatch.cpp` 从 811 行降到 505 行，26 板全是 `LatchRustInit` 蹦床。配两条 Rust 守卫：**G6**（`datalatch.cpp` 不再出现 `Latch_Init(` 与那批静态量，`latche`/`submapper`/`bus_conflict` 按词边界判）· **G10**（`src/` 下不再有任何已迁板的 `static void *Sync(` 定义或 Cart 子类定义，注释里的历史提及不算——判"定义"不判"提到"）。⚠️ G6 的字面量清单只覆盖静态量与 `Latch_Init`，**不覆盖** `LatchPower/LatchWrite/LatchClose/StateRestore`；后者由 G10 的 sync/Cart 清单与人工 grep 覆盖（当前实测四者在 `datalatch.cpp` 零命中）。 |
+| **r11** | 2026-12-13 | **发现并实证指纹的 PRG 盲区，落 op 级锁**（`cba93e3`）。**盲区**：24 个 P3 用例走 `dup_program`，把同一段程序 + 同一套向量复制进**每一个** 16 KiB PRG bank，余下统一填 `0xEA` ⇒ 四个 bank **逐字节相同** ⇒ PRG 映射不可观测。**实证两条腿**：把 86 号 `latch_init` 0xFF → 0x00（power 期 PRG 从 bank1 变 bank0）⇒ **615/0 仍然全绿**（没红）；把 86 号写窗口改成 0x8000-0xFFFF ⇒ **612/3 变红**（红的是 latch 字节/状态体，不是映射）。**修法（改道，业主 2026-12-13 裁决）**：不重建 legacy（回退 16 文件 + 全量重编，代价与风险不成比例），改为**把参照降到映射决策层**——`the_p3_boards_map_exactly_as_the_legacy_sync_bodies_do`：26 板 × (power, 一次写 0xA5) 的期望 op **手抄自** `0908283:src/boards/datalatch.cpp` 的 `*Sync`，另加四条真分支锁。**写这张表当场抓出我三处手算错误**（78 的 `MI_0+1`、241 的 `0xA5&0x80 ⇒ |8`、300 的 bit6 判向），每次都是实现正确、legacy 源码印证 ⇒ 该锁可读、可评审、与实现无关。mapper crate 104/0。 |
+| **r12** | 2026-12-13 | **修 PRG 可观测性并重捕获**（`d784291`）。夹具 `dup_program` 的填充由常量 `0xEA` 改为 `kBankFill[b & 7]`——程序以 `BEQ *-0` 在自己的 20 字节内自旋，填充区永不执行，故可安全承载 bank 身份。**重捕获口径（关键）**：24 个 P3 用例的期望值**改为 Rust 自基线**（无 legacy 二进制可捕获），文件头**如实分写两段溯源源**：`U1..W1` 仍是 2026-12-08 的 **legacy 锚**，`M11..B241` 是 **2026-12-13 Rust 自基线（回归护栏）**，"迁对了"由 r11 的 op 级锁承担。**重捕获读数**：只有 `prg_power` / `prg_window` / `roundtrip` 三个字段变化、只发生在 24 个 P3 用例上（共 72 处）；`chr_*` / `win6000` / `mirror_*` / `state_body` / `frame_stream` / `last_frame` **零变化**；**16 个 pre-P3 用例逐字段零差异**（`prg_power == prg_window` 的巧合也一并消失：如 M86 由 `1B591FB9` 变为 power `B18E33F9` / window `B037946B`）。指纹 615/0 全绿。 |
+| **r13** | 2026-12-13 | **六条能力变异腿全部闭合**（每条独立改 → 重建 → 跑 → 还原；驱动脚本在 `Research_only/p3_backup/mutation_legs.py`，gitignored）：**L1 写窗口**（86 → 0x8000-0xFFFF）⇒ **611/4 红** · **L2 初值**（86 0xFF → 0x00，即 r11 那条盲区）⇒ **614/1 红**（盲区已关）· **L3 wram 默认**（240 true → false）⇒ **612/3 红** · **L4 写处理器安装**（power 期装 CartBW 而非 latch 处理器）⇒ **454/161 红** · **L5 状态体形状**（38 的 16 字节 → 17 字节）⇒ **612/3 红** · **L6 存档标签**（`LATC` → `LATX`）⇒ **575/40 红**。**还原后 615/0 全绿**，`git status` 干净、无 `MUTATION-` 残留。⚠️ 同期实测 **L4 的 161 条失败**说明写处理器是整族最敏感的相位——它不是"一个 op"的问题，装错就等于整族都不工作。 |
+| **r14** | 2026-12-13 | **P4 收口**：§十一 判据表入档（总口径「迁完能整块删掉一套 C++ 机制」+ 五条闸门，含本轮新增的**证据闸门**：每个新家族必须有与实现无关的独立锚，只有自捕获指纹 = 不合格）· 计划移入 `docs/history/plans/`（内容冻结）· `CHANGELOG.md` `[Unreleased]` 增 P3 段并修掉过期句「C 类两板仍未迁移」· `AGENTS.md` 治理表加一行、mapper crate 基线 **117 → 104**（P3 ① 删掉四个 per-board 模块连同其单测）· ctest 基线仍 **61 项**（本轮无新增 ctest 项）。**版本号未动；未 push、未 tag、未发版。** |
 
 ---
 
@@ -632,3 +672,22 @@ CI 同款两条 cargo **全 0 failed**（mapper 115/0 · GBA 隔离 303/0/20 ign
    门禁基线为**现成二进制**读数（`ctest -LE perf` 58/58 · mapper0 指纹 64/0 · latch 指纹 236/0 ·
    `mapper_load_test` 10/10 · CI 同款两条 cargo 全 0 failed）。
 6. **P0 出口达成**：`git diff` 只含 `docs/plans/`。
+
+---
+
+## 十一、判据表 · 下一家族是否值得迁（P4 交付物，只写判据不动手）
+
+**总口径**：值得迁 = **迁完之后能整块删除一套 C++ 机制**，且**映射决策能被独立锚钉住**。
+只是把代码从 C++ 挪到 Rust、C++ 侧什么都删不掉 ⇒ 收益为零，不做。
+
+| 家族 | 迁的前提 | 今天的本仓状态 | 判据 |
+|---|---|---|---|
+| **addrlatch**（24 处调用） | ① **16 位** latch（现 ABI 是 8 位）② **自定义读处理器** op（`defread`，空时回落 `CartBROB`；现表只有 `INSTALL_READ(aux=0 → CartBR)` 一种）③ **Reset 相位**（`info->Reset = LatchReset`）④ `dipswitch` 静态量 | 四条**一条都不具备** | 四条全部具备才开工；缺任一条都是**新 ABI 维度**，不是"再迁一族"（§1.3 实测） |
+| **MMC3 / MMC5** | ① 定时通道（A12 边沿 / 扫描线 IRQ）② 事件相位（IRQ 调度）③ 扩展音频 | Rust **不读总线、不持函数指针、不调度 IRQ**（§三 不变式） | 必须先把"定时 / 事件"定义成新的 plan 语义；按现有 `Plan` 硬塞必返工（§八 登记项 3） |
+| **一次性板**（无共享机制） | 无 | 每块板自成一摊 | 迁完删不掉任何共享代码 ⇒ **不迁** |
+| **边际成本闸门**（R7 量化） | — | latch 四板均值 = 每板指纹用例 + 变异腿 | 新家族**单板边际成本不得高于**已迁家族均值，否则停并把结论写成"仅高耦合家族值得迁" |
+| **证据闸门**（本轮新增） | — | 本轮的教训：指纹只证明"没变"，不证明"迁对了" | 每个新家族必须有**至少一条与实现无关的独立锚**：legacy 指纹（迁移前捕获）**或** op 级期望表（手抄自 legacy 源码）。**只有自捕获指纹 = 不合格** |
+
+**配套读数更正**：P3 ① 删掉四个 per-board 模块（`axrom.rs` / `cnrom.rs` / `cprom.rs` / `uxrom.rs`）
+连同它们自带的单测 ⇒ mapper crate 的门禁基数 **117 → 102**；本计划又加两条 op 级锁 ⇒ **104/0**。
+`AGENTS.md` 的 mapper crate 基线已同步为 104，别再照 117 核对。

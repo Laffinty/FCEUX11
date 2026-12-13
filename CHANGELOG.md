@@ -7,11 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-> ⚠️ **本段尚未随任何版本发布**（业主裁决 D5 = 先只入库、暂不发）。下面这条是**用户可见的
+> ⚠️ **本段尚未随任何版本发布**（业主裁决 D5 = 先只入库、暂不发）。下面两条是**用户可见的
 > 行为变更**，发版时必须原样带出去。
 
 ### Changed
 
+- **datalatch 一族整族迁移到 Rust**（专项计划
+  `docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md`）：mapper **2 / 3 / 7 / 13 /
+  8 / 11 / 29 / 38 / 66 / 70 / 78 / 86 / 87 / 89 / 93 / 94 / 97 / 101 / 107 / 113 / 140 / 144 / 152 /
+  180 / 184 / 203 / 240 / 241** 共 28 个 iNES 号，外加 UNIF-only 的 `A65AS` / `11160`，全部走同一条
+  Rust 状态机（`crates/fceux11-mapper`：一张 profile 表 + 每板一个 sync 函数）；
+  `src/boards/datalatch.cpp` 里那套共享机制（`Latch_Init` / `LatchPower` / `LatchWrite` / `LatchClose` /
+  `StateRestore` 与十个文件级静态量）**已删除**，26 个 `*_Init` 只留作 `LatchRustInit` 蹦床。
+  **对外行为逐字节不变**：16 个迁移前用例的冻结指纹、`mapper_byte_diff` 175 案金标、mapper 0 指纹
+  全部零改动。两处**非字节可见**的语义变化：① 卡带 `Close` 不再释放 WRAM，改为下一次 init 时释放
+  （与已迁四板一致）；② 13 个此前在 A1 名单内、未注册的号（8 / 29 / 101 / 107 / 113 / 140 / 144 /
+  152 / 180 / 184 / 203 / 240 / 241）现在有了 `MapperEntry` 注册与 17 字节 mapper 状态体
+  （状态体不进存档，无用户可见影响）。
 - **UNIF 装载路径修复**（专项计划 `docs/history/plans/FCEUX11-UNIF装载器专项-构建计划-2026-12-12.md`）：
   **每一个标准 UNIF 文件的装载结果都变了** —— 此前标准 `PRG0`/`CHR0` chunk 会被**静默丢弃**，
   卡带装成"空卡"（NROM 系报误导性的 "UNIF mapper is not supported at all."，其余板"装载成功"
@@ -43,8 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CTRL`/`NAME`/`DINF` chunk 被当未知 chunk 跳过 · `BMCFLAG_128KCHRR` 无板使用。
 - **MD5 口径与 legacy 不同**：Rust 对文件序原始 chunk 字节求 MD5，legacy 对按 bank 填充后的缓冲
   求 ⇒ 即使 R21 修好，两者也不会逐字相同。
-- **C 类两板（UNIF-only `A65AS` / `11160`）仍未迁移**（属 mapper 计划 P3）；本专项只让它们**可被
-  正确装载**，迁移前必须重新捕获它们的 legacy 行为。
+- ~~**C 类两板（UNIF-only `A65AS` / `11160`）仍未迁移**~~ ⇒ **2026-12-13 已迁移**（mapper 框架化计划
+  P3 ④）：两板现在有 Rust 实现与 17 字节 mapper 状态体，经 `UnifMapperEntryRegister` 注册——独立列表，
+  **不进按号寻址的注册表**，所以 iNES 卡带（含 NES 2.0 的 300/301 号）永远触达不到它们。
+  ⚠️ 它们是**新基线**：没有 legacy 行为可对齐，`unif_load_test` 只覆盖装载路径，不是 mapper parity 锚。
 
 ## [2.1.1] — 2026-12-12
 
