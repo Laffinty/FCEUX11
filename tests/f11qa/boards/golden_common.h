@@ -16,7 +16,7 @@
  */
 // golden_common.h — what the mapper golden-fingerprint tests share.
 //
-// Plan: docs/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md (§四 P1 / §2.6)
+// Plan: docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md (§四 P1 / §2.6)
 //
 // Before P1 each golden test carried its own copy of the same harness pieces:
 // the FNV-1a hash, the file reader, the tiny JSON field extractor, the

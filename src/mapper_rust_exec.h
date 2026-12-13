@@ -16,7 +16,7 @@
  */
 // mapper_rust_exec.h — the ONE plan executor every Rust mapper runs through.
 //
-// Plan: docs/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md (§四 P1)
+// Plan: docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md (§四 P1)
 //
 // Before P1 each family carried its own copy of `apply_op` / `apply_plan`
 // (src/mapper0_rust.cpp and src/mapper_latch_rust.cpp).  The two copies were

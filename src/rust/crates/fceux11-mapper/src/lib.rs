@@ -8,7 +8,7 @@
 //! Architecture in one line: **Rust decides, C++ executes.** A mapper returns
 //! a [`plan::Plan`] of effects; a C++ executor (`src/mapper_rust_exec.cpp`) is
 //! the only thing that writes to the bus. See
-//! `docs/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md`.
+//! `docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md`.
 //!
 //! Module map:
 //!
