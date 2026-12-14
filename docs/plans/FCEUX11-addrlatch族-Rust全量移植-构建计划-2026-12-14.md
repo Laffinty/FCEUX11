@@ -5,7 +5,7 @@
 > 本计划是它在框架化（`fceux11-mapper` P1–P4，已随 v2.1.2 收口）之后的
 > **下一族迁移**：先补 5 个框架维度（P1），再整族清零（A 5 → B 14 → C 4 → 删 legacy）。
 > **坐标口径**：`main` @ `76a3fcd`（v2.1.2 发版提交），2026-12-14 读码实测。
-> **P0 执行坐标**：`main` @ `784ce77`（plan r2 提交；源码树与 `76a3fcd` 相同，仅 `docs/plans/` 新增）。
+> **P0 执行/收口坐标**：`main` @ `784ce77`（plan r2）→ `b7dbf5f`（P0 收口 r3；源码树仍与 `76a3fcd` 相同，仅 `docs/plans/` 变更）。
 > **前置成果**：mapper 0（v2.1.0）· datalatch 4 板（v2.1.1）· datalatch 26 板 + 框架化
 > （v2.1.2）。两份已归档计划是范式来源：
 > `docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md`（§十一 判据表
@@ -207,7 +207,10 @@ CHR 写保护 / 状态体 / handler 安装）各有一条可红变异腿。
   - `mapper_init_failure_test` 只测 mapper 0 / latch 板；sentinel board code（300/301）也超过
     `test_inject_init_failure` 的 `< 256` 索引范围（C 类探针不可用，按现状登记）。
 
-### 1.7 门禁基线（v2.1.2 收口读数，引用归档计划）
+### 1.7 门禁基线（v2.1.2 收口归档读数；本机实测见 §A.4）
+
+> 本机 mapper crate 已实测 **104/0**；`ctest -LE perf` 清单 61 项与归档一致，但**本机全量复跑
+> 被 VS 2026 兼容阻塞（B2/B3，§四 P0 收口 #4）**，故下表 ctest 运行读数为 v2.1.2 归档值。
 
 | 门禁 | 读数 |
 |---|---|
@@ -437,16 +440,24 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 
 ### P1 · 框架扩展（前置，不迁板）
 
+> **P1 前置门（P0 未闭项）**：本机 VS 2026 兼容阻塞 **B2/B3** 需先解决——二选一：
+> (a) 打 2 处 VS 2026 兼容小补丁（B2 前向声明 + B3 `[[nodiscard]]` 位置；作为**独立小提交**、
+> 跨 VS 2022/2026 合法、行为不变）；(b) 安装 VS 2022 Build Tools（对齐 CI `windows-2022`）。
+> 选定前 **P1 不启动**（P1 的验收需要本机编译与 `ctest` 实测）。
+
 按维度分提交（每项单独提交、单独评审；改动范围限于框架与生成头，**不动任何板文件**）：
 
-- **P1-a（D1）16 位 latch + `MapperInit` 扩展**：`latche_len`/`dipswitch_ptr` 字段、
-  Rust 布局锁、C++ `static_assert`、`ABI_REVISION` 3→4、生成头重生成；
+- **P1-a（D1 + D4 的 ABI 部分）16 位 latch + `MapperInit` 扩展**：**一次性**新增
+  `latche_len` + `dipswitch_ptr` 两个字段（§2.3）——布局只改一次、`ABI_REVISION` 3→4 只升一次；
+  Rust 布局锁、C++ `static_assert`、生成头重生成；
   NROM/latch 既有行为不变（既有指纹逐字不变）。
 - **P1-b（D2）Reset 相位**：`fceux11_mapper_reset`、NROM/latch 返回空 plan、Rust 单测 +
   C++ 桥接测试；既有测试不回归。
 - **P1-c（D3）读 handler 接线**：新 handler id + 生成头常量 + 执行器/Env 表已有支持；
   新增「未知 handler id 仍硬错误」锁。
-- **P1-d（D4）`dipswitch` 共享字节**：指针暴露 + Rust 单测 + C++ `static_assert` 布局锁。
+- **P1-d（D4 的语义部分）`dipswitch` 共享字节**：复用 P1-a 已暴露的 `dipswitch_ptr`；
+  Rust context 持有 `Box<u8>` + reset/sync 读写语义 + Rust 单测；C++ 按板注册 `AddExState("DIPSW")`
+  （**不再动 ABI 布局、不二次升 `ABI_REVISION`**）。
 - **P1-e（D5）op kind 15**：`SetChrMappingWritable` 全链路（`plan.rs` · build.rs 常量块 ·
   执行器 case + `static_assert` · 编号锁扩到 15 · `MAX_PLAN_OPS` 余量复核）+
   ctest 项 `mapper_op_setchrmapping_test`（手工 plan 驱动，正向施加 + 未知 kind 硬错误）+ 变异腿。
@@ -581,9 +592,11 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 | **R8** | C 类 UNIF-only 不可测（sentinel 码 > 255，`test_inject_init_failure` 索引不到） | 登记其探针限制；靠 `unif_load_test` + op 级表覆盖 | 断言需要 sentinel 板失败注入 ⇒ 接受仅 iNES 号可注入，登记 |
 | **R9** | 注册带来的语义变化被忽略 | 显式写进 CHANGELOG/§2.1（Close/WRAM、状态体、A1 名单） | 有人把注册当纯重构 ⇒ 停，补文档 |
 | **R10** | G2 守卫未同提交扩展 ⇒ 新 bridge 直接红 | P2 第 3 步显式列为同提交项 | 出现「先红后修」的提交 ⇒ 停，改正 |
+| **R11** | 本机工具链与 CI 不一致（VS 2026 / MSVC 14.52 vs CI `windows-2022` / VS 2022）：已实测暴露 **B2**（`ppu_rendering.cpp` C2065 `bgdata`）与 **B3**（`endian.h` C5240 → `/WX` 下 C2220） | 作为 **P1 前置门**二选一：兼容小补丁（独立提交、行为不变）或装 VS 2022 Build Tools；无论选哪条，CI 仍跑 VS 2022 兜底 | 本机无法完成构建 / `ctest -LE perf` 复跑 ⇒ **不进入 P1**；若兼容补丁出现任何行为/金标漂移 ⇒ 停 |
 
 **总 kill criterion**：若 P1 的任一框架扩展无法在不改变既有家族行为的前提下落地，或 P2 的 5 个金标
 出现任何漂移，**停止本计划**，把差异登记为独立缺陷，回到 P0 重新评估。
+另：**B2/B3 未决期间不得启动 P1**（P1 前置门）。
 
 ---
 
@@ -600,6 +613,9 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 4. `UNL43272` 的 `FCEU_printf` 日志差异（Q4）；`UNL43272_Init` 注册未用 `DIPSW` 的怪癖（照抄）。
 5. `test_inject_init_failure` 对 `board >= 256`（UNIF-only sentinel）不可用（现状限制，登记）。
 6. 既有测试缺口（承袭）：`bench_tolerance_test` advisory；`ctest` 本地门禁口径为 `-LE perf`。
+7. **本机构建环境前置（B1–B3）**：`cbindgen.exe` 0.29.4 需预装（B1，已装；BuildGuide 未列，待补文档）；
+   VS 2026 与 CI（`windows-2022` / VS 2022）不兼容的两处源码点 B2/B3 待业主选修复路径
+   （**P1 前置门**；详见 §四 P0 收口 #4 与 §七 R11）。
 
 ### 8.1 外部信源交叉核对（2026-12-14；非约束性，parity-first 不变）
 
@@ -635,10 +651,11 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 | **r1** | 2026-12-14 | 立项（业主已采纳下一组选型建议 = addrlatch 家族）。落本计划：事实底座（23 板 = A 5 / B 14 / C 4；全部写窗口 `0x8000-0xFFFF`；16 位 latch 且写地址 A；read 4 个自定义 + 默认 `CartBROB`；reset 2 个覆盖；dipswitch；227 的 `SetupCartCHRMapping`；A 类金标 16 字节 `[mapper,0,0,0]`；A1 62 含 14 个本族号）、五个框架差距（16 位 latch / Reset 相位 / 读 handler / dipswitch 共享字节 / op kind 15）、目标架构、P0–P5 阶段编排、门禁与守卫 G1–G12、风险 R1–R10、待裁决 Q1–Q6。**未写任何实现代码。** |
 | **r2** | 2026-12-14 | 外部信源交叉核对（§8.1）。NESdev 直连 403（同前置）；经 WebSearch 摘要核对 227 / 92 / 261 / UNL 43272 与 iNES 242 命名冲突四条，全部为**行为核对与登记**：227 的 CHR 写保护与 legacy 一致（上游 FCEUX 提交 `c4ce3ac` 佐证；登记「legacy 未看 submapper」外部偏差）；92 坐实为 FCEUX 特有地址锁存实现；261 公式与 legacy 一致；iNES 242 与 UNL 43272 是两块不同行为的板（外部文档命名冲突，照 legacy 保留、不合并）。**Q1–Q6 推荐不变**（parity-first + 仓库不变式 + 整族清零原则）；不写实现代码。 |
 | **r3** | 2026-12-14 | **P0 完成**：清点复核（23 板 / 19 iNES 号 / 4 UNIF-only / 3 别名 / A1 62 含 14 B 类 / 引擎调用面 / 11 静态量，附录 A 无修正）；**Q1–Q6 业主按建议全部通过**（§2.7 裁决记录）；5 个既有金标 SHA256 与基线冻结（§A.4；mapper crate 本机实测 **104/0**，ctest 清单 61 项与归档一致）。**环境发现**：**B1** 缺 `cbindgen.exe`（`build.rs` 以外部可执行文件调用；已 `cargo install cbindgen --version 0.29.4`，与 `Cargo.lock` 一致）；**B2** MSVC 14.52 拒绝 `ppu_rendering.cpp` 的 `bgdata` 前向引用（`C2065`）；**B3** `endian.h` 21 处 `int [[nodiscard]]` 触发 `C5240` 并在 `/WX` 目标变错（`C2220`）。⇒ 待选「源码兼容小补丁」或「VS 2022 Build Tools」后再进 P1；本机 ctest 复跑阻塞，读数沿用 v2.1.2 归档。**未改 `src/`、未改金标；`git diff` 仅 `docs/plans/`。** |
+| **r4** | 2026-12-14 | **P0 收口后的计划修订**（只改文档，不改行为/范围）：① 头部坐标补 P0 收口提交 `b7dbf5f`；② 修正 **P1-a/P1-d 的重复与顺序**——`latche_len` + `dipswitch_ptr` 在 P1-a **一次性**入 `MapperInit`（布局只改一次、`ABI_REVISION` 只升一次 3→4），P1-d 只做 dipswitch 语义与 C++ `"DIPSW"` 注册（不二次动 ABI）；③ 新增 **P1 前置门**（B2/B3 未决前不启动 P1）；④ §1.7 标注「归档读数 vs 本机实测（§A.4）」；⑤ §七 增 **R11**（VS 2026 vs CI VS 2022 工具链不一致）；⑥ §八 增第 7 条环境前置登记；⑦ 附录 A 标题改「定稿（复核无修正）」。Q1–Q6 裁决与 23 板清点结论不变。 |
 
 ---
 
-## 十、附录 A · P0 清点初稿（2026-12-14 读码；P0 复核后定稿）
+## 十、附录 A · P0 清点定稿（2026-12-14 读码 → P0 复核：无修正）
 
 > 逐板 Op 级期望表的权威来源是 legacy `src/boards/addrlatch.cpp` 的 `*Sync` 原文；
 > 本附录按原文抄录（**手抄，不派生自实现**），P2/P3 的 Rust 锁以此为准。
