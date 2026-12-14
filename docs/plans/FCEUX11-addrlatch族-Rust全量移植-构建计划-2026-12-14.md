@@ -1,15 +1,17 @@
 # FCEUX11 — addrlatch 一族（23 板）Rust 全量移植 · 构建计划
 
-> **STATUS: 在途（2026-12-14 立项 r1；尚未写任何实现代码）**
+> **STATUS: 在途（2026-12-14 立项 r1 → r3 P0 完成；尚未写任何实现代码）**
 > 业主已采纳下一组选型建议：**addrlatch 家族**（`src/boards/addrlatch.cpp`）。
 > 本计划是它在框架化（`fceux11-mapper` P1–P4，已随 v2.1.2 收口）之后的
 > **下一族迁移**：先补 5 个框架维度（P1），再整族清零（A 5 → B 14 → C 4 → 删 legacy）。
 > **坐标口径**：`main` @ `76a3fcd`（v2.1.2 发版提交），2026-12-14 读码实测。
+> **P0 执行坐标**：`main` @ `784ce77`（plan r2 提交；源码树与 `76a3fcd` 相同，仅 `docs/plans/` 新增）。
 > **前置成果**：mapper 0（v2.1.0）· datalatch 4 板（v2.1.1）· datalatch 26 板 + 框架化
 > （v2.1.2）。两份已归档计划是范式来源：
 > `docs/history/plans/FCEUX11-mapper-Rust移植框架化-构建计划-2026-12-12.md`（§十一 判据表
 > 明确点名 addrlatch 及其四个前提）、`docs/history/plans/FCEUX11-datalatch族-Rust全量移植-构建计划-2026-12-08.md`。
-> **待业主裁决**：§2.7 的 **Q1–Q6**（均给推荐值，未定之前不动对应代码）。
+> **业主裁决（2026-12-14）**：§2.7 的 **Q1–Q6 全部按推荐值通过**。P0 已收口（§四 P0 收口块 + §A.4）；
+> 本机 VS 2026 兼容阻塞见 P0 登记（**B2/B3**）——待选「源码兼容补丁」或「VS 2022 Build Tools」后继续 P1。
 
 ---
 
@@ -327,7 +329,7 @@ src/rust/crates/fceux11-mapper/src/boards/addrlatch/
   新 ctest 项 `mapper_op_setchrmapping_test`（手工 plan 驱动执行器：chip/大小/writable 生效、
   未知 kind 仍硬错误）——**单独提交、单独评审**（跨家族契约，§2.7 Q2）。
 
-### 2.7 待业主裁决（Q1–Q6）
+### 2.7 裁决项（Q1–Q6；2026-12-14 业主全部按推荐值通过）
 
 | 编号 | 问题 | 推荐 |
 |---|---|---|
@@ -340,6 +342,8 @@ src/rust/crates/fceux11-mapper/src/boards/addrlatch/
 
 > 外部信源交叉核对已做（§8.1）：四项发现均为**行为核对/登记**，不改变上表任何推荐
 > —— 依据仍是 parity-first（legacy C++ 行为是唯一判据）+ 仓库不变式 + 业主「整族清零」原则。
+>
+> **裁决记录（2026-12-14）**：业主回复「Q1–Q6 按照建议」——**全部按上表推荐值通过**，P1 起可照此实施。
 
 ### 2.8 框架设计的工程合理性核查（实测）
 
@@ -395,6 +399,41 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 
 **出口**：清点/基线入档（本计划 §一/§十 已给初稿，P0 复核后更新读数）；
 `git diff` 只含 `docs/plans/`。
+
+**收口（r3，2026-12-14）**：
+
+1. **清点复核 ✅（与源码逐行对照，附录 A 无修正）**
+   - `Latch_Init(` 命中 24 = 1 定义（`addrlatch.cpp:65-89`）+ **23 调用**；23 个写窗口全部
+     `0x8000-0xFFFF`；`latcheinit` 非零仅 `43272=0x0081`、`92=0x80B0`、`200/201/204=0xFFFF`；
+     `wram=1` 仅 227/242；静态量 11 个（`:24-32`）。
+   - iNES 19 号与 `ines_bmap.h` 逐条一致（58/59/60/61/92/174/200/201/202/204/212/213/214/217/227/229/231/242/261）；
+     UNIF-only 4 名（`190in1`/`43272`/`G-146`/`NTD-03`）+ 3 别名（`D1038`/`GK-192`/`810544-C-A1`）
+     与 `unif_bmap.h` 一致。
+   - `kUnregisteredBoardPowerMappers` 实测 **62** 号，14 个 B 类号**全部在列**。
+   - 引擎调用面 grep：`setchr8`×24 · `setmirror`×19 · `setprg16`×47 · `setprg32`×17 · `setprg8r`×2 ·
+     `SetupCartCHRMapping`×2（`:374/:376`，仅 227）· `FCEU_printf`×1（`:127`，仅 UNL43272）；
+     无 `setprg8`/`setchr1`/`setchr4`/`setmirrorw`/`setntamem`/`setchr8r`/`setchr2` ⇒ §1.8 成立。
+2. **裁决 ✅**：Q1–Q6 全部按推荐值通过（§2.7 裁决记录）。
+3. **基线**：见 §A.4。`cargo test -p fceux11-mapper --lib` 本机实测 **104 / 0**；
+   `ctest -N -LE perf` 本机清单 **Total Tests: 61**（与归档一致）；**本机全量构建被
+   VS 2026 兼容问题阻塞（B2/B3）**，ctest 运行读数沿用 v2.1.2 归档（61/61 等）。
+4. **环境发现（登记）**：
+   - **B1（已解决）**：`src/rust/build.rs:192` 以**外部可执行文件**调用 `cbindgen`
+     （`[build-dependencies]` 的库依赖不满足它）——缺 `cbindgen.exe` 时构建失败。
+     已 `cargo install cbindgen --version 0.29.4`（与 `Cargo.lock` 一致）装到
+     `%USERPROFILE%\.cargo\bin\cbindgen.exe`。仓库/CI 文档未列此前置。
+   - **B2（未解决，待选择）**：MSVC 14.52（VS 2026）拒绝 `src/ppu_rendering.cpp:1430-1496` 的
+     `bgdata`（`BGData::Record::Read` 内引用声明在类定义之后的全局实例）→ `error C2065`。
+     临时验证：在 `:1415` 前加 `struct BGData; extern BGData bgdata;` 后该 TU 编译通过
+     （**已还原，`src/` 当前零改动**）。CI 为 `windows-2022`（`f11qa.yml:83`，VS 2022），不受影响。
+   - **B3（未解决，待选择）**：`src/utils/endian.h:28-59` 的 21 处 `int [[nodiscard]] …` 在
+     MSVC 14.52 触发 `warning C5240`；在无 `/WX-` 的目标（如 `fceux11_headless_smoke_test`）
+     被 `/WX` 提升为 `error C2220`。尚未动源码。
+   - **建议下一步（二选一，待业主）**：(a) 打 2 处 VS 2026 兼容小补丁（B2 前向声明 + B3 属性位置，
+     另立独立小项/提交，跨编译器合法）；(b) 安装 VS 2022 Build Tools
+     （`Microsoft.VisualStudio.2022.BuildTools` 17.14.46，对齐 CI）。**选定前不进入 P1**
+     （P1 需要本机编译与门禁实测）。
+5. `git diff` 仅 `docs/plans/`（`src/` 零改动、金标零改动）。
 
 ### P1 · 框架扩展（前置，不迁板）
 
@@ -595,6 +634,7 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 |---|---|---|
 | **r1** | 2026-12-14 | 立项（业主已采纳下一组选型建议 = addrlatch 家族）。落本计划：事实底座（23 板 = A 5 / B 14 / C 4；全部写窗口 `0x8000-0xFFFF`；16 位 latch 且写地址 A；read 4 个自定义 + 默认 `CartBROB`；reset 2 个覆盖；dipswitch；227 的 `SetupCartCHRMapping`；A 类金标 16 字节 `[mapper,0,0,0]`；A1 62 含 14 个本族号）、五个框架差距（16 位 latch / Reset 相位 / 读 handler / dipswitch 共享字节 / op kind 15）、目标架构、P0–P5 阶段编排、门禁与守卫 G1–G12、风险 R1–R10、待裁决 Q1–Q6。**未写任何实现代码。** |
 | **r2** | 2026-12-14 | 外部信源交叉核对（§8.1）。NESdev 直连 403（同前置）；经 WebSearch 摘要核对 227 / 92 / 261 / UNL 43272 与 iNES 242 命名冲突四条，全部为**行为核对与登记**：227 的 CHR 写保护与 legacy 一致（上游 FCEUX 提交 `c4ce3ac` 佐证；登记「legacy 未看 submapper」外部偏差）；92 坐实为 FCEUX 特有地址锁存实现；261 公式与 legacy 一致；iNES 242 与 UNL 43272 是两块不同行为的板（外部文档命名冲突，照 legacy 保留、不合并）。**Q1–Q6 推荐不变**（parity-first + 仓库不变式 + 整族清零原则）；不写实现代码。 |
+| **r3** | 2026-12-14 | **P0 完成**：清点复核（23 板 / 19 iNES 号 / 4 UNIF-only / 3 别名 / A1 62 含 14 B 类 / 引擎调用面 / 11 静态量，附录 A 无修正）；**Q1–Q6 业主按建议全部通过**（§2.7 裁决记录）；5 个既有金标 SHA256 与基线冻结（§A.4；mapper crate 本机实测 **104/0**，ctest 清单 61 项与归档一致）。**环境发现**：**B1** 缺 `cbindgen.exe`（`build.rs` 以外部可执行文件调用；已 `cargo install cbindgen --version 0.29.4`，与 `Cargo.lock` 一致）；**B2** MSVC 14.52 拒绝 `ppu_rendering.cpp` 的 `bgdata` 前向引用（`C2065`）；**B3** `endian.h` 21 处 `int [[nodiscard]]` 触发 `C5240` 并在 `/WX` 目标变错（`C2220`）。⇒ 待选「源码兼容小补丁」或「VS 2022 Build Tools」后再进 P1；本机 ctest 复跑阻塞，读数沿用 v2.1.2 归档。**未改 `src/`、未改金标；`git diff` 仅 `docs/plans/`。** |
 
 ---
 
@@ -648,3 +688,32 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 - reset 覆盖：60（`dipswitch=(dip+1)&3`，无 sync）· `43272`（`latche=0; sync`）。
 - 227 额外：`hasBattery = info->battery`；`SetupCartCHRMapping` 每次 sync 调（op kind 15）。
 - `SAPower` 式无（那是 sachen）；本族无 IRQ、无 PPU hook、无扩展音频、无 CPU 时间戳依赖。
+
+### A.4 P0 基线冻结（2026-12-14 实测）
+
+**既有金标 SHA256**（`tests/fixtures/golden_mapper/`，5 个体长均 16 字节 `[mapper,0,0,0]`）：
+
+| 文件 | SHA256 |
+|---|---|
+| mapper58.bin | `56de7d9358d93763987402cb7df2bb4a074518b5c0a3081f265447f6334ebee7` |
+| mapper59.bin | `6210634d4d3e782389830858c715c3740e8a4af2ab08babe24749e12129873e4` |
+| mapper60.bin | `b9cc75923efda470c4191843598fd171fdc3a1a46f7a7bf7227a899c78aee541` |
+| mapper61.bin | `3547a948b197fe85843996ca186461b05960bc1cee90f09413bbc685d33e6f64` |
+| mapper92.bin | `9057dd6f7be7985a3622c01a8e365c0397ebce5efb6f7eab021309ae9fdd5c5f` |
+
+**门禁读数**：
+
+| 门禁 | 读数 | 来源 |
+|---|---|---|
+| `cargo test -p fceux11-mapper --lib` | **104 passed / 0 failed** | 本机实测（root crate 构建生成 `src/rust/fceux11_rust.h` 后；先于 root build 的 standalone 跑为 103/1，因缺该头，属锁测试注释预告） |
+| `ctest -N -LE perf` | **Total Tests: 61** | 本机实测（测试清单与归档一致） |
+| `ctest -LE perf` | **61 / 61** | v2.1.2 收口归档读数（本机复跑被 B2/B3 阻塞，见 §四 P0 收口 #4） |
+| `mapper0_golden_test` | 64 / 0 | v2.1.2 归档 |
+| `mapper_latch_golden_test` | 40 用例 / 615 断言 / 0 失败 | v2.1.2 归档 |
+| `mapper_byte_diff` | 175 案：169 pass / 6 skip / 0 fail（addrlatch 5 案） | v2.1.2 归档 + 本机清单复核 |
+| `mapper_load_test` | 10 / 10 | v2.1.2 归档 |
+| `unif_load_test` | 26 / 0 | v2.1.2 归档 |
+
+**其他计数（本机复核）**：`golden_mapper/*.bin` **152** · `tests/fixtures/mapper_*.nes` **196** ·
+5 个 addrlatch 金标体长 16 · `kUnregisteredBoardPowerMappers` **62** 条（其中本族 B 类 **14** 条） ·
+`mapper_byte_diff` 用例 **175**（addrlatch 5：mapper58/59/60/61/92）。
