@@ -243,6 +243,17 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_reset_phase_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # addrlatch framework P1-c — handler-id table lock. The addrlatch reader /
+    # writer ids reach C++ through the generated header, dispatch through the
+    # family Env tables, and an unknown id stays a hard error.
+    fceux11_add_test_executable(fceux11_mapper_handler_table_test
+        f11qa/boards/mapper_handler_table_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_handler_table_test
+             COMMAND fceux11_mapper_handler_table_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test

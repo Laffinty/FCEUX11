@@ -55,6 +55,21 @@ static_assert(FCEUX11_MAPPER_HANDLER_CART_BR == 0, "handler id 0 must stay CartB
 static_assert(FCEUX11_MAPPER_HANDLER_CART_BW == 0, "handler id 0 must stay CartBW");
 static_assert(FCEUX11_MAPPER_HANDLER_LATCH_WRITE == 1,
               "handler id 1 must stay the latch write handler");
+// addrlatch P1-c (D3): the new handler ids are ABI too. They live in the 16+
+// segment; the executor itself stays table-driven (Env.reads / Env.writes),
+// and these assertions make a numbering drift a build failure.
+static_assert(FCEUX11_MAPPER_HANDLER_CART_BROB == 16,
+              "handler id 16 must stay CartBROB");
+static_assert(FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ == 17,
+              "handler id 17 must stay the BMCD1038 read handler");
+static_assert(FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ == 18,
+              "handler id 18 must stay the UNL43272 read handler");
+static_assert(FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ == 19,
+              "handler id 19 must stay the mapper 59 read handler");
+static_assert(FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ == 20,
+              "handler id 20 must stay the mapper 212 read handler");
+static_assert(FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE == 21,
+              "handler id 21 must stay the addrlatch write handler");
 
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.

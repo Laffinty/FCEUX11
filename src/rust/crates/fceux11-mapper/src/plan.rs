@@ -73,6 +73,34 @@ pub const HANDLER_CART_BW: u8 = 0;
 /// executor built against the old table must keep working.
 pub const HANDLER_LATCH_WRITE: u8 = 1;
 
+/// Handler id for the shared C++ `CartBROB` open-bus read handler.
+///
+/// This is the addrlatch family's default read handler (and what legacy
+/// `Latch_Init`'s `defread` falls back to when no custom read function is
+/// given). It deliberately does **not** use id 0: the executor special-cases
+/// id 0 to the engine's `CartBR` before consulting a family table, so an
+/// open-bus handler has to be a real table entry.
+pub const HANDLER_CART_BROB: u8 = 16;
+
+/// Handler id for the addrlatch family's write handler.
+///
+/// The addrlatch boards install this on their `$8000-$FFFF` window: legacy
+/// `LatchWrite` stores the **address** (not the value) in the 16-bit latch
+/// and re-syncs through the board profile.
+pub const HANDLER_ADDRLATCH_WRITE: u8 = 21;
+
+/// Handler id for mapper 60 BMCD1038's read handler.
+pub const HANDLER_ADDRLATCH_BMCD1038_READ: u8 = 17;
+
+/// Handler id for UNIF `43272`'s read handler.
+pub const HANDLER_ADDRLATCH_UNL43272_READ: u8 = 18;
+
+/// Handler id for mapper 59's read handler.
+pub const HANDLER_ADDRLATCH_M59_READ: u8 = 19;
+
+/// Handler id for mapper 212's read handler.
+pub const HANDLER_ADDRLATCH_M212_READ: u8 = 20;
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -276,6 +304,49 @@ mod tests {
         assert_eq!(HANDLER_LATCH_WRITE, 1);
     }
 
+    /// P1-c (D3): the addrlatch handler ids live in their own segment (16+),
+    /// are distinct from each other and from the frozen 0/1 values, and their
+    /// values are part of the ABI — the C++ executor's static_asserts pin the
+    /// same numbers through the generated header.
+    #[test]
+    fn the_addrlatch_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_CART_BROB, 16);
+        assert_eq!(HANDLER_ADDRLATCH_BMCD1038_READ, 17);
+        assert_eq!(HANDLER_ADDRLATCH_UNL43272_READ, 18);
+        assert_eq!(HANDLER_ADDRLATCH_M59_READ, 19);
+        assert_eq!(HANDLER_ADDRLATCH_M212_READ, 20);
+        assert_eq!(HANDLER_ADDRLATCH_WRITE, 21);
+
+        // Id 0 is shared by CartBR (read) and CartBW (write) because the two
+        // tables are looked up separately; one representative is enough here.
+        assert_eq!(HANDLER_CART_BR, HANDLER_CART_BW);
+        let all = [
+            HANDLER_CART_BR,
+            HANDLER_LATCH_WRITE,
+            HANDLER_CART_BROB,
+            HANDLER_ADDRLATCH_BMCD1038_READ,
+            HANDLER_ADDRLATCH_UNL43272_READ,
+            HANDLER_ADDRLATCH_M59_READ,
+            HANDLER_ADDRLATCH_M212_READ,
+            HANDLER_ADDRLATCH_WRITE,
+        ];
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert_ne!(a, b, "handler ids must not collide");
+            }
+        }
+        for id in [
+            HANDLER_CART_BROB,
+            HANDLER_ADDRLATCH_BMCD1038_READ,
+            HANDLER_ADDRLATCH_UNL43272_READ,
+            HANDLER_ADDRLATCH_M59_READ,
+            HANDLER_ADDRLATCH_M212_READ,
+            HANDLER_ADDRLATCH_WRITE,
+        ] {
+            assert!(id >= 16, "new handlers must stay in the 16+ segment");
+        }
+    }
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -311,6 +382,27 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_LATCH_WRITE",
                 HANDLER_LATCH_WRITE as u32,
+            ),
+            ("FCEUX11_MAPPER_HANDLER_CART_BROB", HANDLER_CART_BROB as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ",
+                HANDLER_ADDRLATCH_BMCD1038_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ",
+                HANDLER_ADDRLATCH_UNL43272_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ",
+                HANDLER_ADDRLATCH_M59_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ",
+                HANDLER_ADDRLATCH_M212_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE",
+                HANDLER_ADDRLATCH_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
         ] {

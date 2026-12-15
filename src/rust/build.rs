@@ -284,6 +284,14 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BR 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BW 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_LATCH_WRITE 1\n");
+    // addrlatch P1-c (D3): the open-bus reader and the family's own handlers,
+    // in their own 16+ segment so the frozen 0/1 ids above never move.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BROB 16\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ 17\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ 18\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ 19\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ 20\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE 21\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 16\n\n");
     if !mapper_body.is_empty() && !f11qa_body.is_empty() {
         output.push('\n');
