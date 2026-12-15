@@ -33,9 +33,11 @@ pub mod state;
 /// Bumped whenever a `#[no_mangle]` signature or a `#[repr(C)]` layout in this
 /// crate changes. P1 unified the two per-family surfaces into one
 /// board-parameterised set (`fceux11_mapper_*`), which changed both the spec
-/// and the init struct, hence 3. The intended consumer is the C++ loader,
-/// which should refuse a mismatch instead of calling into a stale layout.
-pub const ABI_REVISION: u32 = 3;
+/// and the init struct, hence 3. The addrlatch P1-a added `latche_len` and
+/// `dipswitch_ptr` to `MapperInit`, hence 4. The intended consumer is the
+/// C++ loader, which should refuse a mismatch instead of calling into a stale
+/// layout.
+pub const ABI_REVISION: u32 = 4;
 
 /// Return [`ABI_REVISION`] as a plain value.
 pub const fn abi_revision() -> u32 {
@@ -48,7 +50,7 @@ mod tests {
 
     #[test]
     fn abi_revision_is_stable() {
-        assert_eq!(ABI_REVISION, 3);
+        assert_eq!(ABI_REVISION, 4);
         assert_eq!(abi_revision(), ABI_REVISION);
     }
 

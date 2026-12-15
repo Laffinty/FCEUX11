@@ -94,9 +94,16 @@ pub struct MapperInit {
     pub wram: *mut u8,
     /// WRAM length in bytes; 0 when the cart has no WRAM.
     pub wram_len: u32,
-    /// Stable address of the live latch byte — register it as the `"LATC"`
+    /// Length in bytes of the latch cell at `latche_ptr`: 1 for the datalatch
+    /// family, 2 for the addrlatch family (a 16-bit latch), 0 for NROM.
+    /// C++ uses it as the `AddExState(..., len, ...)` width for `"LATC"`.
+    pub latche_len: u32,
+    /// Stable address of the live latch cell — register it as the `"LATC"`
     /// ex-state. Null for NROM, which has no latch byte.
     pub latche_ptr: *mut u8,
+    /// Stable address of the shared 1-byte dipswitch — register it as the
+    /// `"DIPSW"` ex-state. Null when the board has no dipswitch.
+    pub dipswitch_ptr: *mut u8,
     /// Non-zero when the bus-conflict behaviour is active.
     pub bus_conflict: u8,
     /// Non-zero when the cart has a WRAM window.
@@ -114,7 +121,9 @@ impl Default for MapperInit {
             ctx: std::ptr::null_mut(),
             wram: std::ptr::null_mut(),
             wram_len: 0,
+            latche_len: 0,
             latche_ptr: std::ptr::null_mut(),
+            dipswitch_ptr: std::ptr::null_mut(),
             bus_conflict: 0,
             wram_enabled: 0,
             battery: 0,
@@ -192,6 +201,10 @@ pub unsafe extern "C" fn fceux11_mapper_create(
                 0
             };
             out.latche_ptr = latch.latche_ptr();
+            // The datalatch family's latch is one byte; addrlatch (P2+) reports 2.
+            out.latche_len = 1;
+            // No datalatch board exposes a dipswitch; addrlatch (P3) will.
+            out.dipswitch_ptr = std::ptr::null_mut();
             out.bus_conflict = u8::from(latch.bus_conflict());
             out.wram_enabled = u8::from(latch.has_wram());
             out.battery = u8::from(latch.has_battery());
@@ -431,8 +444,10 @@ mod tests {
         assert_eq!(init.wram_len, 8192);
         assert_eq!(init.wram_enabled, 1);
         assert_eq!(init.battery, 1);
-        // NROM has no latch byte and no bus conflict.
+        // NROM has no latch byte, no dipswitch and no bus conflict.
         assert!(init.latche_ptr.is_null());
+        assert_eq!(init.latche_len, 0);
+        assert!(init.dipswitch_ptr.is_null());
         assert_eq!(init.bus_conflict, 0);
         unsafe { fceux11_mapper_close(init.ctx) };
     }
@@ -580,6 +595,8 @@ mod tests {
             assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
             assert!(!init.ctx.is_null());
             assert!(!init.latche_ptr.is_null());
+            assert_eq!(init.latche_len, 1, "datalatch latch cell is one byte");
+            assert!(init.dipswitch_ptr.is_null(), "datalatch has no dipswitch");
             assert_eq!(init.mapper_number, mapper);
             assert_eq!(init.wram_len, wram);
             assert_eq!(init.wram_enabled, u8::from(wram != 0));
@@ -683,11 +700,22 @@ mod tests {
 
     #[test]
     fn the_init_struct_layout_is_stable() {
-        // ctx(8) wram(8) wram_len(4) latche_ptr(8) 4x u8 mapper_number(4)
-        // The 8-byte alignment of `latche_ptr` inserts a 4-byte hole after
-        // `wram_len`.  C++ reads this struct directly, so a padding surprise
-        // would silently misalign every field.
-        assert_eq!(std::mem::size_of::<MapperInit>(), 40);
+        // ctx(8) wram(8) wram_len(4) latche_len(4) latche_ptr(8)
+        // dipswitch_ptr(8) 4x u8 mapper_number(4), size 48.
+        // P1-a filled the old 4-byte hole after `wram_len` with `latche_len`
+        // and appended `dipswitch_ptr`; C++ reads this struct directly, so a
+        // padding surprise would silently misalign every field. The same
+        // offsets are pinned by a C++ static_assert in
+        // `src/mapper_latch_rust.cpp`.
+        assert_eq!(std::mem::size_of::<MapperInit>(), 48);
         assert_eq!(std::mem::align_of::<MapperInit>(), 8);
+        assert_eq!(std::mem::offset_of!(MapperInit, ctx), 0);
+        assert_eq!(std::mem::offset_of!(MapperInit, wram), 8);
+        assert_eq!(std::mem::offset_of!(MapperInit, wram_len), 16);
+        assert_eq!(std::mem::offset_of!(MapperInit, latche_len), 20);
+        assert_eq!(std::mem::offset_of!(MapperInit, latche_ptr), 24);
+        assert_eq!(std::mem::offset_of!(MapperInit, dipswitch_ptr), 32);
+        assert_eq!(std::mem::offset_of!(MapperInit, bus_conflict), 40);
+        assert_eq!(std::mem::offset_of!(MapperInit, mapper_number), 44);
     }
 }

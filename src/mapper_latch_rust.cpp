@@ -56,11 +56,25 @@
 #include "mapper_latch_rust.h"
 #include "mapper_rust_exec.h"
 
+#include <cstddef>
 #include <cstring>
 #include <memory>
 
 #include "boards/mapinc_bus.h"    // types, cart.h, fceu.h, cheat.h, state.h, setprg*/setchr*
 #include "rust/fceux11_rust.h"    // fceux11_mapper_*
+
+// G12: MapperInit is read directly by C++ across the Rust ABI. The Rust layout
+// lock (`the_init_struct_layout_is_stable` in ffi.rs) pins the same size,
+// alignment and offsets; if either side drifts the build fails here first.
+static_assert(sizeof(MapperInit) == 48, "MapperInit layout changed (ABI revision 4)");
+static_assert(alignof(MapperInit) == 8, "MapperInit alignment changed");
+static_assert(offsetof(MapperInit, wram) == 8, "MapperInit::wram offset changed");
+static_assert(offsetof(MapperInit, wram_len) == 16, "MapperInit::wram_len offset changed");
+static_assert(offsetof(MapperInit, latche_len) == 20, "MapperInit::latche_len offset changed");
+static_assert(offsetof(MapperInit, latche_ptr) == 24, "MapperInit::latche_ptr offset changed");
+static_assert(offsetof(MapperInit, dipswitch_ptr) == 32, "MapperInit::dipswitch_ptr offset changed");
+static_assert(offsetof(MapperInit, bus_conflict) == 40, "MapperInit::bus_conflict offset changed");
+static_assert(offsetof(MapperInit, mapper_number) == 44, "MapperInit::mapper_number offset changed");
 
 namespace {
 
