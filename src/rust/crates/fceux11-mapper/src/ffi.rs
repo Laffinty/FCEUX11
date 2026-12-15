@@ -334,6 +334,32 @@ pub unsafe extern "C" fn fceux11_mapper_resync(ctx: *mut MapperCtx, plan: *mut P
     }
 }
 
+/// Emit the reset-phase mapping plan (legacy `Reset` callback).
+///
+/// NROM has no reset logic, and the datalatch family has no reset callback on
+/// the Rust path yet, so both return an **empty plan** in this phase. The
+/// latch byte is deliberately left untouched: resetting it is a board-profile
+/// decision (addrlatch, P2+), not a property of this entry point.
+///
+/// # Safety
+/// Same contract as [`fceux11_mapper_begin`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_reset(ctx: *mut MapperCtx, plan: *mut Plan) -> i32 {
+    if ctx.is_null() || plan.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    // SAFETY: null-checked above; the caller owns a live context and plan.
+    let ctx = unsafe { &*ctx };
+    let plan = unsafe { &mut *plan };
+    match ctx.board() {
+        Ok(Board::Nrom(_)) | Ok(Board::Latch(_)) => {
+            plan.clear();
+            0
+        }
+        Err(e) => e.code(),
+    }
+}
+
 /// Write the state body: 16 bytes for NROM, 17 for the datalatch family.
 /// Returns bytes written, or 0 on failure (null arguments, a closed context,
 /// or a `cap` below that board's body length).
@@ -519,6 +545,71 @@ mod tests {
         assert_eq!(unsafe { fceux11_mapper_resync(init.ctx, &mut plan) }, 0);
         assert_eq!(plan.len, 0);
         unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    /// The reset phase exists on every board family from P1-b on, but NROM has
+    /// no reset logic: the entry point must succeed and return an empty plan,
+    /// clearing any stale contents the caller left in the struct.
+    #[test]
+    fn reset_returns_an_empty_plan_for_nrom() {
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let mut plan = Plan::new();
+        plan.len = 3;
+        assert_eq!(unsafe { fceux11_mapper_reset(init.ctx, &mut plan) }, 0);
+        assert_eq!(plan.len, 0);
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    #[test]
+    fn reset_returns_an_empty_plan_for_datalatch_without_touching_the_latch() {
+        let s = latch_spec(2);
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let mut plan = Plan::new();
+        assert_eq!(
+            unsafe { fceux11_mapper_write(init.ctx, 0x8000, 0x77, 0x00, &mut plan) },
+            0
+        );
+        assert_eq!(unsafe { *init.latche_ptr }, 0x77);
+        plan.len = 5;
+        assert_eq!(unsafe { fceux11_mapper_reset(init.ctx, &mut plan) }, 0);
+        assert_eq!(plan.len, 0, "datalatch reset returns an empty plan");
+        assert_eq!(
+            unsafe { *init.latche_ptr },
+            0x77,
+            "the reset phase must not clear the latch byte"
+        );
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    #[test]
+    fn reset_rejects_null_pointers() {
+        let mut plan = Plan::new();
+        assert_eq!(
+            unsafe { fceux11_mapper_reset(std::ptr::null_mut(), &mut plan) },
+            MapperError::NullPointer.code()
+        );
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        assert_eq!(
+            unsafe { fceux11_mapper_reset(init.ctx, std::ptr::null_mut()) },
+            MapperError::NullPointer.code()
+        );
+        unsafe { fceux11_mapper_close(init.ctx) };
+    }
+
+    #[test]
+    fn reset_on_a_closed_context_returns_bad_state() {
+        let mut ctx = MapperCtx::new(Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()));
+        ctx.close();
+        let mut plan = Plan::new();
+        assert_eq!(
+            unsafe { fceux11_mapper_reset(&mut ctx, &mut plan) },
+            MapperError::BadState.code()
+        );
     }
 
     #[test]

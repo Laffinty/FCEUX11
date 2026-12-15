@@ -231,6 +231,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_op_setchr8r_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # addrlatch framework P1-b — the reset-phase C ABI symbol
+    # (fceux11_mapper_reset). No board calls it yet; NROM and datalatch must
+    # return an empty plan, and the C++ side must see the symbol through the
+    # generated header.
+    fceux11_add_test_executable(fceux11_mapper_reset_phase_test
+        f11qa/boards/mapper_reset_phase_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_reset_phase_test
+             COMMAND fceux11_mapper_reset_phase_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test
