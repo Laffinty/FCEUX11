@@ -1412,6 +1412,9 @@ inline void runppu1_inline() noexcept {
 // the full 8-pixel run (the SoA slice for one record is exactly 8
 // bytes). Read() takes a `slot` argument so it can write into the
 // shared SoA array directly (no post-Read copy).
+struct BGData;
+extern BGData bgdata;
+
 struct BGData {
 	struct Record {
 		uint8 nt, pecnt, at, pt[2], qtnt;
