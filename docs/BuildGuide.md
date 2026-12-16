@@ -8,7 +8,7 @@
 
 ## 0. 快速开始
 
-如果你已经装了 Visual Studio 2022 和 Rust，直接执行：
+如果你已经装了 Visual Studio 2022（或 VS 2026）、Rust 与 cbindgen，直接执行：
 
 ```powershell
 git clone https://github.com/Laffinty/FCEUX11.git
@@ -26,21 +26,27 @@ $env:VCPKG_ROOT = "$PWD\vcpkg"
 
 ## 1. 安装前置工具（只需做一次）
 
-### 1.1 Visual Studio 2022 Community（免费）
+### 1.1 Visual Studio 2022 Community（免费；CI 基准）
 
 1. 访问 https://visualstudio.microsoft.com/zh-hans/downloads/
-2. 下载 **Visual Studio 2022 Community**（免费）
+2. 下载 **Visual Studio 2022 Community**（免费；CI 使用 `windows-2022`）
 3. 运行安装器，在"工作负载"页面勾选 **"使用 C++ 的桌面开发"**
 4. 点击"安装"，等待完成（约 15-30 分钟）
 
 > 默认安装路径（C 盘）即可。如果装到 D 盘也完全没问题，构建脚本会自动探测。
+> VS 2026 / MSVC 14.52 亦可使用（仓库已包含所需的两处源码兼容修正）。
 
-### 1.2 Rust
+### 1.2 Rust + cbindgen
 
 1. 访问 https://rustup.rs/
 2. 下载 `rustup-init.exe` 并运行
 3. 出现提示时选 **1**（默认安装）
 4. 等待完成（约 2 分钟）
+5. 构建脚本会以**外部可执行文件**调用 `cbindgen` 生成 C 头文件（`src/rust/build.rs`），
+   必须预先安装与 `Cargo.lock` 一致的版本：
+   ```powershell
+   cargo install cbindgen --version 0.29.4
+   ```
 
 ### 1.3 验证安装
 
@@ -53,11 +59,14 @@ cl /Bv 2>&1 | Select-String "Compiler"
 # 应显示 cmake version 4.x.x
 cmake --version
 
-# 应显示 rustc 1.78+
+# 应显示 rustc 1.100.x（CI 锁定 1.100.0）
 rustc --version
+
+# 应显示 cbindgen 0.29.4
+cbindgen --version
 ```
 
-> 如果 `cl` 或 `cmake` 报错"找不到命令"，请用开始菜单搜索并打开 **"Developer PowerShell for VS 2022"**，它已自动配置好环境变量。
+> 如果 `cl` 或 `cmake` 报错"找不到命令"，请用开始菜单搜索并打开 **"Developer PowerShell for VS 2022"**（VS 2026 为 "Developer PowerShell for Visual Studio"），它已自动配置好环境变量。
 
 ---
 
@@ -185,7 +194,7 @@ Compress-Archive -Path dist\* -DestinationPath fceux11-v2.0.6-windows-amd64.zip
 发版走 `.github/workflows/release.yml`，**只能手动触发**（Actions → Release → Run workflow）：
 
 1. 把版本号、`CHANGELOG.md`、`web/` 12 个语言页更新好并推到 `main`；
-2. 等 `CI`、`F11QA`、`Deploy Pages` 跑完（发布门禁会等它们全绿，默认最多 90 分钟）；
+2. 等 `F11QA`、`Deploy Pages` 跑完（发布门禁会等它们全绿，默认最多 90 分钟；原 `CI` workflow 已于 v2.0.9 删除，检查已并入 `F11QA`）；
 3. 手动触发 `Release`，先跑一次 `dry_run = true` 确认所有门禁通过（不会建 tag）；
 4. 再跑一次 `dry_run = false`，它会：建 tag `vX.Y.Z` → 建 Release →
    把 `fceux11-vX.Y.Z-windows-amd64.zip` 作为资产上传。
@@ -196,14 +205,14 @@ Compress-Archive -Path dist\* -DestinationPath fceux11-v2.0.6-windows-amd64.zip
 |---|---|---|
 | 1 | 版本一致性 | `src/version.h` 的版本；**12 个 web 页全部含 `<h2>vX.Y.Z</h2>`**；`CHANGELOG` 有 `## [X.Y.Z] -` |
 | 2 | 发布说明可生成 | `scripts/extract_release_notes.py --check`（EN 取 `web/index.html`、ZH 取 `web/zh-CN/index.html`，条数必须一致） |
-| 3 | CI 全绿 | 同一 commit 上 `CI` / `F11QA` / `Deploy Pages` 均 success；若该 commit 未改动 `web/`（没有自己的 Pages run），则要求最近一次成功的部署内容与本 commit 的 `web/` 逐字节一致 |
-| 4 | 构建 | 完整 Release 构建 + `ctest -LE perf` 全绿 |
+| 3 | 门禁 CI | 同一 commit 上 `F11QA` 全绿且 `Deploy Pages` success；若该 commit 未改动 `web/`（没有自己的 Pages run），则要求最近一次成功的部署内容与本 commit 的 `web/` 逐字节一致 |
+| 4 | 构建 | 从零重跑完整 Release 构建 + `ctest -LE perf` 全绿 |
 | 5 | 打包 | `copy_dependencies.ps1` 产出后校验 `plugins\platforms\qwindows.dll`、`qt.conf`、`licenses\`、CRT 三件套，并实跑打包后的 `fceux11.exe --version`，输出必须等于本次版本号 |
 
 本地想单独检查某个门禁时：
 
 ```powershell
-python scripts/extract_release_notes.py --version 2.0.6 --check   # 第 2 步
+python scripts/extract_release_notes.py --version 2.1.3 --check   # 第 2 步
 $env:GITHUB_TOKEN = "<token>"
 python scripts/check_release_gates.py --repo Laffinty/FCEUX11 --sha <commit> --once
 ```
@@ -277,7 +286,7 @@ $env:VCPKG_ROOT = "$PWD\vcpkg"
 
 **原因**：Rust 未找到 MSVC 链接器。
 
-**解决**：用 **Developer PowerShell for VS 2022** 执行，或手动设置 Rust 工具链：
+**解决**：用 **Developer PowerShell for Visual Studio**（VS 2022 为 "Developer PowerShell for VS 2022"）执行，或手动设置 Rust 工具链：
 ```powershell
 rustup default stable-x86_64-pc-windows-msvc
 ```
@@ -296,7 +305,7 @@ MSVC include/lib 目录、vcpkg toolchain 一次性注入当前进程的环境�
 
 > 这一条是 Stage-2 P2-4 的清扫记录：早期 `do_build.ps1` 没有明确写出"为什么要用它"，导致
 > 接手者从 git-bash 复制 `cmake --build` 命令行，触发 C1083。正确做法是任何本地构建都
-> 走 `do_build.ps1`，CI 的 `ci.yml` 已经走同一条路径并始终通过。
+> 走 `do_build.ps1`，CI 的 `f11qa.yml` 已经走同一条路径并始终通过。
 
 ---
 
@@ -308,14 +317,12 @@ MSVC include/lib 目录、vcpkg toolchain 一次性注入当前进程的环境�
 .\scripts\do_build.ps1 -Config Debug
 ```
 
-### 8.2 禁用 Rust（纯 C++ 模式）
+### 8.2 Rust 为必选组件（原「纯 C++ 模式」已不支持）
 
-```powershell
-cmake -S . -B build-cpp -G Ninja -DFCEUX11_RUST_ENABLED=OFF
-cmake --build build-cpp
-```
-
-> Lua 功能需要 Rust crate；禁用 Rust 后 Lua 脚本功能不可用。实验性 GBA 模拟（BETA，v2.0 起）同样由 Rust crate 提供，禁用 Rust 后也不可用；NES 其余功能正常。
+FCEUX11 现在必须启用 Rust：mapper 核心、FFI 生成头与 Lua 引擎都由 Rust crate 提供，
+关闭 Rust 后无法完成编译（旧的 `-DFCEUX11_RUST_ENABLED=OFF` 也不是有效的 CMake 选项名；
+真实开关是 `FCEUX11_ENABLE_RUST`，但仅支持默认的 `ON`）。请按 §1.2 装好 Rust 工具链与
+`cbindgen` 0.29.4。
 
 ### 8.3 关闭单元测试
 
@@ -363,7 +370,7 @@ ctest --test-dir build --output-on-failure
 | `CMAKE_BUILD_TYPE` | Release | `Debug` / `Release` / `RelWithDebInfo` |
 | `FCEUX11_BUILD_TESTS` | ON | 编译单元测试 |
 | `FCEUX11_ENABLE_I18N` | ON | 多语言翻译（12 种语言） |
-| `FCEUX11_RUST_ENABLED` | ON | Rust crate（Lua 引擎） |
+| `FCEUX11_ENABLE_RUST` | ON | Rust crate（必选；关闭后无法编译，见 §8.2） |
 | `FCEUX11_LUA_RUST_ENABLED` | ON | 使用 Rust mlua 作为 Lua 引擎 |
 | `FCEUX11_WGI_BACKEND` | OFF | Windows.Gaming.Input 手柄后端 |
 | `FCEUX11_ASAN` | OFF | AddressSanitizer（仅 Debug） |
@@ -376,7 +383,9 @@ ctest --test-dir build --output-on-failure
 
 ## 9. 工具链约束
 
-FCEUX11 强制使用 **MSVC 2022+** 工具链，不支持 MinGW / clang / MSYS2。这是为了保证 ABI 一致性和 ROM savestate 字节级兼容。
+FCEUX11 强制使用 **MSVC 2022+** 工具链，不支持 MinGW / clang / MSYS2。CI 基准为
+`windows-2022`（VS 2022）；VS 2026（MSVC 14.52）亦可用（仓库已含兼容修正）。这是为了保证
+ABI 一致性和 ROM savestate 字节级兼容。
 
 ---
 
@@ -462,13 +471,13 @@ cargo run --release -p f11qa -- `
 ### 10.7 CI 自动运行
 
 F11QA 在 CI 上自动运行（`.github/workflows/f11qa.yml`）：
-- 每次 push 到 `main` / `wip_1.16` 触发
-- 内部逻辑检测 + 硬件一致性检测 全量运行
+- 每次 push / PR 到 `main` 触发（其余旧分支已不存在）
+- 完整构建 + 严格版 `ctest -LE perf` + 许可证头检查 + CI 漂移检查 + ROM 回归 / 基准 + Rust crate 锁测试全量运行
 - 迁移矩阵 + 精度对照表作为 artifact 上传
 - PASS→FAIL 基线漂移自动 PR 评论警报
-- **`R4 Gate` 步**：矩阵缺失 / `engine.git_rev` 为 `unknown` / `summary.total < 39` /
-  `transition_matrix.fail_to_pass != 0` 任一成立即让作业失败。此前所有实质步骤都带
-  `continue-on-error: true`，矩阵静默缺失时无人察觉；该 gate 把验收报告 §十 R4 的证伪判据变成门禁
+- **`R4 Gate` 步**：矩阵缺失 / `engine.git_rev` 为 `unknown` / `summary.total < 120` /
+  `transition_matrix.pass_to_fail != 0` 任一成立即让作业失败（`fail_to_pass` 是精度进展，
+  不是失败；此前 ctest 等步骤带 `continue-on-error: true` 会吞掉失败，v2.0.9 起已改为严格失败）
 
 ### 10.8 CI 的 vcpkg 缓存机制（v1.16 R4-0）
 
