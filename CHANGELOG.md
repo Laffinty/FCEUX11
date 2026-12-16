@@ -11,6 +11,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - （暂无）
 
+## [2.1.3] — 2026-12-17
+
+> **已发布（2026-12-17）**：`src/version.h` 提升到 2.1.3（`FCEU_VERSION_PATCH` 2 → 3，NUMERIC **20103**），
+> `CMakeLists.txt` 的 `project(VERSION)` 同步为 2.1.3。该数值进 FCSX 存档头与 FM2 录像头，但两侧读取器
+> 只把它当**信息性字段**、从不拒绝比对 ⇒ **旧存档与旧录像照常可读**。tag `v2.1.3` 与 GitHub Release
+> 由 `release.yml` 手动 dispatch 创建。
+>
+> **本版主线**：**addrlatch 一族 23 种 mapper 迁移至 Rust**（19 个 iNES 号 + 4 张 UNIF 专用板），
+> 连同 mapper 框架五项扩展（16 位锁存器 / Reset 相位 / 读处理器表 / 共享拨码开关 / op kind 15）。
+> A 类 5 板金标逐字节不变，`mapper_byte_diff` 175 案零漂移；B/C 18 板以删 legacy 前捕获的行为指纹为锚。
+
+### Changed
+
+- **addrlatch 一族 23 板由 Rust 实现**（`crates/fceux11-mapper` 的 `boards/addrlatch/` +
+  `src/mapper_addrlatch_rust.cpp`）：A 类 58 / 59 / 60 / 61 / 92；B 类 14 个此前未注册的 iNES 号
+  174 / 200 / 201 / 202 / 204 / 212 / 213 / 214 / 217 / 227 / 229 / 231 / 242 / 261
+  （本次首次获得注册，A1 未注册名单 62 → 48）；C 类 4 张 UNIF 专用板 190in1 / 43272 / G-146 / NTD-03
+  （sentinel 302–305，经 `UnifMapperEntryRegister` 注册，`find_mapper(302..305)` 仍为 null）。
+  共享 C++ 机制（`Latch_Init` / `LatchPower` / `LatchWrite` / `LatchReset` / `LatchClose` /
+  `StateRestore` 与十一个文件级静态量）已删除，`src/boards/addrlatch.cpp` 只剩 23 个蹦床 + 23 条注册。
+- **mapper 框架扩展（ABI 修订 3 → 4）**：`MapperInit` 新增 `latche_len` / `dipswitch_ptr`
+  （40 → 48 字节，16 位 `LATC` 块）；新 FFI `fceux11_mapper_reset`；新 handler id 16–21
+  （`CartBROB` + 4 个读处理器 + addrlatch 写处理器）；共享单字节 `dipswitch` 注册为 `DIPSW` 存档块；
+  新 op kind 15 `SetChrMappingWritable`（mapper 227 的 CHR-RAM 写保护）。NROM / datalatch 既有行为与
+  指纹零改动。
+
+### Added
+
+- 门禁：`mapper_addrlatch_golden_test` · `mapper_addrlatch_fingerprint_test`（B/C 18 板 legacy 行为指纹
+  217 断言）· `mapper_op_setchrmapping_test` · `mapper_reset_phase_test` · `mapper_handler_table_test` ·
+  `mapper_dipswitch_state_test`（ctest 61 → 67 项）。
+- Rust 锁：mapper crate 104 → 131 项（addrlatch profile / 映射 / 复位 / 读处理器 / 状态体 /
+  布局锁 + G7/G10 legacy 清零守卫）。
+
+### Known limitations
+
+- **UNIF 43272 的诊断 `printf` 不再输出**（`unrecognized command %04x!`；Rust 不变式禁止回调 C++，
+  纯日志不影响状态——计划 §2.7 Q4 裁决）。
+- **两处非字节可见的生命周期变化**：① 卡带 `Close` 不再立即释放 WRAM，改为下一次 init 时释放
+  （与已迁家族一致，Q6 裁决）；② 14 个 B 类 iNES 号首次获得 `MapperEntry` 注册与 16 字节
+  `MapperStrategyA` 默认状态体（状态体不进存档）；C 类 4 板状态体以 sentinel 编号作首字段。
+- **legacy 怪癖照抄**：UNIF 43272 读处理器 `CartBR(A & 0xFE)` 的字面量 `0xFE` 会清掉地址高字节
+  （例如 A=0x8000 → CartBR(0x0000)）——parity-first 保留并用测试钉住；B/C 18 板没有逐板 op 表，
+  锚是 legacy 行为指纹 + profile 常量锁（计划 r13 订正）。
+
 ## [2.1.2] — 2026-12-13
 
 > **已发布（2026-12-13）**：`src/version.h` 提升到 2.1.2（`FCEU_VERSION_PATCH` 1 → 2，NUMERIC **20102**），

@@ -1,6 +1,16 @@
 # FCEUX11 — addrlatch 一族（23 板）Rust 全量移植 · 构建计划
 
-> **STATUS: 在途（2026-12-14 立项 r1 → r3 P0 完成；r5 2026-12-15 B2/B3 已解除、P1 前置门已开；r6 P1-a 完成（ABI rev 4）；r7 P1-b 完成；r8 P1-c 完成；r9 P1-d 完成；r10 P1-e 完成、**P1 框架扩展全部收口**；r11 P2 完成；r12 P3 完成；r13 本批更正与修复台账入档（§十一）；下一步 P4）**
+> **STATUS: 已收口归档（2026-12-14 立项 r1 → 2026-12-17 r15 收口；内容冻结）** ——
+> P0 ✅（r3）· P1 ✅（r6–r10，五维度）· P2 ✅（r11）· P3 ✅（r12，B/C 迁移 + legacy 提前删除）·
+> P4 ✅（r14，G7/G10 守卫 + G8 扩例 + 门禁补洞 + 变异腿 L1–L10）· P5 ✅（r15，CHANGELOG/AGENTS/站点 12 语言页/
+> 计划归档 + 版本 **v2.1.3**）。
+> **终态实测**：`ctest -LE perf` **67/67** · mapper crate **131/0** · `unif_load_test` **54/0** ·
+> `mapper_byte_diff` 175 案 169/6/0 · A1 名单 **62 → 48** · `addrlatch.cpp` 23 蹦床 + 23 注册 ·
+> 许可证头 EXIT=0 · 金标/期望值零改动。**未 tag / 未 push / 未发版**（须业主另行明示）。
+> ⚠️ 最初立项记录（留档）：2026-12-14 立项 r1 → r3 P0 完成；r5 2026-12-15 B2/B3 已解除、P1 前置门已开；
+> r6 P1-a 完成（ABI rev 4）；r7 P1-b 完成；r8 P1-c 完成；r9 P1-d 完成；r10 P1-e 完成、
+> **P1 框架扩展全部收口**；r11 P2 完成；r12 P3 完成；r13 本批更正与修复台账入档（§十一）；
+> r14 2026-12-17 P4 完成（G7/G10 守卫 + G8 扩例 + 门禁补洞 + 变异腿 L1–L10）；r15 P5 收口。
 > 业主已采纳下一组选型建议：**addrlatch 家族**（`src/boards/addrlatch.cpp`）。
 > 本计划是它在框架化（`fceux11-mapper` P1–P4，已随 v2.1.2 收口）之后的
 > **下一族迁移**：先补 5 个框架维度（P1），再整族清零（A 5 → B 14 → C 4 → 删 legacy）。
@@ -541,6 +551,43 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
    - **L10** handler 安装顺序/窗口（latch 写窗口被 CartBW 覆盖或读窗口装错地址）⇒ 红。
 4. 跑全部门禁（§五）。
 
+**收口（r14，2026-12-17）**：
+
+1. **守卫（G7/G10）✅**：Rust 新增 `the_legacy_addrlatch_mechanism_is_gone`（先去 C++ 注释，再断言
+   `addrlatch.cpp` 无 `Latch_Init(`、11 个静态量词边界零命中、恰 23 个 `AddrLatchRustInit(info,`
+   蹦床）；G10 名单扩入 23 个 addrlatch `*Sync` 与 5 个旧 `Mapper{58,59,60,61,92}Cart`
+   （`no_migrated_board_keeps_a_cpp_sync_or_cart`）；G6 文档注释订正为「已由 G7 覆盖」。
+2. **G8 ✅**：`mapper_init_failure_test` 增加 mapper 58（`fixtures/mapper_mapper58.nes`）注入用例。
+3. **门禁补洞 ✅**：`unif_load_test` 增 4 个 addrlatch UNIF-only C 类（190in1 / 43272 / G-146 /
+   NTD-03）经 `find_mapper_by_init` 可装载的断言（16 字节状态体含 sentinel 低/高字节、
+   `find_mapper(302..305)==null`）与 43272 读 handler 行为（**发现并钉住 legacy 的
+   `CartBR(A & 0xFE)` 字面量清高字节怪癖**，parity-first 照抄）；`mapper_addrlatch_golden_test`
+   增 59 / 60 读 handler 行为（bit8 分支、dipswitch 随 reset 前进）；`mapper_addrlatch_fingerprint_test`
+   增 212 读 handler 行为（`(A & 0xE010) == 0x6000` 强制 bit7，0x6010 不强制）；
+   `mapper_addrlatch_probe.h` 删除 P3 后已死的 legacy `init_legacy()` 路径。
+4. **parity 订正 ✅**：`AddrLatch::snapshot` 的 `mirror_raw` 由恒 `0` 改为 `spec.mirror` ——
+   legacy `MapperStrategyA::save_mapper_state()` 读 `Cart::mirror_raw()`，而两个 loader 都在
+   Init 后以 `CartInfo::mirror` 填充它（iNES 由 `ines.cpp`、UNIF 由 `unif.cpp`；原注释
+   「`set_mirror` 只在 unif.cpp 调用」与源码不符）；`spec.wram_size_hdr` / `bat_wram_hdr`
+   与 `Cart::wram_size_` 同源，保持不变。新增 Rust 锁
+   `the_state_body_carries_mirror_and_wram_header_fields`；`core/mod.rs` 的 `MapperSpec::mirror`
+   文档同步订正。
+5. **陈旧清理 ✅**：`dipswitch.rs` / `ffi.rs` / `lib.rs` / 桥接文件中「P2/P3 会点亮」类过时注释；
+   新增 `ffi::tests::create_reports_the_addrlatch_dipswitch`（60 / 303 非 null，58 / 92 / 305 null，
+   同时钉住 I1 的板级优先修复）。
+6. **变异腿 L1–L10 ✅（每条独立改 → `cargo test -p fceux11-mapper --lib` → 还原）**：
+   L1 M92 截断 130/1（`mapper92_keeps_the_high_half_of_the_latch`）· L2 M92 init `0x80B0→0x00B0`
+   130/1（`every_board_reports_the_legacy_constants`）· L3 LatchDefault 丢 re-sync 130/1 ·
+   L4 BMCD1038 reset 不前进 dipswitch 130/1 · L5 OpenBus 误装 CartBR 130/1
+   （`every_board_emits_the_legacy_power_plan`）· L6 mapper 60 无 dipswitch 127/4 ·
+   L7 mapper 227 `default_wram` false 130/1（`every_bc_board_reports_the_legacy_constants`）·
+   L8 mapper 227 CHR 写保护恒关 130/1（`mapper227_chr_write_protect_follows_battery_and_latch`）·
+   L9 状态体 mapper 字节 +1 129/2 · L10 读窗口装到 0x8000 130/1；**还原后 131/0**。
+   日志在 `build/p4_mut_L*.log`（gitignored）。
+7. **终读数**：mapper crate **131/0**（127 + 4 条新锁）、`ctest -LE perf` **67/67**
+   （`unif_load_test` 54/0）、许可证头 EXIT=0；金标 / 期望值 / 版本号零改动。
+   ⚠️ 改动仍在工作树，未提交（待业主指示）。
+
 **出口**：§〇 的五条「成功长什么样」全部成立；`ctest -LE perf` 全绿（项数不减少）。
 
 ### P5 · 收口
@@ -550,6 +597,21 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 2. `AGENTS.md` 治理文档表加一行；门禁基线同步（mapper crate 计数、ctest 项数、A1 名单 48）。
 3. 本计划移入 `docs/history/plans/`（内容冻结）。
 4. **版本号不动**；push / tag / 发版须业主另行明示。
+
+**收口（r15，2026-12-17）**：
+
+1. **CHANGELOG ✅**：`[Unreleased]` 清空占位；新增 `[2.1.3] — 2026-12-17` 正式段（Changed / Added /
+   Known limitations）——addrlatch 23 板 + 框架五项扩展 + ABI 修订 4 + 门禁清单 + 三处非字节可见语义
+   （Close/WRAM 释放时机、14 个 B 类号首次注册与 16 B 状态体、UNIF 43272 诊断 printf 删除）+
+   `CartBR(A & 0xFE)` legacy 怪癖登记。
+2. **版本 v2.1.3 ✅（业主明示；覆盖原步骤 4 的「版本号不动」）**：`src/version.h` PATCH 2→3
+   （NUMERIC **20103**；`FCEU_VERSION_STRING` / `FCEU_DISPLAY_VERSION` 两个硬编码串同步并加 v2.1.3
+   历史注）· `CMakeLists.txt` `project(VERSION 2.1.3)` · `readme.md` 徽章 v2.1.3 ·
+   站点 12 语言页（title/meta/og/twitter/JSON-LD/pill/whatsnew 区块）同步到 v2.1.3（新文案 4 条，
+   `extract_release_notes.py --version 2.1.3 --check` 通过：4 entries / 12 locales / CHANGELOG 段在）。
+3. **AGENTS.md ✅**：治理文档表新增本计划行；`docs/plans/` 清空说明更新；本地门禁按 `ctest -LE perf`
+   **67 项**更新（列出 6 个新测试项）；mapper crate 门禁基线 **104 → 131** 并补数目链条。
+4. **本计划移入 `docs/history/plans/`**（内容冻结）；**未 commit / 未 push / 未 tag**（须业主另行明示）。
 
 ---
 
@@ -660,6 +722,8 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 
 | r | 日期 | 内容 |
 |---|---|---|
+| **r15** | 2026-12-17 | **P5 收口 + 版本 v2.1.3**：CHANGELOG `[2.1.3] — 2026-12-17` 正式段（Changed/Added/Known limitations：addrlatch 23 板、框架五项扩展、ABI rev 4、语义变化、`0xFE` 怪癖登记）；`src/version.h` PATCH 2→3（NUMERIC **20103**，两个硬编码版本串同步）+ `CMakeLists.txt` 2.1.3 + readme 徽章；站点 12 语言页 title/meta/og/twitter/JSON-LD/pill/whatsnew 全部更新（`extract_release_notes --version 2.1.3 --check` OK：4 entries / 12 locales / CHANGELOG 段在）；`AGENTS.md` 治理表新增本计划行 + `docs/plans/` 说明 + 门禁基线（ctest 67 项、mapper crate 104→131）；本计划移入 `docs/history/plans/`（内容冻结）。终态：**mapper crate 131/0 · `ctest -LE perf` 67/67 · 许可证头 EXIT=0**。**未 commit / 未 push / 未 tag。** |
+| **r14** | 2026-12-17 | **P4 完成（守卫 + 变异腿；legacy 删除已由 P3 完成）**：**G7** `the_legacy_addrlatch_mechanism_is_gone`（去注释扫 `addrlatch.cpp`：`Latch_Init(` 与 11 静态量零命中 + 23 个 `AddrLatchRustInit(info,` 蹦床）· **G10** 名单 +23 `*Sync` +5 旧 Cart 类 · **G8** `mapper_init_failure_test` 增 mapper 58 · **门禁补洞**：`unif_load_test` 增 4 个 addrlatch UNIF-only 板装载断言与 43272 读 handler（**钉住 legacy `CartBR(A & 0xFE)` 清高字节怪癖**）、`mapper_addrlatch_golden_test` 增 59/60 读 handler 行为、`mapper_addrlatch_fingerprint_test` 增 212 读 handler 行为（mask 0xE010）、probe 删死 legacy 路径 · **parity**：`AddrLatch::snapshot` mirror 由恒 0 → `spec.mirror`（legacy `Cart::mirror_raw()` 由两个 loader 从 `CartInfo::mirror` 填充；原注释与源码不符）+ 新锁 `the_state_body_carries_mirror_and_wram_header_fields` · **清理**：dipswitch/ffi/lib/桥接陈旧注释 + `ffi::create_reports_the_addrlatch_dipswitch` 锁（60/303 非 null） · **变异腿 L1–L10 全红还原**（130/1·130/1·130/1·130/1·130/1·127/4·130/1·130/1·129/2·130/1；还原 131/0）。终读数 **mapper crate 131/0 · `ctest -LE perf` 67/67 · 许可证头 EXIT=0**；金标/期望值/版本号零改动；改动未提交。 |
 | **r1** | 2026-12-14 | 立项（业主已采纳下一组选型建议 = addrlatch 家族）。落本计划：事实底座（23 板 = A 5 / B 14 / C 4；全部写窗口 `0x8000-0xFFFF`；16 位 latch 且写地址 A；read 4 个自定义 + 默认 `CartBROB`；reset 2 个覆盖；dipswitch；227 的 `SetupCartCHRMapping`；A 类金标 16 字节 `[mapper,0,0,0]`；A1 62 含 14 个本族号）、五个框架差距（16 位 latch / Reset 相位 / 读 handler / dipswitch 共享字节 / op kind 15）、目标架构、P0–P5 阶段编排、门禁与守卫 G1–G12、风险 R1–R10、待裁决 Q1–Q6。**未写任何实现代码。** |
 | **r2** | 2026-12-14 | 外部信源交叉核对（§8.1）。NESdev 直连 403（同前置）；经 WebSearch 摘要核对 227 / 92 / 261 / UNL 43272 与 iNES 242 命名冲突四条，全部为**行为核对与登记**：227 的 CHR 写保护与 legacy 一致（上游 FCEUX 提交 `c4ce3ac` 佐证；登记「legacy 未看 submapper」外部偏差）；92 坐实为 FCEUX 特有地址锁存实现；261 公式与 legacy 一致；iNES 242 与 UNL 43272 是两块不同行为的板（外部文档命名冲突，照 legacy 保留、不合并）。**Q1–Q6 推荐不变**（parity-first + 仓库不变式 + 整族清零原则）；不写实现代码。 |
 | **r3** | 2026-12-14 | **P0 完成**：清点复核（23 板 / 19 iNES 号 / 4 UNIF-only / 3 别名 / A1 62 含 14 B 类 / 引擎调用面 / 11 静态量，附录 A 无修正）；**Q1–Q6 业主按建议全部通过**（§2.7 裁决记录）；5 个既有金标 SHA256 与基线冻结（§A.4；mapper crate 本机实测 **104/0**，ctest 清单 61 项与归档一致）。**环境发现**：**B1** 缺 `cbindgen.exe`（`build.rs` 以外部可执行文件调用；已 `cargo install cbindgen --version 0.29.4`，与 `Cargo.lock` 一致）；**B2** MSVC 14.52 拒绝 `ppu_rendering.cpp` 的 `bgdata` 前向引用（`C2065`）；**B3** `endian.h` 21 处 `int [[nodiscard]]` 触发 `C5240` 并在 `/WX` 目标变错（`C2220`）。⇒ 待选「源码兼容小补丁」或「VS 2022 Build Tools」后再进 P1；本机 ctest 复跑阻塞，读数沿用 v2.1.2 归档。**未改 `src/`、未改金标；`git diff` 仅 `docs/plans/`。** |
