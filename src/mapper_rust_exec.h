@@ -108,6 +108,18 @@ void set_init_failed() noexcept;
 // after it must succeed.
 bool test_inject_init_failure(uint32_t board) noexcept;
 
+// Register the shared one-byte dipswitch as the "DIPSW" savestate chunk.
+//
+// The addrlatch family owns one such byte (mapper 60's BMCD1038 read handler
+// reads it; UNIF 43272 registers it but never reads it — a legacy quirk that
+// is reproduced verbatim).  Rust owns the byte and hands out its address
+// through MapperInit::dipswitch_ptr, so this helper only has to give the
+// address to the engine's state table.
+//
+// A null pointer is ignored: AddExState refuses a null address as well, and
+// a board without a dipswitch must not grow an empty chunk.
+void register_dipswitch_state(uint8_t* dipswitch) noexcept;
+
 // Apply one op.  Returns false on anything it does not recognise — a refused
 // op is never skipped, because the bus would end up in a state no mapper
 // asked for.

@@ -16,6 +16,8 @@
 //! * [`state`] — mapper 0's 16-byte mapper-state body, byte-for-byte with C++.
 //! * [`core`] — the one spec the C ABI speaks, the one error type, and the
 //!   projections onto each family's own input.
+//! * [`dipswitch`] — the shared one-byte dipswitch cell (addrlatch boards
+//!   60 and UNIF 43272), the Rust half of the DIPSW savestate contract.
 //! * [`boards`] — the state machines themselves.
 //!   * [`boards::nrom`] — mapper 0 (spec, WRAM ownership, power plan).
 //!   * [`boards::latch`] — the datalatch family: one shared core plus four
@@ -24,6 +26,7 @@
 
 pub mod boards;
 pub mod core;
+pub mod dipswitch;
 pub mod ffi;
 pub mod plan;
 pub mod state;

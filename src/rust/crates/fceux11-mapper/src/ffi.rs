@@ -48,6 +48,7 @@
 use crate::boards::latch::{Latch, STATE_LEN, WRAM_SIZE as LATCH_WRAM_SIZE};
 use crate::boards::nrom::{Nrom, WRAM_SIZE as NROM_WRAM_SIZE};
 use crate::core::{MapperError, MapperSpec};
+use crate::dipswitch::Dipswitch;
 use crate::plan::Plan;
 use crate::state::SNAPSHOT_LEN;
 use crate::ABI_REVISION;
@@ -62,11 +63,37 @@ enum Board {
 /// depend on it.
 pub struct MapperCtx {
     inner: Option<Board>,
+    /// The shared one-byte dipswitch, when the board has one.
+    ///
+    /// Its address is stable for the life of the context: the read handler
+    /// reads it and the savestate loader writes it directly, so it lives in
+    /// its own heap cell rather than inside the context struct.
+    dipswitch: Option<Dipswitch>,
 }
 
 impl MapperCtx {
     fn new(board: Board) -> Self {
-        Self { inner: Some(board) }
+        Self {
+            inner: Some(board),
+            dipswitch: None,
+        }
+    }
+
+    /// A context whose board owns a dipswitch byte.
+    fn with_dipswitch(board: Board, dipswitch: Option<Dipswitch>) -> Self {
+        Self {
+            inner: Some(board),
+            dipswitch,
+        }
+    }
+
+    /// The address of the shared dipswitch byte, or null when the board has
+    /// none. C++ registers it as the DIPSW ex-state.
+    pub fn dipswitch_ptr(&mut self) -> *mut u8 {
+        match self.dipswitch.as_mut() {
+            Some(d) => d.ptr(),
+            None => std::ptr::null_mut(),
+        }
     }
 
     /// Release the cartridge. Idempotent.
@@ -176,7 +203,11 @@ pub unsafe extern "C" fn fceux11_mapper_create(
         }
     };
 
-    let ctx = Box::into_raw(Box::new(MapperCtx::new(board)));
+    // The shared dipswitch byte. No board family has one today, so this is
+    // null for every board; the addrlatch family turns it on in P2/P3.
+    let dipswitch = crate::dipswitch::board_dipswitch(spec.board);
+
+    let ctx = Box::into_raw(Box::new(MapperCtx::with_dipswitch(board, dipswitch)));
     // SAFETY: `ctx` was just created from a `Box` and is uniquely owned here.
     let inner = unsafe { &mut *ctx };
     let board = match inner.inner.as_mut() {
@@ -211,6 +242,8 @@ pub unsafe extern "C" fn fceux11_mapper_create(
             out.mapper_number = latch.board().mapper_number();
         }
     }
+    // The shared dipswitch byte, when the board has one.
+    out.dipswitch_ptr = inner.dipswitch_ptr();
     0
 }
 
@@ -787,6 +820,53 @@ mod tests {
             MapperError::BadState.code()
         );
         unsafe { fceux11_mapper_close(ctx) };
+    }
+
+    /// The shared dipswitch byte: no current board family owns one, so the
+    /// ABI reports a null pointer. The addrlatch family turns it on in
+    /// P2/P3 (mapper 60 and UNIF 43272).
+    #[test]
+    fn create_reports_a_null_dipswitch_for_the_current_families() {
+        for board in [0u32, 2, 3, 7, 13] {
+            let s = if board == 0 {
+                nrom_spec()
+            } else {
+                latch_spec(board)
+            };
+            let mut init = MapperInit::default();
+            assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+            assert!(
+                init.dipswitch_ptr.is_null(),
+                "board {board} has no dipswitch byte"
+            );
+            unsafe { fceux11_mapper_close(init.ctx) };
+        }
+    }
+
+    /// A context that owns a dipswitch hands out its address, and the byte is
+    /// **shared**: writing through the pointer is visible to the Rust side,
+    /// which is what lets C++'s read handler and the savestate loader use it.
+    #[test]
+    fn a_context_with_a_dipswitch_reports_its_address() {
+        let mut ctx = MapperCtx::with_dipswitch(
+            Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()),
+            Some(Dipswitch::new(0x11)),
+        );
+        let ptr = ctx.dipswitch_ptr();
+        assert!(!ptr.is_null());
+        // SAFETY: the pointer comes from the cell's own heap allocation and
+        // the context is alive for the whole test.
+        unsafe { *ptr = 0x2A };
+        assert_eq!(
+            ctx.dipswitch.as_ref().unwrap().get(),
+            0x2A,
+            "the byte is shared, not copied"
+        );
+        assert_eq!(
+            ctx.dipswitch.as_mut().unwrap().bump(),
+            3,
+            "the legacy reset advances the dipswitch and wraps at four"
+        );
     }
 
     #[test]

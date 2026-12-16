@@ -121,6 +121,15 @@ bool test_inject_init_failure(uint32_t board) noexcept {
     return true;
 }
 
+void register_dipswitch_state(uint8_t* dipswitch) noexcept {
+    if (!dipswitch) return;
+    // Legacy registers the byte as AddExState(&dipswitch, 1, 0, "DIPSW").
+    // The tag is part of the savestate layout, so it is spelled out here
+    // instead of being derived from a Rust-side constant: the savestate
+    // chunk names are the engine's contract, not the mapper ABI's.
+    AddExState(dipswitch, 1, 0, "DIPSW");
+}
+
 bool apply_op(const PlanOp& op, const Env& env) noexcept {
     switch (op.kind) {
         case FCEUX11_MAPPER_OP_SETPRG8:
