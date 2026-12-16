@@ -282,13 +282,19 @@ static bool check_effective_mapper_rule() {
 // comes from the cart forwarder. 75 -> 62. This is a **gate-semantics change**
 // the migration plan registered as R9: A1-S1/S2 are conditional on the
 // registry state and now assert the forwarder path for these numbers.
+//
+// addrlatch P3: the 14 addrlatch B-class numbers (174, 200, 201, 202, 204,
+// 212, 213, 214, 217, 227, 229, 231, 242, 261) left this list for the same
+// reason — they are registered now, their `*_Init` are
+// `AddrLatchRustInit` trampolines and their Power comes from the cart
+// forwarder. 62 -> 48.
 
 static const uint32_t kUnregisteredBoardPowerMappers[] = {
     134, 153, 154, 155, 157, 159, 171,
-    174, 178, 196, 197, 200, 201, 202, 204, 207, 208, 209,
-    211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 225, 226,
-    227, 228, 229, 230, 231, 232, 233, 234, 235, 238, 242, 243,
-    244, 246, 252, 253, 255, 256, 257, 258, 259, 260, 261, 268, 342, 354,
+    178, 196, 197, 207, 208, 209,
+    211, 215, 216, 218, 219, 220, 221, 222, 225, 226,
+    228, 230, 232, 233, 234, 235, 238, 243,
+    244, 246, 252, 253, 255, 256, 257, 258, 259, 260, 268, 342, 354,
     361, 366, 470, 547,
 };
 

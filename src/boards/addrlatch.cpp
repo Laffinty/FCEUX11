@@ -18,470 +18,59 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// addrlatch.cpp — the addrlatch family (23 boards) on the Rust backend.
+//
+// Plan: docs/plans/FCEUX11-addrlatch族-Rust全量移植-构建计划-2026-12-14.md
+//
+// The family used to be one file-scope mechanism: a `uint16 latche`, one
+// `Latch_Init` shared by all 23 boards, one `LatchPower`, one `LatchWrite`
+// and 21 per-board `*Sync` bodies.  P2 moved the A class (58 / 59 / 60 / 61 /
+// 92) to Rust and P3 moved the B class (14 iNES boards) and the C class (4
+// UNIF-only boards), so the whole mechanism is gone: this file is now 23
+// trampolines and 23 registrations.
+//
+// What the Rust side owns (src/rust/crates/fceux11-mapper/src/boards/
+// addrlatch/):
+//   * the **16-bit** latch word — the write handler stores the CPU *address*
+//     of the write, not its value;
+//   * the per-board sync bodies (hand-copied from the legacy code),
+//   * the dipswitch byte (mapper 60 and UNIF 43272),
+//   * the WRAM (mappers 227 and 242) and the battery flag,
+//   * the state body (MapperStrategyA's 16-byte default).
+//
+// What stays on this side: the engine registration — the WRAM mapping, the
+// battery buffer, the "WRAM" / "LATC" / "DIPSW" savestate chunks and the
+// read/write handler tables — because those are engine APIs Rust cannot
+// call.  The bridge is src/mapper_addrlatch_rust.cpp.
+//
+// The C class (UNIF-only) has no iNES mapper number, so the registry gives
+// them the sentinel ids 302-305 (300/301 already belong to A65AS/11160):
+// the registry stores them while `find_mapper` refuses ids >= 256, so an
+// iNES cartridge can never reach them.  The UNIF loader resolves them
+// through `find_mapper_by_init`, exactly like every other board.
+
 #include "mapinc_bus.h"
-#include "simple_carts.h"          // v1.8 Phase E.2 step 9.3
-#include "mapper_addrlatch_rust.h" // P2: the A class runs on the Rust backend
+#include "simple_carts.h"              // v1.8 Phase E.2 step 9.3
+#include "mapper_addrlatch_rust.h"     // P2/P3: the Rust backend bridge
+#include "ines.h"                     // the iNES board Init declarations
+#include "unif.h"                     // the UNIF board Init declarations
 
-FCEUX11_MAPPER_HOT static uint16 latche, latcheinit;
-FCEUX11_MAPPER_HOT static uint16 addrreg0, addrreg1;
-static uint8 dipswitch;
-static void (*WSync)(void);
-static readfunc defread;
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE=0;
-static uint8 hasBattery = 0;
-
-static DECLFW(LatchWrite) {
-	latche = A;
-	WSync();
-}
-
-static void LatchReset(void) {
-	latche = latcheinit;
-	WSync();
-}
-
-static void LatchPower(void) {
-	latche = latcheinit;
-	WSync();
-	if (WRAM) {
-		SetReadHandler(0x6000, 0xFFFF, CartBR);
-		SetWriteHandler(0x6000, 0x7FFF, CartBW);
-		FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-	} else
-		SetReadHandler(0x6000, 0xFFFF, defread);
-	SetWriteHandler(addrreg0, addrreg1, LatchWrite);
-}
-
-static void LatchClose(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	WSync();
-}
-
-static void Latch_Init(CartInfo *info, void (*proc)(void), readfunc func, uint16 linit, uint16 adr0, uint16 adr1, uint8 wram) {
-	latcheinit = linit;
-	addrreg0 = adr0;
-	addrreg1 = adr1;
-	WSync = proc;
-	if (func != NULL)
-		defread = func;
-	else
-		defread = CartBROB;
-	info->Power = LatchPower;
-	info->Reset = LatchReset;
-	info->Close = LatchClose;
-	if (wram) {
-		WRAMSIZE = 8192;
-		WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-		WRAM = WRAM_owner.get();
-		SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-		if (info->battery) {
-			info->addSaveGameBuf( WRAM, WRAMSIZE );
-		}
-		AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-	}
-	GameStateRestore = StateRestore;
-	AddExState(&latche, 2, 0, "LATC");
-}
-
-//------------------ BMCD1038 ---------------------------
-
-// P2: mapper 60's legacy sync, read handler and reset moved to Rust
-// (src/rust/crates/fceux11-mapper/src/boards/addrlatch/).  They are gone
-// from this side, not merely unused.
-
-void BMCD1038_Init(CartInfo *info) {
-	// P2: the A class runs on the Rust backend.  The Rust profile owns the
-	// 16-bit latch, the dipswitch byte, the read handler and the reset
-	// (which only advances the dipswitch).
-	fceu11::AddrLatchRustInit(info, 60);
-}
-
-//------------------ UNL43272 ---------------------------
-// mapper much complex, including 16K bankswitching
-static void UNL43272Sync(void) {
-	if ((latche & 0x81) == 0x81) {
-		setprg32(0x8000, (latche & 0x38) >> 3);
-	} else
-		FCEU_printf("unrecognized command %04x!\n", latche);
-	setchr8(0);
-	setmirror(0);
-}
-
-static DECLFR(UNL43272Read) {
-	if (latche & 0x400)
-		return CartBR(A & 0xFE);
-	else
-		return CartBR(A);
-}
-
-static void UNL43272Reset(void) {
-	latche = 0;
-	UNL43272Sync();
-}
-
-void UNL43272_Init(CartInfo *info) {
-	Latch_Init(info, UNL43272Sync, UNL43272Read, 0x0081, 0x8000, 0xFFFF, 0);
-	info->Reset = UNL43272Reset;
-	AddExState(&dipswitch, 1, 0, "DIPSW");
-}
-
-//------------------ Map 058 ---------------------------
-
-void BMCGK192_Init(CartInfo *info) {
-	// P2: the A class runs on the Rust backend.
-	fceu11::AddrLatchRustInit(info, 58);
-}
-
-//------------------ Map 059 ---------------------------
-// P2: mapper 59's legacy sync and read handler moved to Rust.
-
-void Mapper59_Init(CartInfo *info) {
-	// P2: the A class runs on the Rust backend.
-	fceu11::AddrLatchRustInit(info, 59);
-}
-
-//------------------ Map 061 ---------------------------
-// P2: mapper 61's legacy sync moved to Rust.
-
-void Mapper61_Init(CartInfo *info) {
-	// P2: the A class runs on the Rust backend.
-	fceu11::AddrLatchRustInit(info, 61);
-}
-
-//------------------ Map 092 ---------------------------
-// Another two-in-one mapper, two Jaleco carts uses similar
-// hardware, but with different wiring.
-// Original code provided by LULU
-// Additionally, PCB contains DSP extra sound chip, used for voice samples (unemulated)
-// P2: mapper 92's legacy sync moved to Rust.
-
-void Mapper92_Init(CartInfo *info) {
-	// P2: the A class runs on the Rust backend.
-	fceu11::AddrLatchRustInit(info, 92);
-}
-
-//------------------ Map 174 ---------------------------
-
-static void M174Sync(void) {
-	if (latche & 0x80) {
-		setprg32(0x8000, (latche >> 5) & 3);
-	} else {
-		setprg16(0x8000, (latche >> 4) & 7);
-		setprg16(0xC000, (latche >> 4) & 7);
-	}
-	setchr8((latche >> 1) & 7);
-	setmirror((latche & 1) ^ 1);
-}
-
-void Mapper174_Init(CartInfo *info) {
-	Latch_Init(info, M174Sync, NULL, 0, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 200 ---------------------------
-
-static void M200Sync(void) {
-	setprg16(0x8000, latche & 7);
-	setprg16(0xC000, latche & 7);
-	setchr8(latche & 7);
-	setmirror((latche & 8) >> 3);
-}
-
-void Mapper200_Init(CartInfo *info) {
-	Latch_Init(info, M200Sync, NULL, 0xFFFF, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 201 ---------------------------
-
-static void M201Sync(void) {
-	setprg32(0x8000, latche & 3);
-	setchr8(latche & 3);
-}
-
-void Mapper201_Init(CartInfo *info) {
-	Latch_Init(info, M201Sync, NULL, 0xFFFF, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 202 ---------------------------
-
-static void M202Sync(void) {
-	// According to more carefull hardware tests and PCB study
-	int32 mirror = latche & 1;
-	int32 bank = (latche >> 1) & 0x7;
-	int32 select = (mirror & (bank >> 2));
-	setprg16(0x8000, select ? (bank & 6) | 0 : bank);
-	setprg16(0xc000, select ? (bank & 6) | 1 : bank);
-	setmirror(mirror ^ 1);
-	setchr8(bank);
-}
-
-void Mapper202_Init(CartInfo *info) {
-	Latch_Init(info, M202Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 204 ---------------------------
-
-static void M204Sync(void) {
-	int32 tmp2 = latche & 0x6;
-	int32 tmp1 = tmp2 + ((tmp2 == 0x6) ? 0 : (latche & 1));
-	setprg16(0x8000, tmp1);
-	setprg16(0xc000, tmp2 + ((tmp2 == 0x6) ? 1 : (latche & 1)));
-	setchr8(tmp1);
-	setmirror(((latche >> 4) & 1) ^ 1);
-}
-
-void Mapper204_Init(CartInfo *info) {
-	Latch_Init(info, M204Sync, NULL, 0xFFFF, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 212 ---------------------------
-
-static DECLFR(M212Read) {
-	uint8 ret = CartBROB(A);
-	if ((A & 0xE010) == 0x6000)
-		ret |= 0x80;
-	return ret;
-}
-
-static void M212Sync(void) {
-	if (latche & 0x4000) {
-		setprg32(0x8000, (latche >> 1) & 3);
-	} else {
-		setprg16(0x8000, latche & 7);
-		setprg16(0xC000, latche & 7);
-	}
-	setchr8(latche & 7);
-	setmirror(((latche >> 3) & 1) ^ 1);
-}
-
-void Mapper212_Init(CartInfo *info) {
-	Latch_Init(info, M212Sync, M212Read, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 213 ---------------------------
-
-static void M213Sync(void) {
-	if(latche & 0x40) {
-		setprg16(0x8000, (latche & 7));
-		setprg16(0xC000, (latche & 7));
-	} else {
-		setprg32(0x8000, (latche >> 1) & 3);
-	}
-	setchr8((latche >> 3) & 7);
-	setmirror(((latche & 1)^((latche >> 6) & 1)) ^ 1);
-}
-
-void Mapper213_Init(CartInfo *info) {
-	Latch_Init(info, M213Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 214 ---------------------------
-
-static void M214Sync(void) {
-	setprg16(0x8000, (latche >> 2) & 3);
-	setprg16(0xC000, (latche >> 2) & 3);
-	setchr8(latche & 3);
-}
-
-void Mapper214_Init(CartInfo *info) {
-	Latch_Init(info, M214Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 217 ---------------------------
-
-static void M217Sync(void) {
-	setprg32(0x8000, (latche >> 2) & 3);
-	setchr8(latche & 7);
-}
-
-void Mapper217_Init(CartInfo *info) {
-	Latch_Init(info, M217Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 227 ---------------------------
-static void M227Sync(void) {
-	uint32 S = latche & 1;
-	uint32 p = ((latche >> 2) & 0x1F) + ((latche & 0x100) >> 3);
-	uint32 L = (latche >> 9) & 1;
-
-// Only Waixing appear to have battery flag enabled, while multicarts don't.
-// Multicarts needs CHR-RAM protect in NROM modes, so only apply CHR-RAM protect
-// on non battery-enabled carts.
-	if (!hasBattery && (latche & 0x80) == 0x80)
-		/* CHR-RAM write protect hack, needed for some multicarts */
-		SetupCartCHRMapping(0, fceu11::g_bus.chr_ptr()[0], 0x2000, 0);
-	else
-		SetupCartCHRMapping(0, fceu11::g_bus.chr_ptr()[0], 0x2000, 1);
-
-	if ((latche >> 7) & 1) {
-		if (S) {
-			setprg32(0x8000, p >> 1);
-		} else {
-			setprg16(0x8000, p);
-			setprg16(0xC000, p);
-		}
-	} else {
-		if (S) {
-			if (L) {
-				setprg16(0x8000, p & 0x3E);
-				setprg16(0xC000, p | 7);
-			} else {
-				setprg16(0x8000, p & 0x3E);
-				setprg16(0xC000, p & 0x38);
-			}
-		} else {
-			if (L) {
-				setprg16(0x8000, p);
-				setprg16(0xC000, p | 7);
-			} else {
-				setprg16(0x8000, p);
-				setprg16(0xC000, p & 0x38);
-			}
-		}
-	}
-
-	setmirror(((latche >> 1) & 1) ^ 1);
-	setchr8(0);
-	setprg8r(0x10, 0x6000, 0);
-}
-
-void Mapper227_Init(CartInfo *info) {
-	Latch_Init(info, M227Sync, NULL, 0x0000, 0x8000, 0xFFFF, 1);
-	hasBattery = info->battery;
-}
-
-//------------------ Map 229 ---------------------------
-
-static void M229Sync(void) {
-	setchr8(latche);
-	if (!(latche & 0x1e))
-		setprg32(0x8000, 0);
-	else {
-		setprg16(0x8000, latche & 0x1F);
-		setprg16(0xC000, latche & 0x1F);
-	}
-	setmirror(((latche >> 5) & 1) ^ 1);
-}
-
-void Mapper229_Init(CartInfo *info) {
-	Latch_Init(info, M229Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 231 ---------------------------
-
-static void M231Sync(void) {
-	setchr8(0);
-	if (latche & 0x20)
-		setprg32(0x8000, (latche >> 1) & 0x0F);
-	else {
-		setprg16(0x8000, latche & 0x1E);
-		setprg16(0xC000, latche & 0x1E);
-	}
-	setmirror(((latche >> 7) & 1) ^ 1);
-}
-
-void Mapper231_Init(CartInfo *info) {
-	Latch_Init(info, M231Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//------------------ Map 242 ---------------------------
-
-static void M242Sync(void) {
-	setchr8(0);
-	setprg8r(0x10, 0x6000, 0);
-	setprg32(0x8000, (latche >> 3) & 0xf);
-	setmirror(((latche >> 1) & 1) ^ 1);
-}
-
-void Mapper242_Init(CartInfo *info) {
-	Latch_Init(info, M242Sync, NULL, 0x0000, 0x8000, 0xFFFF, 1);
-}
-
-//------------------ 190in1 ---------------------------
-
-static void BMC190in1Sync(void) {
-	setprg16(0x8000, (latche >> 2) & 7);
-	setprg16(0xC000, (latche >> 2) & 7);
-	setchr8((latche >> 2) & 7);
-	setmirror((latche & 1) ^ 1);
-}
-
-void BMC190in1_Init(CartInfo *info) {
-	Latch_Init(info, BMC190in1Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//-------------- BMC810544-C-A1 ------------------------
-
-static void BMC810544CA1Sync(void) {
-	uint32 bank = latche >> 7;
-	if (latche & 0x40)
-		setprg32(0x8000, bank);
-	else {
-		setprg16(0x8000, (bank << 1) | ((latche >> 5) & 1));
-		setprg16(0xC000, (bank << 1) | ((latche >> 5) & 1));
-	}
-	setchr8(latche & 0x0f);
-	setmirror(((latche >> 4) & 1) ^ 1);
-}
-
-void BMC810544CA1_Init(CartInfo *info) {
-	Latch_Init(info, BMC810544CA1Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//-------------- BMCNTD-03 ------------------------
-
-static void BMCNTD03Sync(void) {
-	// 1PPP Pmcc spxx xccc
-	// 1000 0000 0000 0000 v
-	// 1001 1100 0000 0100 h
-	// 1011 1010 1100 0100
-	uint32 prg = ((latche >> 10) & 0x1e);
-	uint32 chr = ((latche & 0x0300) >> 5) | (latche & 7);
-	if (latche & 0x80) {
-		setprg16(0x8000, prg | ((latche >> 6) & 1));
-		setprg16(0xC000, prg | ((latche >> 6) & 1));
-	} else
-		setprg32(0x8000, prg >> 1);
-	setchr8(chr);
-	setmirror(((latche >> 10) & 1) ^ 1);
-}
-
-void BMCNTD03_Init(CartInfo *info) {
-	Latch_Init(info, BMCNTD03Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-//-------------- BMCG-146 ------------------------
-
-static void BMCG146Sync(void) {
-	setchr8(0);
-	if (latche & 0x800) {		// UNROM mode
-		setprg16(0x8000, (latche & 0x1F) | (latche & ((latche & 0x40) >> 6)));
-		setprg16(0xC000, (latche & 0x18) | 7);
-	} else {
-		if (latche & 0x40) {	// 16K mode
-			setprg16(0x8000, latche & 0x1F);
-			setprg16(0xC000, latche & 0x1F);
-		} else {
-			setprg32(0x8000, (latche >> 1) & 0x0F);
-		}
-	}
-	setmirror(((latche & 0x80) >> 7) ^ 1);
-}
-
-void BMCG146_Init(CartInfo *info) {
-	Latch_Init(info, BMCG146Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
-}
-
-// v1.8 Masonry Phase E.2 step 9.3: MapperEntryRegister for mapper 61 (20-in-1
-// KAISER Rev. A) and 92 (JALECO JF-19).  Both use Latch_Init, live here.
-// v1.8 Phase E.2 step 9.4: also mapper 58 (BMCGK192) and 60 (BMCD1038).
 namespace fceu11 {
 namespace {
+
+// ---- the A class (5 boards, registered by iNES mapper number) ------------
+static MapperEntryRegister kMapper58Register{
+    MapperEntry{58, "BMCGK192", &BMCGK192_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper59Register{
+    MapperEntry{59, "Mapper 59", &Mapper59_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper60Register{
+    MapperEntry{60, "BMCD1038", &BMCD1038_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
 static MapperEntryRegister kMapper61Register{
     MapperEntry{61, "20-in-1 KAISER Rev. A", &Mapper61_Init,
         [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
@@ -490,18 +79,120 @@ static MapperEntryRegister kMapper92Register{
     MapperEntry{92, "JALECO JF-19", &Mapper92_Init,
         [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
-static MapperEntryRegister kMapper58Register{
-    MapperEntry{58, "BMCGK192", &BMCGK192_Init,
+
+// ---- the B class (14 boards, registered by iNES mapper number) -----------
+//
+// These 14 boards were **not registered at all** before P3: their Init
+// functions existed, but the loader refused them, so they had no cart, no
+// state body and no golden.  P3 registers them for the first time, which
+// is why the A1 list in mapper_load_test.cpp shrinks from 62 to 48.
+static MapperEntryRegister kMapper174Register{
+    MapperEntry{174, "NTDec 5-in-1", &Mapper174_Init,
         [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
-static MapperEntryRegister kMapper60Register{
-    MapperEntry{60, "BMCD1038", &BMCD1038_Init,
+static MapperEntryRegister kMapper200Register{
+    MapperEntry{200, "Mapper 200", &Mapper200_Init,
         [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
-// v1.8 Phase E.2 audit: mapper 59 active in bmap[] but was missing.
-static MapperEntryRegister kMapper59Register{
-    MapperEntry{59, "Mapper 59", &Mapper59_Init,
+static MapperEntryRegister kMapper201Register{
+    MapperEntry{201, "Mapper 201", &Mapper201_Init,
         [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
+static MapperEntryRegister kMapper202Register{
+    MapperEntry{202, "Mapper 202", &Mapper202_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper204Register{
+    MapperEntry{204, "Mapper 204", &Mapper204_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper212Register{
+    MapperEntry{212, "Mapper 212", &Mapper212_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper213Register{
+    MapperEntry{213, "Mapper 213", &Mapper213_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper214Register{
+    MapperEntry{214, "Mapper 214", &Mapper214_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper217Register{
+    MapperEntry{217, "Mapper 217", &Mapper217_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper227Register{
+    MapperEntry{227, "Mapper 227", &Mapper227_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper229Register{
+    MapperEntry{229, "Mapper 229", &Mapper229_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper231Register{
+    MapperEntry{231, "Mapper 231", &Mapper231_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper242Register{
+    MapperEntry{242, "Mapper 242", &Mapper242_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static MapperEntryRegister kMapper261Register{
+    MapperEntry{261, "810544-CA-1", &BMC810544CA1_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+
+// ---- the C class (4 UNIF-only boards, registered under sentinel ids) -----
+static UnifMapperEntryRegister kBmc190in1Register{
+    MapperEntry{302, "190in1", &BMC190in1_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static UnifMapperEntryRegister kUnl43272Register{
+    MapperEntry{303, "43272", &UNL43272_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static UnifMapperEntryRegister kBmcG146Register{
+    MapperEntry{304, "G-146", &BMCG146_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+static UnifMapperEntryRegister kBmcNtd03Register{
+    MapperEntry{305, "NTD-03", &BMCNTD03_Init,
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
+};
+
 }  // namespace
 }  // namespace fceu11
+
+// ---------------------------------------------------------------------------
+// The board Init functions the loaders call
+// ---------------------------------------------------------------------------
+
+// ---- the A class ---------------------------------------------------------
+void BMCGK192_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 58); }
+void Mapper59_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 59); }
+void BMCD1038_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 60); }
+void Mapper61_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 61); }
+void Mapper92_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 92); }
+
+// ---- the B class ---------------------------------------------------------
+void Mapper174_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 174); }
+void Mapper200_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 200); }
+void Mapper201_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 201); }
+void Mapper202_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 202); }
+void Mapper204_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 204); }
+void Mapper212_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 212); }
+void Mapper213_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 213); }
+void Mapper214_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 214); }
+void Mapper217_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 217); }
+void Mapper227_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 227); }
+void Mapper229_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 229); }
+void Mapper231_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 231); }
+void Mapper242_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 242); }
+void BMC810544CA1_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 261); }
+
+// ---- the C class (UNIF-only; the Rust board code is the sentinel) -------
+void BMC190in1_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 302); }
+void UNL43272_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 303); }
+void BMCG146_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 304); }
+void BMCNTD03_Init(CartInfo *info) { fceu11::AddrLatchRustInit(info, 305); }

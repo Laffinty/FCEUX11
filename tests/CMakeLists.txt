@@ -288,6 +288,16 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_addrlatch_golden_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # addrlatch P3 — the B/C class against the legacy fingerprint captured
+    # before the migration (tests/fixtures/golden_addrlatch_fingerprint.txt).
+    fceux11_add_test_executable(fceux11_mapper_addrlatch_fingerprint_test
+        f11qa/boards/mapper_addrlatch_fingerprint_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_addrlatch_fingerprint_test
+             COMMAND fceux11_mapper_addrlatch_fingerprint_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test

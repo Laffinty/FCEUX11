@@ -57,6 +57,14 @@ void AddrLatchRustReleaseContext() noexcept;
 // 61 / 92 today).
 void AddrLatchRustInit(CartInfo* info, uint32_t board);
 
+// The reader a handler id maps to, or null for an unknown id.
+//
+// The permanent fingerprint test uses it to assert that a board installed the
+// reader it is supposed to install: the *value* an open-bus reader returns is
+// the CPU's data-bus latch and is therefore process-dependent, but the
+// handler's identity is not.
+readfunc addr_latch_read_handler(uint8_t id) noexcept;
+
 // Rust phase thunks.
 void AddrLatchRustPower(void);
 void AddrLatchRustReset(void);

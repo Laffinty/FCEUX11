@@ -39,8 +39,9 @@
 //!   `tests/fixtures/golden_mapper/mapper58.bin` and its four siblings.
 
 use crate::plan::{
-    OpKind, Plan, PlanOp, HANDLER_ADDRLATCH_BMCD1038_READ, HANDLER_ADDRLATCH_M59_READ,
-    HANDLER_ADDRLATCH_WRITE, HANDLER_CART_BR, HANDLER_CART_BROB, HANDLER_CART_BW,
+    OpKind, Plan, PlanOp, HANDLER_ADDRLATCH_BMCD1038_READ, HANDLER_ADDRLATCH_M212_READ,
+    HANDLER_ADDRLATCH_M59_READ, HANDLER_ADDRLATCH_UNL43272_READ, HANDLER_ADDRLATCH_WRITE,
+    HANDLER_CART_BR, HANDLER_CART_BROB, HANDLER_CART_BW,
 };
 
 pub mod profiles;
@@ -228,6 +229,8 @@ impl AddrLatch {
             ReadKind::OpenBus => HANDLER_CART_BROB,
             ReadKind::Bmcd1038 => HANDLER_ADDRLATCH_BMCD1038_READ,
             ReadKind::M59 => HANDLER_ADDRLATCH_M59_READ,
+            ReadKind::M212 => HANDLER_ADDRLATCH_M212_READ,
+            ReadKind::Unl43272 => HANDLER_ADDRLATCH_UNL43272_READ,
         }
     }
 
@@ -318,6 +321,12 @@ impl AddrLatch {
                 if let Some(dip) = self.dipswitch.as_mut() {
                     **dip = (**dip).wrapping_add(1) & 3;
                 }
+            }
+            ResetKind::Unl43272Zero => {
+                // Legacy `UNL43272Reset`: `latche = 0` and a re-sync — it
+                // ignores the board's own init value (0x0081).
+                *self.latche = 0;
+                (profile.sync)(&self.spec, self.latche(), plan)?;
             }
         }
         Ok(())
@@ -423,6 +432,44 @@ mod tests {
             assert_eq!(p.reset, reset, "mapper {code} reset");
             assert_eq!(p.has_dipswitch, dip, "mapper {code} dipswitch");
             assert!(!p.default_wram, "mapper {code} has no WRAM in the A class");
+        }
+    }
+
+    /// The B and C class boards' constants, straight from the legacy
+    /// `Latch_Init` calls.  The behavioural anchor for these boards is the
+    /// legacy fingerprint (tests/fixtures/golden_addrlatch_fingerprint.txt),
+    /// which is captured from the legacy implementation itself; this test pins
+    /// the data around it.
+    #[test]
+    fn every_bc_board_reports_the_legacy_constants() {
+        let expected: [(u32, u16, ReadKind, ResetKind, bool, bool); 18] = [
+            (174, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (200, 0xFFFF, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (201, 0xFFFF, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (202, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (204, 0xFFFF, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (212, 0x0000, ReadKind::M212, ResetKind::LatchDefault, false, false),
+            (213, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (214, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (217, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (227, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, true, false),
+            (229, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (231, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (242, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, true, false),
+            (261, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (302, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (303, 0x0081, ReadKind::Unl43272, ResetKind::Unl43272Zero, false, true),
+            (304, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+            (305, 0x0000, ReadKind::OpenBus, ResetKind::LatchDefault, false, false),
+        ];
+        for (code, init, read, reset, wram, dip) in expected {
+            let p = Board::from_code(code).unwrap().profile();
+            assert_eq!(p.write_window, (0x8000, 0xFFFF), "mapper {code} window");
+            assert_eq!(p.latch_init, init, "mapper {code} init");
+            assert_eq!(p.read, read, "mapper {code} reader");
+            assert_eq!(p.reset, reset, "mapper {code} reset");
+            assert_eq!(p.default_wram, wram, "mapper {code} WRAM");
+            assert_eq!(p.has_dipswitch, dip, "mapper {code} dipswitch");
         }
     }
 

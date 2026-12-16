@@ -76,6 +76,8 @@ uint8_t*  g_dipswitch = nullptr;
 void RustAddrLatchWrite(uint32_t A, uint8_t V);
 uint8_t AddrLatchReadBmcd1038(uint32_t A);
 uint8_t AddrLatchReadM59(uint32_t A);
+uint8_t AddrLatchReadM212(uint32_t A);
+uint8_t AddrLatchReadUnl43272(uint32_t A);
 
 // The live latch word, read the way the engine's state loader writes it:
 // two bytes, host order.
@@ -97,6 +99,8 @@ fceu11::mapper_exec::Env make_env() noexcept {
         {FCEUX11_MAPPER_HANDLER_CART_BROB, CartBROB},
         {FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ, AddrLatchReadBmcd1038},
         {FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ, AddrLatchReadM59},
+        {FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ, AddrLatchReadM212},
+        {FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ, AddrLatchReadUnl43272},
     };
     static const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
         {FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE, RustAddrLatchWrite},
@@ -154,7 +158,46 @@ uint8_t AddrLatchReadM59(uint32_t A) {
     return CartBR(A);
 }
 
+// Legacy `M212Read`: the open-bus read with bit 7 forced high when the
+// address matches `(A & 0xE010) == 0x6000`.  Note the mask: it is 0xE010,
+// not 0xE000.
+uint8_t AddrLatchReadM212(uint32_t A) {
+    uint8_t ret = CartBROB(A);
+    if ((A & 0xE010) == 0x6000) {
+        ret |= 0x80;
+    }
+    return ret;
+}
+
+// Legacy `UNL43272Read`: `CartBR(A & 0xFE)` when latch bit 10 is set,
+// `CartBR(A)` otherwise.
+uint8_t AddrLatchReadUnl43272(uint32_t A) {
+    if (latch_word() & 0x400) {
+        return CartBR(A & 0xFE);
+    }
+    return CartBR(A);
+}
+
 }  // namespace
+
+readfunc fceu11::addr_latch_read_handler(uint8_t id) noexcept {
+    switch (id) {
+    case FCEUX11_MAPPER_HANDLER_CART_BR:
+        return CartBR;
+    case FCEUX11_MAPPER_HANDLER_CART_BROB:
+        return CartBROB;
+    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ:
+        return AddrLatchReadBmcd1038;
+    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ:
+        return AddrLatchReadM59;
+    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ:
+        return AddrLatchReadM212;
+    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ:
+        return AddrLatchReadUnl43272;
+    default:
+        return nullptr;
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 3. Init / power / reset / close / state-restore thunks
