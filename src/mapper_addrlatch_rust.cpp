@@ -214,8 +214,9 @@ void fceu11::AddrLatchRustReleaseContext() noexcept {
 }
 
 void fceu11::AddrLatchRustInit(CartInfo* info, uint32_t board) {
-    // Release the previous context: the Rust path owns its own WRAM and the
-    // legacy one is still around for the boards P3 has not migrated yet.
+    // Release the previous context: the Rust path owns its own WRAM, and the
+    // old block is freed here at the next init — the same timing legacy had
+    // when `Latch_Init` reassigned `WRAM_owner`.
     AddrLatchRustReleaseContext();
 
     MapperSpec spec;

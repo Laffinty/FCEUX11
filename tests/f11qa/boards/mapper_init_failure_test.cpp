@@ -66,6 +66,7 @@ struct Case {
 const Case kCases[] = {
     {"fixtures/mapper_nrom.nes", "mapper 0 (NROM)"},
     {"fixtures/mapper_uxrom.nes", "mapper 2 (UNROM, datalatch family)"},
+    {"fixtures/mapper_mapper58.nes", "mapper 58 (BMCGK192, addrlatch family)"},
 };
 
 void check(bool ok, const char* what) {

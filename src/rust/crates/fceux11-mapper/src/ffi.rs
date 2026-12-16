@@ -213,8 +213,8 @@ pub unsafe extern "C" fn fceux11_mapper_create(
         }
     };
 
-    // The shared dipswitch byte. No board family has one today, so this is
-    // null for every board; the addrlatch family turns it on in P2/P3.
+    // The context-level dipswitch seam is empty today: the addrlatch boards
+    // own their cell and report it through the board-level pointer below.
     let dipswitch = crate::dipswitch::board_dipswitch(spec.board);
 
     let ctx = Box::into_raw(Box::new(MapperCtx::with_dipswitch(board, dipswitch)));
@@ -873,9 +873,8 @@ mod tests {
         unsafe { fceux11_mapper_close(ctx) };
     }
 
-    /// The shared dipswitch byte: no current board family owns one, so the
-    /// ABI reports a null pointer. The addrlatch family turns it on in
-    /// P2/P3 (mapper 60 and UNIF 43272).
+    /// NROM and the datalatch family have no dipswitch byte, so the ABI
+    /// reports a null pointer for them.
     #[test]
     fn create_reports_a_null_dipswitch_for_the_current_families() {
         for board in [0u32, 2, 3, 7, 13] {
@@ -890,6 +889,37 @@ mod tests {
                 init.dipswitch_ptr.is_null(),
                 "board {board} has no dipswitch byte"
             );
+            unsafe { fceux11_mapper_close(init.ctx) };
+        }
+    }
+
+    /// The addrlatch boards own their dipswitch cell (mapper 60 and UNIF
+    /// `43272`), and `create` reports its address through the ABI; boards
+    /// without one report null. This also pins the I1 fix: the board-level
+    /// pointer wins over the context-level fallback.
+    #[test]
+    fn create_reports_the_addrlatch_dipswitch() {
+        for (board, want_dip) in [
+            (58u32, false),
+            (60u32, true),
+            (92u32, false),
+            (303u32, true),
+            (305u32, false),
+        ] {
+            let mut s = latch_spec(board);
+            s.mapper_number = board;
+            let mut init = MapperInit::default();
+            assert_eq!(
+                unsafe { fceux11_mapper_create(&s, &mut init) },
+                0,
+                "board {board} must create"
+            );
+            assert_eq!(
+                !init.dipswitch_ptr.is_null(),
+                want_dip,
+                "board {board} dipswitch pointer"
+            );
+            assert_eq!(init.latche_len, 2, "board {board} latch width");
             unsafe { fceux11_mapper_close(init.ctx) };
         }
     }

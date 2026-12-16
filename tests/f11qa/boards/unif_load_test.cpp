@@ -47,6 +47,8 @@
 #include "cart_class.h"
 #include "bus.h"     // fceu11::g_bus, ARead
 #include "ines.h"    // VPageR
+#include "boards/registry.h"   // find_mapper / sentinel check
+#include "mapper_addrlatch_rust.h"   // addr_latch_read_handler (debug identity)
 
 #include "golden_common.h"
 
@@ -380,6 +382,83 @@ int main() {
               "the state body carries the sentinel's low byte");
         check(body.size() == 17 && body[8] == cc.value,
               "the state body carries the live latch byte");
+        fceu11::CloseGame();
+    }
+
+    // ---- C class: the four addrlatch UNIF-only boards (P3/P4) --------------
+    //
+    // 190in1 / 43272 / G-146 / NTD-03 have no iNES mapper number; the
+    // addrlatch family registers them under sentinel ids 302-305 via
+    // `UnifMapperEntryRegister`. The UNIF loader resolves them through
+    // `find_mapper_by_init`, and `find_mapper()` must keep refusing the
+    // sentinel ids (they are not iNES mappers). Before P3 these loads were
+    // rejected outright.
+    for (uint32_t sentinel = 302; sentinel <= 305; ++sentinel) {
+        check(fceu11::find_mapper(sentinel) == nullptr,
+              "the sentinel id is not reachable through find_mapper()");
+    }
+    struct AddrCCase {
+        const char* board;
+        uint32_t    sentinel;
+    };
+    const AddrCCase addr_c_cases[] = {
+        {"190in1", 302},
+        {"43272", 303},
+        {"G-146", 304},
+        {"NTD-03", 305},
+    };
+    for (const AddrCCase& cc : addr_c_cases) {
+        printf("[addrlatch UNIF-only board %s]\n", cc.board);
+        const std::filesystem::path p = dir / (std::string(cc.board) + ".unf");
+        if (!write_file(p, make_unif(cc.board, make_prg(), chr))) {
+            printf("FAIL: cannot write the %s fixture\n", cc.board);
+            return 1;
+        }
+        g_engine_errors.clear();
+        FCEUGI* cgi = fceu11::LoadGame(p.string().c_str(), 1, true);
+        check(cgi != nullptr, "the container loads");
+        if (!cgi) continue;
+
+        bool saw_power_error = false;
+        for (const std::string& e : g_engine_errors) {
+            if (e.find("power without a context") != std::string::npos) {
+                saw_power_error = true;
+            }
+        }
+        check(!saw_power_error, "the board's own Power ran");
+
+        // The sentinel registration is what gives these boards an addrlatch
+        // Cart object (16-byte MapperStrategyA default body).
+        const std::vector<uint8_t> body =
+            fceu11::g_cart ? fceu11::g_cart->save_mapper_state()
+                           : std::vector<uint8_t>();
+        check(body.size() == 16,
+              "the cart is the addrlatch family's (16-byte body)");
+        check(body.size() == 16 && body[0] == (cc.sentinel & 0xFF) &&
+                  body[1] == ((cc.sentinel >> 8) & 0xFF),
+              "the state body carries the sentinel mapper number");
+        check(body.size() == 16 && body[2] == 0 && body[3] == 0 &&
+                  body[4] == 0 && body[5] == 0 && body[6] == 0 && body[7] == 0,
+              "the rest of the state body is the zero default");
+
+        // Mapper 43272's read handler behaviour: CartBR(A) while latch bit 10
+        // is clear, CartBR(A & 0xFE) when it is set. The PRG is mapped at
+        // $8000 and the first two bytes of the program are 0x4C / 0x00.
+        if (cc.sentinel == 303) {
+            readfunc reader = GetReadHandler(0x8000);
+            writefunc writer = GetWriteHandler(0x8000);
+            check(reader == fceu11::addr_latch_read_handler(18),
+                  "43272 installs its read handler");
+            check(writer != nullptr, "43272 installs its write handler");
+            check(reader(0x8000) == 0x4C,
+                  "43272 reads CartBR(A) while latch bit 10 is clear");
+            writer(0x8400, 0x00);   // latch bit 10 set
+            // Legacy `CartBR(A & 0xFE)` uses the 0xFE literal, which clears
+            // the high byte of A — for A=0x8000 it reads CartBR(0x0000).
+            // Reproduced verbatim (parity-first); pinned here.
+            check(reader(0x8000) == CartBR(0x0000),
+                  "43272 masks A with the legacy 0xFE literal when bit 10 is set");
+        }
         fceu11::CloseGame();
     }
 

@@ -57,14 +57,13 @@ impl Dipswitch {
     }
 }
 
-/// The dipswitch of the board `board`, if it has one.
+/// The context-level dipswitch of the board `board`, if any.
 ///
-/// The addrlatch family is the only user: mapper 60 (BMCD1038) and UNIF
-/// `43272`. Their board codes arrive with the family itself (P2/P3), so the
-/// table is empty today and every board reports a null `dipswitch_ptr`.
+/// This is the generic seam added in P1-d; the addrlatch boards (mapper 60
+/// and UNIF `43272`) ended up owning their byte in `AddrLatch::dipswitch`,
+/// so they report it through the board-level `MapperInit::dipswitch_ptr`
+/// instead and this lookup stays empty for every board today.
 pub fn board_dipswitch(_board: u32) -> Option<Dipswitch> {
-    // P2/P3: mapper 60 and the UNIF `43272` sentinel map to
-    // `Some(Dipswitch::new(0))`.
     None
 }
 
@@ -93,8 +92,11 @@ mod tests {
     }
 
     #[test]
-    fn no_board_has_a_dipswitch_yet() {
+    fn the_context_level_seam_is_unused() {
         assert!(board_dipswitch(0).is_none());
-        assert!(board_dipswitch(60).is_none(), "mapper 60 arrives in P2/P3");
+        // Mapper 60's byte lives in `AddrLatch::dipswitch` (board-level
+        // `dipswitch_ptr`), not in this fallback seam.
+        assert!(board_dipswitch(60).is_none());
+        assert!(board_dipswitch(303).is_none());
     }
 }

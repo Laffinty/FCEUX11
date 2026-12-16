@@ -37,6 +37,7 @@
 
 #include "core_api.h"   // fceu11::Initialize / Kill
 #include "fceu.h"         // GetReadHandler
+#include "cpu.h"          // cpu_instance() — set the data-bus latch for the read check
 #include "mapper_addrlatch_probe.h"
 
 namespace {
@@ -134,6 +135,18 @@ int main() {
         // board's reader is checked separately from the fingerprint.
         check(GetReadHandler(0x6000) == fceu11::addr_latch_read_handler(board.read_id),
               "the board installs the reader its profile names");
+
+        // Mapper 212's reader behaviour: the mask is 0xE010 (not 0xE000) and
+        // it forces bit 7 on a match. The open-bus value is the CPU's DB
+        // latch, so pin it to a known value first.
+        if (board.rust_code == 212) {
+            fceu11::cpu_instance().native_layout().DB = 0x12;
+            readfunc reader = GetReadHandler(0x6000);
+            check(reader(0x6000) == (CartBROB(0x6000) | 0x80),
+                  "mapper 212 forces bit 7 when (A & 0xE010) == 0x6000");
+            check(reader(0x6010) == CartBROB(0x6010),
+                  "mapper 212 does not force bit 7 for A=0x6010 (mask is 0xE010)");
+        }
 
         std::vector<std::string> got;
         got.push_back(driver.snapshot().text);

@@ -172,10 +172,9 @@ mod tests {
 
     /// G6: the legacy datalatch mechanism is gone.
     ///
-    /// `Latch_Init` still exists in `src/boards/addrlatch.cpp` — that is a
-    /// **different, independent** mechanism with its own statics and a wider
-    /// signature, and P3 explicitly does not touch it. So the guard is scoped
-    /// to `datalatch.cpp`.
+    /// Scoped to `datalatch.cpp`: the addrlatch family used to have its own
+    /// independent mechanism with the same entry-point name, and it is
+    /// guarded by G7 below.
     #[test]
     fn the_legacy_latch_mechanism_is_gone_from_datalatch() {
         let root = repo_root();
@@ -211,6 +210,104 @@ mod tests {
         }
     }
 
+    /// Strip `//` and `/* ... */` comments so guards look at code, not prose.
+    /// The token scan below only needs to be exact for ASCII identifiers; the
+    /// files it reads are C++ sources where those cannot appear inside
+    /// comments we would mis-handle (string literals are skipped properly).
+    fn strip_cpp_comments(text: &str) -> String {
+        let bytes = text.as_bytes();
+        let mut out = String::with_capacity(text.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < bytes.len()
+                    && !(bytes[i] == b'*' && bytes[i + 1] == b'/')
+                {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            } else if bytes[i] == b'"' {
+                out.push('"');
+                i += 1;
+                while i < bytes.len() {
+                    out.push(bytes[i] as char);
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                        i += 1;
+                        out.push(bytes[i] as char);
+                        i += 1;
+                        continue;
+                    }
+                    let done = bytes[i] == b'"';
+                    i += 1;
+                    if done {
+                        break;
+                    }
+                }
+            } else {
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// Whole-word occurrence count (neither neighbouring char is an
+    /// identifier character).
+    fn word_hits(text: &str, token: &str) -> usize {
+        text.match_indices(token)
+            .filter(|(i, _)| {
+                let before = text[..*i].chars().next_back();
+                let after = text[*i + token.len()..].chars().next();
+                !matches!(before, Some(c) if c == '_' || c.is_alphanumeric())
+                    && !matches!(after, Some(c) if c == '_' || c.is_alphanumeric())
+            })
+            .count()
+    }
+
+    /// G7 (addrlatch): the legacy shared mechanism is gone from
+    /// `src/boards/addrlatch.cpp` — no `Latch_Init(` and none of the eleven
+    /// file-scope statics. The file must be trampolines + registrations only.
+    ///
+    /// The scan strips comments first: the file's header explains what was
+    /// removed and legitimately names `latche`, `dipswitch` and `WRAM`.
+    #[test]
+    fn the_legacy_addrlatch_mechanism_is_gone() {
+        let root = repo_root();
+        let path = root.join("src/boards/addrlatch.cpp");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{} must exist: {e}", path.display()));
+        let code = strip_cpp_comments(&text);
+
+        assert!(
+            !code.contains("Latch_Init("),
+            "addrlatch.cpp still defines or calls Latch_Init — every board must be an \
+             AddrLatchRustInit trampoline by now"
+        );
+        let statics = [
+            "latche", "latcheinit", "addrreg0", "addrreg1", "dipswitch",
+            "WSync", "defread", "WRAM", "WRAM_owner", "WRAMSIZE", "hasBattery",
+        ];
+        for token in statics {
+            assert_eq!(
+                word_hits(&code, token),
+                0,
+                "addrlatch.cpp still mentions the legacy static `{token}` in code"
+            );
+        }
+        // The only thing left in the file is the trampolines and the two
+        // registration blocks; the bridge does the rest.
+        let trampolines = code.matches("AddrLatchRustInit(info,").count();
+        assert_eq!(
+            trampolines, 23,
+            "addrlatch.cpp must be exactly 23 AddrLatchRustInit trampolines"
+        );
+    }
+
     /// G10: no migrated board keeps a C++ sync, cart subclass or power routine.
     ///
     /// This is the "no legacy islands" rule: the whole family moved to the
@@ -231,11 +328,19 @@ mod tests {
             "M101Sync", "M107Sync", "M113Sync", "M152Sync", "M180Sync", "M184Sync",
             "M203Sync", "M240Sync", "M241Sync", "BMCA65ASSync", "BMC11160Sync",
             "UNROMSync", "CNROMSync", "ANROMSync", "CPROMSync",
+            // addrlatch family (23 boards)
+            "BMCD1038Sync", "BMCGK192Sync", "M59Sync", "M61Sync", "M92Sync",
+            "M174Sync", "M200Sync", "M201Sync", "M202Sync", "M204Sync", "M212Sync",
+            "M213Sync", "M214Sync", "M217Sync", "M227Sync", "M229Sync", "M231Sync",
+            "M242Sync", "BMC810544CA1Sync", "BMC190in1Sync", "UNL43272Sync",
+            "BMCG146Sync", "BMCNTD03Sync",
         ];
         let carts = [
             "ColorDreamsCart", "GnromCart", "Mapper70Cart", "Mapper78Cart", "Mapper86Cart",
             "Mapper87Cart", "Mapper89Cart", "Mapper94Cart", "Mapper97Cart", "Mapper93Cart",
             "Mapper38Cart",
+            // addrlatch A class
+            "Mapper58Cart", "Mapper59Cart", "Mapper60Cart", "Mapper61Cart", "Mapper92Cart",
         ];
 
         let mut needles: Vec<String> = syncs

@@ -179,6 +179,34 @@ int main() {
                   "no DIPSW chunk on a board without a dipswitch");
         }
 
+        // The custom read handlers' *behaviour* (the fingerprint only checks
+        // handler identity): mapper 59's bit-8 branch and mapper 60's
+        // dipswitch branch.
+        if (b.mapper == 59) {
+            readfunc reader = GetReadHandler(0x6000);
+            writefunc writer = GetWriteHandler(0x8000);
+            check(reader != nullptr && writer != nullptr,
+                  "mapper 59 installs its read/write handlers");
+            const uint8_t mapped = reader(0x8000);
+            check(mapped == 0xEA, "mapper 59 returns CartBR(A) while bit 8 is clear");
+            writer(0x8100, 0x00);   // latch = 0x8100: bit 8 set
+            check(reader(0x8000) == 0, "mapper 59 returns 0 while latch bit 8 is set");
+            writer(0x8000, 0x00);   // latch = 0x8000: bit 8 clear
+            check(reader(0x8000) == mapped,
+                  "mapper 59 returns CartBR(A) again after bit 8 clears");
+        }
+        if (b.mapper == 60) {
+            readfunc reader = GetReadHandler(0x6000);
+            writefunc writer = GetWriteHandler(0x8000);
+            check(reader != nullptr && writer != nullptr,
+                  "mapper 60 installs its read/write handlers");
+            writer(0x8100, 0x00);   // latch bit 8 set -> read the dipswitch
+            check(reader(0x8000) == 0, "mapper 60 returns the dipswitch byte (0)");
+            fceu11::g_cart->on_reset();   // BMCD1038Reset: dipswitch -> 1, latch kept
+            check(reader(0x8000) == 1,
+                  "mapper 60 returns the advanced dipswitch after reset");
+        }
+
         fceu11::CloseGame();
     }
 

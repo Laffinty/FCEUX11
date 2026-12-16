@@ -21,11 +21,11 @@
 // compare against: before P3 they were not registered at all, so the loader
 // refused them and no state body was ever produced.
 //
-// The plan's Q5 therefore allows one temporary capture: run the **legacy**
-// implementation (which still exists in src/boards/addrlatch.cpp until P4)
-// over a fixed sequence of latch writes, and record what the bus looks like
-// after each step.  That record is the oracle; the permanent test replays the
-// same sequence through the Rust path and must reproduce it exactly.
+// The plan's Q5 therefore allowed one temporary capture: the legacy
+// implementation was run over a fixed sequence of latch writes and the
+// resulting bus state recorded into
+// tests/fixtures/golden_addrlatch_fingerprint.txt. That capture tool was
+// deleted at the end of P3, so this probe now drives only the Rust path.
 //
 // What the probe records per step:
 //   * the 32 CPU page pointers (2 KiB pages) as page indices,
@@ -50,8 +50,6 @@
 #include "fceu.h"      // GetReadHandler / GetWriteHandler
 #include "bus.h"       // fceu11::g_bus
 #include "cart.h"      // CartInfo
-#include "ines.h"      // the iNES board Init declarations
-#include "unif.h"      // the UNIF board Init declarations
 #include "mapper_addrlatch_rust.h"   // fceu11::AddrLatchRustInit
 
 namespace addrlatch_probe {
@@ -61,7 +59,6 @@ struct BoardCase {
     int         mapper;      // the iNES mapper number (0 for UNIF-only)
     uint32_t    rust_code;   // the board code the Rust side knows
     const char* name;
-    void (*legacy_init)(CartInfo*);   // the legacy Init (legacy path only)
     uint8_t     read_id;     // the handler id the board installs on $6000
 };
 
@@ -72,26 +69,26 @@ struct BoardCase {
 /// cartridge can never reach them.
 inline const std::vector<BoardCase>& boards() {
     static const std::vector<BoardCase> kBoards = {
-        {174, 174, "NTDec 5-in-1", &Mapper174_Init, 16},
-        {200, 200, "Mapper 200", &Mapper200_Init, 16},
-        {201, 201, "Mapper 201", &Mapper201_Init, 16},
-        {202, 202, "Mapper 202", &Mapper202_Init, 16},
-        {204, 204, "Mapper 204", &Mapper204_Init, 16},
-        {212, 212, "Mapper 212", &Mapper212_Init, 20},
-        {213, 213, "Mapper 213", &Mapper213_Init, 16},
-        {214, 214, "Mapper 214", &Mapper214_Init, 16},
-        {217, 217, "Mapper 217", &Mapper217_Init, 16},
+        {174, 174, "NTDec 5-in-1", 16},
+        {200, 200, "Mapper 200", 16},
+        {201, 201, "Mapper 201", 16},
+        {202, 202, "Mapper 202", 16},
+        {204, 204, "Mapper 204", 16},
+        {212, 212, "Mapper 212", 20},
+        {213, 213, "Mapper 213", 16},
+        {214, 214, "Mapper 214", 16},
+        {217, 217, "Mapper 217", 16},
         // 227 and 242 have WRAM, so legacy installs CartBR (id 0) as their
         // read handler instead of the family's default reader.
-        {227, 227, "Mapper 227", &Mapper227_Init, 0},
-        {229, 229, "Mapper 229", &Mapper229_Init, 16},
-        {231, 231, "Mapper 231", &Mapper231_Init, 16},
-        {242, 242, "Mapper 242", &Mapper242_Init, 0},
-        {261, 261, "810544-CA-1", &BMC810544CA1_Init, 16},
-        {0, 302, "190in1", &BMC190in1_Init, 16},
-        {0, 303, "43272", &UNL43272_Init, 18},
-        {0, 304, "G-146", &BMCG146_Init, 16},
-        {0, 305, "NTD-03", &BMCNTD03_Init, 16},
+        {227, 227, "Mapper 227", 0},
+        {229, 229, "Mapper 229", 16},
+        {231, 231, "Mapper 231", 16},
+        {242, 242, "Mapper 242", 0},
+        {261, 261, "810544-CA-1", 16},
+        {0, 302, "190in1", 16},
+        {0, 303, "43272", 18},
+        {0, 304, "G-146", 16},
+        {0, 305, "NTD-03", 16},
     };
     return kBoards;
 }
@@ -118,7 +115,7 @@ struct Snapshot {
 /// Drives one board over the fixed sequence and records the bus state.
 class Driver {
 public:
-    /// `init` installs the board (legacy Init or the Rust trampoline).
+    /// The board under test.
     explicit Driver(const BoardCase& board) : board_(board) {
         std::memset(prg_, 0x00, sizeof(prg_));
         std::memset(chr_, 0x11, sizeof(chr_));
@@ -128,16 +125,6 @@ public:
     void setup_bus() {
         SetupCartPRGMapping(0, prg_, sizeof(prg_), 0);
         SetupCartCHRMapping(0, chr_, sizeof(chr_), 0);
-    }
-
-    /// The legacy path: the board's own Init function.
-    void init_legacy() {
-        CartInfo info;
-        std::memset(&info, 0, sizeof(info));
-        info.mapper_number = board_.mapper;
-        board_.legacy_init(&info);
-        info_ = info;
-        has_info_ = true;
     }
 
     /// The Rust path: the bridge's trampoline.

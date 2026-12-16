@@ -349,16 +349,25 @@ impl AddrLatch {
     ///
     /// The body is `MapperStrategyA`'s 16-byte default: four little-endian
     /// `u32`s — `mapper_number`, `mirror_raw`, `wram_size`,
-    /// `battery_wram_size`.  `mirror_raw` is **0** on every path the A class
-    /// reaches: `Cart::set_mirror()` is only called from the UNIF loader, so
-    /// an iNES cartridge's raw mirror stays at its default.
+    /// `battery_wram_size`.
+    ///
+    /// Legacy `MapperStrategyA::save_mapper_state()` packed the **Cart
+    /// members**, which both loaders populate from `CartInfo` right after the
+    /// board Init: `ines.cpp` calls `set_mirror(iNESCart.mirror)`,
+    /// `set_wram_size(iNESCart.wram_size)` and the battery counterpart; the
+    /// UNIF loader leaves the WRAM fields at 0 and calls
+    /// `set_mirror(UNIFCart.mirror)`. `info->mirror` / `info->wram_size` /
+    /// `info->battery_wram_size` are the exact same `CartInfo` fields, so the
+    /// spec captured at Init carries them verbatim. (Hard-coding 0 for the
+    /// mirror field was wrong: an iNES cart with vertical mirroring has a
+    /// non-zero raw mirror value.)
     pub fn snapshot(&self, dst: &mut [u8]) -> Result<usize, AddrLatchError> {
         if dst.len() < STATE_LEN {
             return Err(AddrLatchError::BadState);
         }
         Ok(crate::state::encode_snapshot(
             self.board.mapper_number(),
-            0,
+            self.spec.mirror,
             self.spec.wram_size_hdr,
             self.spec.bat_wram_hdr,
             dst,
@@ -578,6 +587,38 @@ mod tests {
         );
     }
 
+    /// Mapper 227 emits the CHR write-protection op first on every sync: a
+    /// non-battery cart protects CHR-RAM when latch bit 7 is set, and a
+    /// battery cart never protects it (legacy `!hasBattery && (latche & 0x80)
+    /// == 0x80`).
+    #[test]
+    fn mapper227_chr_write_protect_follows_battery_and_latch() {
+        let mut latch = AddrLatch::new(spec(227)).unwrap();
+        let mut plan = Plan::new();
+        latch.write(0x8000, 0x00, 0x00, &mut plan).unwrap();
+        assert_eq!(
+            ops(&plan)[0],
+            (15, 0, 0x2000, 1),
+            "bit 7 clear: CHR-RAM stays writable"
+        );
+        latch.write(0x8080, 0x00, 0x00, &mut plan).unwrap();
+        assert_eq!(
+            ops(&plan)[0],
+            (15, 0, 0x2000, 0),
+            "bit 7 set on a non-battery cart: CHR-RAM is protected"
+        );
+
+        let mut s = spec(227);
+        s.battery = 1;
+        let mut battery = AddrLatch::new(s).unwrap();
+        battery.write(0x8080, 0x00, 0x00, &mut plan).unwrap();
+        assert_eq!(
+            ops(&plan)[0],
+            (15, 0, 0x2000, 1),
+            "a battery cart never turns the CHR-RAM protect on"
+        );
+    }
+
     // -- the reset phase ---------------------------------------------------
 
     /// Legacy `BMCD1038Reset` advances the dipswitch and does **nothing
@@ -625,6 +666,26 @@ mod tests {
             assert_eq!(dst[0], code as u8, "mapper {code} body");
             assert_eq!(&dst[1..16], &[0u8; 15], "mapper {code} body tail");
         }
+    }
+
+    /// The other three fields are the header/CartInfo values, not constants:
+    /// the loaders copy them into the legacy Cart members the body used to
+    /// read (mirror_raw especially — an iNES cart can carry a non-zero value).
+    #[test]
+    fn the_state_body_carries_mirror_and_wram_header_fields() {
+        let mut s = spec(60);
+        s.mirror = 1;
+        s.wram_size_hdr = 8192;
+        s.bat_wram_hdr = 8192;
+        let latch = AddrLatch::new(s).unwrap();
+        let mut dst = [0u8; 16];
+        assert_eq!(latch.snapshot(&mut dst).unwrap(), 16);
+        let (mapper, mirror, wram, bat) =
+            crate::state::decode_snapshot(&dst).expect("16-byte body decodes");
+        assert_eq!(mapper, 60);
+        assert_eq!(mirror, 1);
+        assert_eq!(wram, 8192);
+        assert_eq!(bat, 8192);
     }
 
     #[test]
