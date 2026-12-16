@@ -153,17 +153,20 @@ mod tests {
         );
     }
 
-    /// G2: the mapper C ABI is called from exactly the two bridge files.
+    /// G2: the mapper C ABI is called from exactly the three bridge files.
+    ///
+    /// The addrlatch bridge (P2) joined mapper 0's and the datalatch family's.
     #[test]
-    fn only_the_two_bridges_call_the_mapper_c_abi() {
+    fn only_the_three_bridges_call_the_mapper_c_abi() {
         let hits = cpp_files_containing("fceux11_mapper_");
         assert_eq!(
             hits,
             vec![
                 "src/mapper0_rust.cpp".to_string(),
+                "src/mapper_addrlatch_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
             ],
-            "the mapper C ABI must be called from exactly the two bridges"
+            "the mapper C ABI must be called from exactly the three bridges"
         );
     }
 

@@ -78,6 +78,20 @@ impl MapperSpec {
         }
     }
 
+    /// The addrlatch state machine's view of this spec.
+    pub const fn addrlatch(self) -> crate::boards::addrlatch::AddrLatchSpec {
+        crate::boards::addrlatch::AddrLatchSpec {
+            board: self.board,
+            mirror: self.mirror,
+            battery: self.battery,
+            ines2: self.ines2,
+            submapper: self.submapper,
+            _pad: self._pad,
+            wram_size_hdr: self.wram_size_hdr,
+            bat_wram_hdr: self.bat_wram_hdr,
+        }
+    }
+
     /// The datalatch state machine's view of this spec.
     pub const fn latch(self) -> crate::boards::latch::LatchSpec {
         crate::boards::latch::LatchSpec {

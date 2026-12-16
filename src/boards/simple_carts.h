@@ -67,7 +67,6 @@ class Mapper105Cart : public MapperStrategyA { public: explicit Mapper105Cart(Bu
 // / tangen.cpp / vrc1.cpp / vrc3.cpp / yoko.cpp).
 class Mapper51Cart  : public MapperStrategyA { public: explicit Mapper51Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper57Cart  : public MapperStrategyA { public: explicit Mapper57Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
-class Mapper61Cart  : public MapperStrategyA { public: explicit Mapper61Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper62Cart  : public MapperStrategyA { public: explicit Mapper62Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper64Cart  : public MapperStrategyA { public: explicit Mapper64Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper65Cart  : public MapperStrategyA { public: explicit Mapper65Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
@@ -85,13 +84,10 @@ class Mapper83Cart  : public MapperStrategyA { public: explicit Mapper83Cart(Bus
 class Mapper88Cart  : public MapperStrategyA { public: explicit Mapper88Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper90Cart  : public MapperStrategyA { public: explicit Mapper90Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper91Cart  : public MapperStrategyA { public: explicit Mapper91Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
-class Mapper92Cart  : public MapperStrategyA { public: explicit Mapper92Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper96Cart  : public MapperStrategyA { public: explicit Mapper96Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper99Cart  : public MapperStrategyA { public: explicit Mapper99Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 // v1.8 Phase E.2 step 9.4: remaining P1 mappers (53, 58, 60, 76, 95).
 class Mapper53Cart  : public MapperStrategyA { public: explicit Mapper53Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
-class Mapper58Cart  : public MapperStrategyA { public: explicit Mapper58Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
-class Mapper60Cart  : public MapperStrategyA { public: explicit Mapper60Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper76Cart  : public MapperStrategyA { public: explicit Mapper76Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 class Mapper95Cart  : public MapperStrategyA { public: explicit Mapper95Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 // v1.8 Phase E.2 step 9.5: FFE mappers 6/17 and Namco 163 mappers 19/210.
@@ -103,7 +99,6 @@ class Mapper210Cart : public MapperStrategyA { public: explicit Mapper210Cart(Bu
 class Mapper69Cart  : public MapperStrategyA { public: explicit Mapper69Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} void install_expansion_audio(Apu& apu) noexcept override; };
 class Mapper206Cart : public MapperStrategyA { public: explicit Mapper206Cart(Bus& bus) noexcept : MapperStrategyA(bus) {} };
 // v1.8 Phase E.2 audit: mapper 59 was active in bmap[] but missing from registry.
-class Mapper59Cart  : public MapperStrategyA { public: explicit Mapper59Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };
 
 // v1.8 Phase F batch 1.
 class Mapper103Cart  : public MapperStrategyA { public: explicit Mapper103Cart(Bus& bus) noexcept  : MapperStrategyA(bus) {} };

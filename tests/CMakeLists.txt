@@ -276,6 +276,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_op_setchrmapping_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # addrlatch P2 — the A class (58 / 59 / 60 / 61 / 92) on the Rust backend.
+    # The 16-byte state body is compared byte for byte against the goldens
+    # captured from the legacy implementation, and the LATC / DIPSW savestate
+    # chunks are pinned.
+    fceux11_add_test_executable(fceux11_mapper_addrlatch_golden_test
+        f11qa/boards/mapper_addrlatch_golden_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_addrlatch_golden_test
+             COMMAND fceux11_mapper_addrlatch_golden_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test

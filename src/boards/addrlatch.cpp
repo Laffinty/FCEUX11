@@ -20,6 +20,7 @@
 
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.3
+#include "mapper_addrlatch_rust.h" // P2: the A class runs on the Rust backend
 
 FCEUX11_MAPPER_HOT static uint16 latche, latcheinit;
 FCEUX11_MAPPER_HOT static uint16 addrreg0, addrreg1;
@@ -90,32 +91,15 @@ static void Latch_Init(CartInfo *info, void (*proc)(void), readfunc func, uint16
 
 //------------------ BMCD1038 ---------------------------
 
-static void BMCD1038Sync(void) {
-	if (latche & 0x80) {
-		setprg16(0x8000, (latche & 0x70) >> 4);
-		setprg16(0xC000, (latche & 0x70) >> 4);
-	} else
-		setprg32(0x8000, (latche & 0x60) >> 5);
-	setchr8(latche & 7);
-	setmirror(((latche & 8) >> 3) ^ 1);
-}
-
-static DECLFR(BMCD1038Read) {
-	if (latche & 0x100)
-		return dipswitch;
-	else
-		return CartBR(A);
-}
-
-static void BMCD1038Reset(void) {
-	dipswitch++;
-	dipswitch &= 3;
-}
+// P2: mapper 60's legacy sync, read handler and reset moved to Rust
+// (src/rust/crates/fceux11-mapper/src/boards/addrlatch/).  They are gone
+// from this side, not merely unused.
 
 void BMCD1038_Init(CartInfo *info) {
-	Latch_Init(info, BMCD1038Sync, BMCD1038Read, 0x0000, 0x8000, 0xFFFF, 0);
-	info->Reset = BMCD1038Reset;
-	AddExState(&dipswitch, 1, 0, "DIPSW");
+	// P2: the A class runs on the Rust backend.  The Rust profile owns the
+	// 16-bit latch, the dipswitch byte, the read handler and the reset
+	// (which only advances the dipswitch).
+	fceu11::AddrLatchRustInit(info, 60);
 }
 
 //------------------ UNL43272 ---------------------------
@@ -149,52 +133,25 @@ void UNL43272_Init(CartInfo *info) {
 
 //------------------ Map 058 ---------------------------
 
-static void BMCGK192Sync(void) {
-	if (latche & 0x40) {
-		setprg16(0x8000, latche & 7);
-		setprg16(0xC000, latche & 7);
-	} else
-		setprg32(0x8000, (latche >> 1) & 3);
-	setchr8((latche >> 3) & 7);
-	setmirror(((latche & 0x80) >> 7) ^ 1);
-}
-
 void BMCGK192_Init(CartInfo *info) {
-	Latch_Init(info, BMCGK192Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
+	// P2: the A class runs on the Rust backend.
+	fceu11::AddrLatchRustInit(info, 58);
 }
 
 //------------------ Map 059 ---------------------------
-// One more forgotten mapper
-static void M59Sync(void) {
-	setprg32(0x8000, (latche >> 4) & 7);
-	setchr8(latche & 0x7);
-	setmirror((latche >> 3) & 1);
-}
-
-static DECLFR(M59Read) {
-	if (latche & 0x100)
-		return 0;
-	else
-		return CartBR(A);
-}
+// P2: mapper 59's legacy sync and read handler moved to Rust.
 
 void Mapper59_Init(CartInfo *info) {
-	Latch_Init(info, M59Sync, M59Read, 0x0000, 0x8000, 0xFFFF, 0);
+	// P2: the A class runs on the Rust backend.
+	fceu11::AddrLatchRustInit(info, 59);
 }
 
 //------------------ Map 061 ---------------------------
-static void M61Sync(void) {
-	if (((latche & 0x10) << 1) ^ (latche & 0x20)) {
-		setprg16(0x8000, ((latche & 0xF) << 1) | (((latche & 0x20) >> 4)));
-		setprg16(0xC000, ((latche & 0xF) << 1) | (((latche & 0x20) >> 4)));
-	} else
-		setprg32(0x8000, latche & 0xF);
-	setchr8(0);
-	setmirror(((latche >> 7) & 1) ^ 1);
-}
+// P2: mapper 61's legacy sync moved to Rust.
 
 void Mapper61_Init(CartInfo *info) {
-	Latch_Init(info, M61Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
+	// P2: the A class runs on the Rust backend.
+	fceu11::AddrLatchRustInit(info, 61);
 }
 
 //------------------ Map 092 ---------------------------
@@ -202,25 +159,11 @@ void Mapper61_Init(CartInfo *info) {
 // hardware, but with different wiring.
 // Original code provided by LULU
 // Additionally, PCB contains DSP extra sound chip, used for voice samples (unemulated)
-
-static void M92Sync(void) {
-	uint8 reg = latche & 0xF0;
-	setprg16(0x8000, 0);
-	if (latche >= 0x9000) {
-		switch (reg) {
-		case 0xD0: setprg16(0xc000, latche & 15); break;
-		case 0xE0: setchr8(latche & 15); break;
-		}
-	} else {
-		switch (reg) {
-		case 0xB0: setprg16(0xc000, latche & 15); break;
-		case 0x70: setchr8(latche & 15); break;
-		}
-	}
-}
+// P2: mapper 92's legacy sync moved to Rust.
 
 void Mapper92_Init(CartInfo *info) {
-	Latch_Init(info, M92Sync, NULL, 0x80B0, 0x8000, 0xFFFF, 0);
+	// P2: the A class runs on the Rust backend.
+	fceu11::AddrLatchRustInit(info, 92);
 }
 
 //------------------ Map 174 ---------------------------
@@ -541,24 +484,24 @@ namespace fceu11 {
 namespace {
 static MapperEntryRegister kMapper61Register{
     MapperEntry{61, "20-in-1 KAISER Rev. A", &Mapper61_Init,
-        [](Bus& bus) { return std::make_unique<Mapper61Cart>(bus); }}
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
 static MapperEntryRegister kMapper92Register{
     MapperEntry{92, "JALECO JF-19", &Mapper92_Init,
-        [](Bus& bus) { return std::make_unique<Mapper92Cart>(bus); }}
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
 static MapperEntryRegister kMapper58Register{
     MapperEntry{58, "BMCGK192", &BMCGK192_Init,
-        [](Bus& bus) { return std::make_unique<Mapper58Cart>(bus); }}
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
 static MapperEntryRegister kMapper60Register{
     MapperEntry{60, "BMCD1038", &BMCD1038_Init,
-        [](Bus& bus) { return std::make_unique<Mapper60Cart>(bus); }}
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
 // v1.8 Phase E.2 audit: mapper 59 active in bmap[] but was missing.
 static MapperEntryRegister kMapper59Register{
     MapperEntry{59, "Mapper 59", &Mapper59_Init,
-        [](Bus& bus) { return std::make_unique<Mapper59Cart>(bus); }}
+        [](Bus& bus) { return std::make_unique<RustAddrLatchCart>(bus); }}
 };
 }  // namespace
 }  // namespace fceu11

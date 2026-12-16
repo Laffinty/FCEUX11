@@ -191,6 +191,7 @@ set(SRC_CORE
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_rust_exec.cpp   # mapper Rust P1: the single shared plan executor
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper0_rust.cpp   # v2.0.10 P2: mapper 0 rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_latch_rust.cpp   # v2.1.1 datalatch P2: mappers 2/3/7/13 rust backend (only C ABI call site)
+${CMAKE_CURRENT_SOURCE_DIR}/mapper_addrlatch_rust.cpp   # addrlatch P2: mappers 58/59/60/61/92 rust backend (only C ABI call site)
   	${CMAKE_CURRENT_SOURCE_DIR}/movie.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/movie_fm2.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/movie_playback.cpp

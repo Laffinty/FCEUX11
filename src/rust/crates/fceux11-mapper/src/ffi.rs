@@ -45,6 +45,7 @@
 //! not idempotent. The C++ NROM bridge does not call either phase, so the
 //! lifecycle is byte-for-byte what it was before the ABI was unified.
 
+use crate::boards::addrlatch::AddrLatch;
 use crate::boards::latch::{Latch, STATE_LEN, WRAM_SIZE as LATCH_WRAM_SIZE};
 use crate::boards::nrom::{Nrom, WRAM_SIZE as NROM_WRAM_SIZE};
 use crate::core::{MapperError, MapperSpec};
@@ -57,6 +58,7 @@ use crate::ABI_REVISION;
 enum Board {
     Nrom(Nrom),
     Latch(Latch),
+    AddrLatch(AddrLatch),
 }
 
 /// Opaque to C++. The layout is private so nothing on the other side can
@@ -197,9 +199,17 @@ pub unsafe extern "C" fn fceux11_mapper_create(
             Err(e) => return e.code(),
         }
     } else {
+        // Two families share the Latch_Init shape: the datalatch family
+        // (boards 2 / 3 / 7 / 13 and the 26 boards P3 added) and the
+        // addrlatch family (P2's A class). The datalatch family is asked
+        // first because it owns the lower board codes; a code neither family
+        // knows stays a bad spec.
         match Latch::new(spec.latch()) {
             Ok(latch) => Board::Latch(latch),
-            Err(e) => return e.code(),
+            Err(e) => match AddrLatch::new(spec.addrlatch()) {
+                Ok(addrlatch) => Board::AddrLatch(addrlatch),
+                Err(_) => return e.code(),
+            },
         }
     };
 
@@ -241,9 +251,26 @@ pub unsafe extern "C" fn fceux11_mapper_create(
             out.battery = u8::from(latch.has_battery());
             out.mapper_number = latch.board().mapper_number();
         }
+        Board::AddrLatch(addrlatch) => {
+            out.wram = addrlatch.wram_ptr();
+            out.wram_len = addrlatch.wram_len();
+            out.latche_ptr = addrlatch.latche_ptr();
+            // The addrlatch family latches 16 bits, so the LATC ex-state is
+            // two bytes wide.
+            out.latche_len = 2;
+            out.dipswitch_ptr = addrlatch.dipswitch_ptr();
+            out.bus_conflict = 0;
+            out.wram_enabled = u8::from(addrlatch.has_wram());
+            out.battery = u8::from(addrlatch.has_battery());
+            out.mapper_number = addrlatch.board().mapper_number();
+        }
     }
-    // The shared dipswitch byte, when the board has one.
-    out.dipswitch_ptr = inner.dipswitch_ptr();
+    // The shared dipswitch byte.  A board that owns a cell (the addrlatch
+    // family's mapper 60) reported it above; the context slot is the generic
+    // seam for the boards that do not own one.
+    if out.dipswitch_ptr.is_null() {
+        out.dipswitch_ptr = inner.dipswitch_ptr();
+    }
     0
 }
 
@@ -273,6 +300,12 @@ pub unsafe extern "C" fn fceux11_mapper_begin(ctx: *mut MapperCtx, plan: *mut Pl
             plan.clear();
             0
         }
+        // The addrlatch family has no init-phase bus effect either: legacy
+        // `Latch_Init` has no iNES 2.0 branch.
+        Ok(Board::AddrLatch(_)) => {
+            plan.clear();
+            0
+        }
         Err(e) => e.code(),
     }
 }
@@ -295,6 +328,10 @@ pub unsafe extern "C" fn fceux11_mapper_power(ctx: *mut MapperCtx, plan: *mut Pl
             Err(e) => e.code(),
         },
         Ok(Board::Latch(latch)) => match latch.power(plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.power(plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
@@ -334,6 +371,10 @@ pub unsafe extern "C" fn fceux11_mapper_write(
             Ok(()) => 0,
             Err(e) => e.code(),
         },
+        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.write(addr, val, bus_value, plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
         Err(e) => e.code(),
     }
 }
@@ -356,6 +397,10 @@ pub unsafe extern "C" fn fceux11_mapper_resync(ctx: *mut MapperCtx, plan: *mut P
     let plan = unsafe { &mut *plan };
     match ctx.board() {
         Ok(Board::Latch(latch)) => match latch.resync(plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.resync(plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
@@ -382,13 +427,17 @@ pub unsafe extern "C" fn fceux11_mapper_reset(ctx: *mut MapperCtx, plan: *mut Pl
         return MapperError::NullPointer.code();
     }
     // SAFETY: null-checked above; the caller owns a live context and plan.
-    let ctx = unsafe { &*ctx };
+    let ctx = unsafe { &mut *ctx };
     let plan = unsafe { &mut *plan };
-    match ctx.board() {
+    match ctx.board_mut() {
         Ok(Board::Nrom(_)) | Ok(Board::Latch(_)) => {
             plan.clear();
             0
         }
+        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.reset(plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
         Err(e) => e.code(),
     }
 }
@@ -417,6 +466,7 @@ pub unsafe extern "C" fn fceux11_mapper_snapshot(
     let need = match ctx.board() {
         Ok(Board::Nrom(_)) => SNAPSHOT_LEN,
         Ok(Board::Latch(latch)) => latch.state_len(),
+        Ok(Board::AddrLatch(addrlatch)) => addrlatch.state_len(),
         Err(_) => return 0,
     };
     if (cap as usize) < need {
@@ -428,6 +478,7 @@ pub unsafe extern "C" fn fceux11_mapper_snapshot(
     match ctx.board() {
         Ok(Board::Nrom(nrom)) => nrom.snapshot(dst).unwrap_or(0) as u32,
         Ok(Board::Latch(latch)) => latch.snapshot(dst).unwrap_or(0) as u32,
+        Ok(Board::AddrLatch(addrlatch)) => addrlatch.snapshot(dst).unwrap_or(0) as u32,
         Err(_) => 0,
     }
 }

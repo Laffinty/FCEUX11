@@ -4,5 +4,6 @@
 //! [`crate::plan::Plan`] of bus effects, and nothing else. The C ABI in
 //! [`crate::ffi`] is the only thing that hands these to C++.
 
+pub mod addrlatch;
 pub mod latch;
 pub mod nrom;
