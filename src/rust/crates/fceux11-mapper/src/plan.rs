@@ -55,6 +55,16 @@ pub enum OpKind {
     /// `M29Sync` is the only one in this family), and the "no legacy islands"
     /// rule leaves no room for keeping that board on the C++ side instead.
     SetChr8r = 14,
+    /// `SetupCartCHRMapping(aux /*chip*/, a /*size*/, b /*writable*/)` —
+    /// re-apply the CHR mapping of a chip with the buffer it already has,
+    /// flipping the write-protection flag.
+    ///
+    /// Added by the addrlatch P1-e (D5). Mapper 227's `M227Sync` calls
+    /// `SetupCartCHRMapping(0, chr_ptr[0], 0x2000, writable)` on **every**
+    /// sync, with `writable` depending on the latch value and on the board's
+    /// battery flag — the one engine call the family needs that the existing
+    /// op table cannot express.
+    SetChrMappingWritable = 15,
 }
 
 /// Handler id for the shared C++ `CartBR` read handler.
@@ -244,6 +254,8 @@ mod tests {
         assert_eq!(OpKind::CheatRam as u8, 13);
         // P3-0 前置 A: the 14th kind. Numbering only ever grows.
         assert_eq!(OpKind::SetChr8r as u8, 14);
+        // addrlatch P1-e: the 15th kind.
+        assert_eq!(OpKind::SetChrMappingWritable as u8, 15);
     }
 
     /// The kinds must be exactly 1..=N with no gaps and no duplicates.
@@ -268,10 +280,11 @@ mod tests {
             OpKind::InstallWrite,
             OpKind::CheatRam,
             OpKind::SetChr8r,
+            OpKind::SetChrMappingWritable,
         ];
         let mut seen: Vec<u8> = all.iter().map(|k| *k as u8).collect();
         seen.sort_unstable();
-        assert_eq!(seen, (1u8..=14).collect::<Vec<u8>>());
+        assert_eq!(seen, (1u8..=15).collect::<Vec<u8>>());
     }
 
     /// `MAX_PLAN_OPS` headroom, rechecked after 前置 A added a kind.
@@ -377,6 +390,10 @@ mod tests {
             ("FCEUX11_MAPPER_OP_INSTALL_WRITE", OpKind::InstallWrite as u32),
             ("FCEUX11_MAPPER_OP_CHEAT_RAM", OpKind::CheatRam as u32),
             ("FCEUX11_MAPPER_OP_SETCHR8R", OpKind::SetChr8r as u32),
+            (
+                "FCEUX11_MAPPER_OP_SET_CHR_MAPPING_WRITABLE",
+                OpKind::SetChrMappingWritable as u32,
+            ),
             ("FCEUX11_MAPPER_HANDLER_CART_BR", HANDLER_CART_BR as u32),
             ("FCEUX11_MAPPER_HANDLER_CART_BW", HANDLER_CART_BW as u32),
             (

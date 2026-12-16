@@ -51,6 +51,8 @@ static_assert(FCEUX11_MAPPER_OP_INSTALL_READ == 11, "op kind 11 must stay INSTAL
 static_assert(FCEUX11_MAPPER_OP_INSTALL_WRITE == 12, "op kind 12 must stay INSTALL_WRITE");
 static_assert(FCEUX11_MAPPER_OP_CHEAT_RAM == 13, "op kind 13 must stay CHEAT_RAM");
 static_assert(FCEUX11_MAPPER_OP_SETCHR8R == 14, "op kind 14 must stay SETCHR8R");
+static_assert(FCEUX11_MAPPER_OP_SET_CHR_MAPPING_WRITABLE == 15,
+              "op kind 15 must stay SET_CHR_MAPPING_WRITABLE");
 static_assert(FCEUX11_MAPPER_HANDLER_CART_BR == 0, "handler id 0 must stay CartBR");
 static_assert(FCEUX11_MAPPER_HANDLER_CART_BW == 0, "handler id 0 must stay CartBW");
 static_assert(FCEUX11_MAPPER_HANDLER_LATCH_WRITE == 1,
@@ -195,6 +197,16 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
         // address argument — the window is fixed at $0000-$1FFF.
         case FCEUX11_MAPPER_OP_SETCHR8R:  // aux = chip, b = bank
             setchr8r(op.aux, op.b);
+            return true;
+        // addrlatch P1-e (D5): re-apply the CHR mapping of one chip with the
+        // buffer it already has, flipping the write-protection flag. Legacy
+        // mapper 227 calls SetupCartCHRMapping(0, chr_ptr[0], 0x2000, writable)
+        // on every sync, so the chip's current buffer is the input.
+        case FCEUX11_MAPPER_OP_SET_CHR_MAPPING_WRITABLE:  // aux = chip, a = size, b = writable
+            SetupCartCHRMapping(static_cast<int>(op.aux),
+                                fceu11::g_bus.chr_ptr()[op.aux],
+                                op.a,
+                                static_cast<int>(op.b));
             return true;
         default:
             FCEU_PrintError("%s: unknown plan op kind %u", env.tag,
