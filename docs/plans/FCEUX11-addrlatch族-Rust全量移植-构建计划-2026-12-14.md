@@ -1,6 +1,6 @@
 # FCEUX11 — addrlatch 一族（23 板）Rust 全量移植 · 构建计划
 
-> **STATUS: 在途（2026-12-14 立项 r1 → r3 P0 完成；r5 2026-12-15 B2/B3 已解除、P1 前置门已开；r6 P1-a 完成（ABI rev 4）；r7 P1-b 完成；r8 P1-c 完成；r9 P1-d 完成；r10 P1-e 完成、**P1 框架扩展全部收口**；r11 P2 完成；r12 P3 完成；下一步 P4）**
+> **STATUS: 在途（2026-12-14 立项 r1 → r3 P0 完成；r5 2026-12-15 B2/B3 已解除、P1 前置门已开；r6 P1-a 完成（ABI rev 4）；r7 P1-b 完成；r8 P1-c 完成；r9 P1-d 完成；r10 P1-e 完成、**P1 框架扩展全部收口**；r11 P2 完成；r12 P3 完成；r13 本批更正与修复台账入档（§十一）；下一步 P4）**
 > 业主已采纳下一组选型建议：**addrlatch 家族**（`src/boards/addrlatch.cpp`）。
 > 本计划是它在框架化（`fceux11-mapper` P1–P4，已随 v2.1.2 收口）之后的
 > **下一族迁移**：先补 5 个框架维度（P1），再整族清零（A 5 → B 14 → C 4 → 删 legacy）。
@@ -487,8 +487,12 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 ### P3 · B 类 14 + C 类 4 迁移（单一拓扑 + A1 收窄 + 捕获 legacy 锚）
 
 1. **先抓锚（删 legacy 之前）**：按 Q5 批准的临时 capture 手段，为 B/C 18 板捕获
-   状态体金标（16 字节默认体：`[mapper, mirror_raw, wram_size, battery_wram_size]`）与
-   行为指纹（power / 写 / reset / 读）；随后移除临时工具。
+   **行为指纹**（power / 7 次 latch 写 / reset 的总线状态：PRG/CHR 页指针 + CHR-RAM 标志），
+   落成 `tests/fixtures/golden_addrlatch_fingerprint.txt`；随后移除临时工具。
+   ⚠️ **实际做法与本节初稿不同**（r13 订正）：**没有**为 B/C 板产出「状态体金标」——
+   它们的 16 字节状态体是 `MapperStrategyA` 默认体（`[mapper,0,0,0]`），且 B 类板此前
+   **未注册**，loader 直接拒绝它们 ⇒ 历史上从未产生过状态体可比对；真正的锚是行为指纹
+   （覆盖 power/写/reset/读），由**永久测试**用 Rust 路径重放同一序列逐步比对（r12/r13）。
 2. 14 个 B 类板改 `AddrLatchRustInit` + 新增 `MapperEntry`（factory `RustAddrLatchCart`）；
    从 `kUnregisteredBoardPowerMappers` 移出 14 个号（**62 → 48**）；
    `mapper_load_test` S1/S2 同步（S1 分类、S2 条件断言自动接受 registered）。
@@ -498,8 +502,14 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
    M61 位 4/5 XOR、M202/204 选择公式、M212 `0x4000`、M227 的 `latche & 0x80`/`0x100`/`0x200`
    与 `!hasBattery`、M229/231 分支、BMC810544CA1 `0x40`、NTD-03 `0x80`、G-146 `0x800`/`0x40`、
    BMCD1038 `0x80`/`0x100`、UNL43272 `0x81`/`0x400` 等。
+   ⚠️ **实际覆盖面（r13 订正）**：**A 类 5 板**有逐板手抄的 op 级表（Rust 单测
+   `every_board_emits_the_legacy_power_plan` 等）；**B/C 18 板没有逐板 op 表**，而是
+   ①**legacy 行为指纹**（端到端更强：同一序列的总线状态逐步比对）+ ②**profile 常量锁**
+   （init 值 / 读者 / reset 类型 / WRAM / 窗口，逐条对照 legacy `Latch_Init` 调用）。
 5. 新 ROM 夹具（如需要）：按 `tests/fixtures/generate_test_roms.py` 同款合成最小 ROM，
    覆盖 B/C 号（金标/指纹用例用）。
+   ⚠️ **实际做法（r13 订正）**：**没有新增 ROM 夹具**——B/C 板此前未注册，loader 走不到；
+   指纹测试直接经桥接驱动板（`AddrLatchRustInit` + 写 handler + reset），不需要 ROM。
 
 **允许的改动范围**：同 P2 + `tests/f11qa/boards/mapper_load_test.cpp`（A1 名单与 S1/S2）+
 `src/unif_bmap.h` 如需（Init 符号不变则零改动）。
@@ -512,6 +522,8 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
    `StateRestore` 与全部静态量（`latche`, `latcheinit`, `addrreg0`, `addrreg1`, `dipswitch`,
    `WSync`, `defread`, `WRAM`, `WRAM_owner`, `WRAMSIZE`, `hasBattery`）；
    23 个 Init 全为 `AddrLatchRustInit` 蹦床；`addrlatch.cpp` 仅剩蹦床 + 注册。
+   ✅ **已在 P3 完成（r12/r13 订正）**：迁完 23 板后 legacy 机制整体成为未引用代码，
+   `/W4 /WX` 下 C4505 直接报错 ⇒ 编译器强制删除；**P4 因此只剩第 2、3 步**（守卫 + 变异腿）。
 2. **守卫**（Rust 锁，与代码同提交）：
    - addrlatch 版 G6：`addrlatch.cpp` 内 `Latch_Init(` 与上述静态量零命中（按词边界判）；
    - addrlatch 版 G10：`src/` 下不得再定义任何已迁 addrlatch 的 `*Sync(` 或旧 Cart 类；
@@ -651,6 +663,7 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 | **r1** | 2026-12-14 | 立项（业主已采纳下一组选型建议 = addrlatch 家族）。落本计划：事实底座（23 板 = A 5 / B 14 / C 4；全部写窗口 `0x8000-0xFFFF`；16 位 latch 且写地址 A；read 4 个自定义 + 默认 `CartBROB`；reset 2 个覆盖；dipswitch；227 的 `SetupCartCHRMapping`；A 类金标 16 字节 `[mapper,0,0,0]`；A1 62 含 14 个本族号）、五个框架差距（16 位 latch / Reset 相位 / 读 handler / dipswitch 共享字节 / op kind 15）、目标架构、P0–P5 阶段编排、门禁与守卫 G1–G12、风险 R1–R10、待裁决 Q1–Q6。**未写任何实现代码。** |
 | **r2** | 2026-12-14 | 外部信源交叉核对（§8.1）。NESdev 直连 403（同前置）；经 WebSearch 摘要核对 227 / 92 / 261 / UNL 43272 与 iNES 242 命名冲突四条，全部为**行为核对与登记**：227 的 CHR 写保护与 legacy 一致（上游 FCEUX 提交 `c4ce3ac` 佐证；登记「legacy 未看 submapper」外部偏差）；92 坐实为 FCEUX 特有地址锁存实现；261 公式与 legacy 一致；iNES 242 与 UNL 43272 是两块不同行为的板（外部文档命名冲突，照 legacy 保留、不合并）。**Q1–Q6 推荐不变**（parity-first + 仓库不变式 + 整族清零原则）；不写实现代码。 |
 | **r3** | 2026-12-14 | **P0 完成**：清点复核（23 板 / 19 iNES 号 / 4 UNIF-only / 3 别名 / A1 62 含 14 B 类 / 引擎调用面 / 11 静态量，附录 A 无修正）；**Q1–Q6 业主按建议全部通过**（§2.7 裁决记录）；5 个既有金标 SHA256 与基线冻结（§A.4；mapper crate 本机实测 **104/0**，ctest 清单 61 项与归档一致）。**环境发现**：**B1** 缺 `cbindgen.exe`（`build.rs` 以外部可执行文件调用；已 `cargo install cbindgen --version 0.29.4`，与 `Cargo.lock` 一致）；**B2** MSVC 14.52 拒绝 `ppu_rendering.cpp` 的 `bgdata` 前向引用（`C2065`）；**B3** `endian.h` 21 处 `int [[nodiscard]]` 触发 `C5240` 并在 `/WX` 目标变错（`C2220`）。⇒ 待选「源码兼容小补丁」或「VS 2022 Build Tools」后再进 P1；本机 ctest 复跑阻塞，读数沿用 v2.1.2 归档。**未改 `src/`、未改金标；`git diff` 仅 `docs/plans/`。** |
+| **r13** | 2026-12-16 | **本批更正与修复台账入档（§十一）+ 计划正文订正**：按业主要求，如实记录 P0 → P3 期间的全部更正与返工——**工具链 7 条**（T1 cbindgen 缺失、T2 B2 `bgdata` 前向声明、T3 B3 `[[nodiscard]]` 位置含**首轮漏改 5 处内联函数**、T4 需初始化 VS 开发环境、T5 **CMake PCH 缓存旧生成头**、T6 PCH 重建引发全量重编需续跑、T7 删除需走可恢复回收站）、**实现与期望 10 条**（**I1 上下文级 dipswitch 指针覆盖板级指针 ⇒ mapper 60 丢 `DIPSW` 块**、I2 手抄期望值算错（实现正确）、I3 G-146 的 `u16\|u32`、**I4–I6 行为指纹三次编码返工**（绝对偏移 → `base - A` → 开放总线读）、I7 227/242 的读 handler 是 `CartBR`、I8 Init 声明缺失、**I9 编译器强制提前删除 legacy ⇒ P4 范围缩小**、I10 指纹重抓）、**流程 3 条**（F1 捕获跑了三次、F2 两轮 legacy 往返、F3 临时工具已删）。**同时订正计划正文与实际做法不符处**：P3 步骤 1（**没有** B/C 状态体金标，锚是行为指纹）、P3 步骤 4（B/C 18 板**没有**逐板 op 级表，改为 legacy 指纹 + profile 常量锁）、P3 步骤 5（**没有**新增 ROM 夹具）、P4 步骤 1（删除已在 P3 完成）。 |
 | **r12** | 2026-12-16 | **P3 完成（B 类 14 板 + C 类 4 板，`49e7f25`）**：**Rust 侧** profile 表扩到 23 板——B 类 174/200/201/202/204/212/213/214/217/227/229/231/242/261 与 C 类 sentinel 302(190in1)/303(43272)/304(G-146)/305(NTD-03)，18 个 sync 逐条手抄 legacy；新增 `ReadKind::M212`/`Unl43272`、`ResetKind::Unl43272Zero`（`latche=0` + re-sync，**忽略**自身 init 0x0081）；mapper 227 的 CHR 写保护走 **op 15**（`!battery && latche&0x80` ⇒ `writable=0`），227/242 的 WRAM 与 `setprg8r(0x10,…)` 逐字复刻；43272 保留「注册 `DIPSW` 但从不读」的怪癖。**C++ 侧**桥接补 2 个读 handler（212 的 `(A&0xE010)==0x6000 ⇒ |0x80`、43272 的 `CartBR(A&0xFE)`），并新增 `addr_latch_read_handler(id)`（读 handler 身份查询）。**单一拓扑**：14 块 B 类板首次注册（此前**未注册**，loader 直接拒绝），C 类 4 板经 `UnifMapperEntryRegister` 以 sentinel 302–305 注册（`find_mapper(302..305)` 仍 null）；`mapper_load_test` 的 **A1 名单 62 → 48**（235 个 bmap 号 = registered 187 + sweep-listed 48）。⚠️ **legacy 机制在 P3 一并删除**（编译器强制）：迁完 23 板后 `Latch_Init`/`LatchPower`/`LatchWrite`/`LatchReset`/`LatchClose`/`StateRestore` 与 11 个静态量整体成为未引用代码，`/W4 /WX` 下 C4505 直接报错 ⇒ `src/boards/addrlatch.cpp` 现在只剩 23 个蹦床 + 23 个注册；**P4 保留 G7/G10 守卫与 L1–L10 变异腿**。**证据链（Q5）**：先用**临时** legacy 捕获工具跑 18 块板的 legacy 实现（power + 7 次 latch 写 + reset），把总线状态记成 `tests/fixtures/golden_addrlatch_fingerprint.txt`（PRG/CHR 页指针按**相对本驱动缓冲的原始偏移**记录、引擎自有页记 foreign、CHR-RAM 标志），**临时工具在 P3 末尾删除**（再跑就是 Rust 自证，Q5 明令不算）；永久测试 `mapper_addrlatch_fingerprint_test` 用 Rust 路径重放同一序列并逐步比对 ⇒ **217/0**；A 类金标测试 `mapper_addrlatch_golden_test` **40/0**。**实测**：mapper crate **127/0**、`ctest -LE perf` **67/67**、`mapper_byte_diff` **175 案 169 pass / 6 skip / 0 fail（读数不变）**、`mapper_load_test` **10/10**、许可证头 EXIT=0；`golden_mapper/*.bin`、`golden_savestate_hashes.json`、`tests/tests.json`、`datalatch.cpp` **零改动**。⚠️ 过程中三次自我更正：① 指纹最初记录页指针的绝对值 ⇒ 跨进程不可比，改为相对偏移；② `base - A` 的编码使 16 KiB 窗口落在缓冲外 ⇒ 改记原始偏移 + foreign 标记；③ 读 handler 返回的**开放总线值**来自 CPU 的 DB 锁存（跨进程不稳定）⇒ 指纹只记映射，读 handler 另用「id → 函数指针」断言。 |
 | **r11** | 2026-12-16 | **P2 完成（A 类 5 板迁移到 Rust，`21a1304`）**：**Rust 侧**新建 `boards/addrlatch/{mod.rs,profiles.rs}`——共享核心（**16 位 latch word** `Box<u16>`、共享 `dipswitch` `Box<u8>`、WRAM 预留）+ 5 行 profile 表（58/59/60/61/92），5 个 sync 逐条手抄 legacy；`ffi.rs` 增 `Board::AddrLatch` 变体与分派（**先问 datalatch 家族、再问 addrlatch**，未知码仍 `BadSpec`）、`MapperInit` 字段（`latche_len=2`、`dipswitch_ptr`、`wram`、`battery`、`mapper_number`）、power/write/reset/resync/snapshot 各相位接入，`core/mod.rs` 增 `MapperSpec::addrlatch()` 投影。**C++ 侧**新建 `src/mapper_addrlatch_rust.{h,cpp}`（**第 3 个、也是唯一调用本族 C ABI 的 TU**）：写 handler **存地址**（bus value 传 0，legacy 从不读总线）、两个自定义读 handler（60 → dipswitch、59 → 0，其余 `CartBROB`）、`LATC` 注册为 **2 字节**、`DIPSW` 仅 mapper 60 注册、复位相位 thunk、16 字节状态体由 Rust 产出；`src/boards/addrlatch.cpp` 5 个 Init 改蹦床 + 5 个注册工厂改 `RustAddrLatchCart` + **A 类 legacy sync/read/reset 实现删除**（不留死代码）；`simple_carts.h` 删除 5 个旧 Cart 类；`src/CMakeLists.txt` 登记新桥。**G2 守卫同提交扩为 3 个 bridge**。**新 ctest** `mapper_addrlatch_golden_test`（ctest **65→66**，**40/0**）：5 块板的 16 字节状态体与**既有 legacy 金标逐字节一致**；`LATC` 块为 2 字节且不存在 1 字节 LATC；`DIPSW` 块仅 mapper 60 存在。**Rust 单测 +12**（mapper crate **114→126**）：profile 常量、5 板 power op 表（手抄）、写存地址不存值、mapper 92 的 **16 位** `>= 0x9000` 比较、mapper 60 的 reset **只推进 dipswitch**（不重置 latch、不 re-sync）、默认 reset 复位并 re-sync、16 字节状态体、共享字节地址稳定。**实测**：mapper crate **126/0**、`ctest -LE perf` **66/66**、`mapper_byte_diff` **175 案 169 pass / 6 skip / 0 fail（读数不变）**、许可证头 EXIT=0；`golden_mapper/*.bin`、`tests/tests.json`、`datalatch.cpp`、`mapper_load_test.cpp`（**A1 名单仍 62**）**零改动**。⚠️ 一处实现更正：`create` 中上下文级 dipswitch 指针会**覆盖**板级指针（mapper 60 的 `DIPSW` 因此缺失，被新 ctest 抓出）⇒ 改为「**板级优先，null 时才回落上下文槽**」。 |
 | **r10** | 2026-12-16 | **P1-e 完成（D5 op kind 15，`f8096d0`，单独提交单独评审）**：`OpKind::SetChrMappingWritable = 15`（`plan.rs`）· `build.rs` 常量块 +1 个 `#define`（生成头可见）· 执行器 +1 个 case（`SetupCartCHRMapping(aux, g_bus.chr_ptr()[aux], a, b)`——**chip 的当前缓冲是输入**，与 legacy mapper 227 的 `SetupCartCHRMapping(0, chr_ptr[0], 0x2000, writable)` 同形）+ `static_assert` · 编号锁扩到 **1..=15**（无洞无重）· 生成头锁 +1 条。新增 ctest `mapper_op_setchrmapping_test`（ctest **64→65**，**11/0**）：kind 15 被施加而非被拒 · `writable=0` 打开 CHR-RAM 写保护、`writable=1` 复原 · `aux` 选中 chip（另一 chip 不受影响）· chip 的缓冲与尺寸保持不变 · 未知 kind 仍为硬错误。**实测**：mapper crate **114/0**、`ctest -LE perf` **65/65**、许可证头 EXIT=0、`src/boards/` 与金标零改动。 |
@@ -740,5 +753,57 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 | `unif_load_test` | 26 / 0 | v2.1.2 归档 |
 
 **其他计数（本机复核）**：`golden_mapper/*.bin` **152** · `tests/fixtures/mapper_*.nes` **196** ·
-5 个 addrlatch 金标体长 16 · `kUnregisteredBoardPowerMappers` **62** 条（其中本族 B 类 **14** 条） ·
+5 个 addrlatch 金标体长 16 · `kUnregisteredBoardPowerMappers` **62** 条（其中本族 B 类 **14** 条；**P3 后为 48 条**，见 r12） ·
 `mapper_byte_diff` 用例 **175**（addrlatch 5：mapper58/59/60/61/92）。
+---
+
+## 十一、本批更正与修复台账（2026-12-15 ~ 2026-12-16）
+
+> **为什么要立这份台账**：本批（P0 → P3）**不是**一次写对的迁移。过程中出现了：工具链不兼容
+> （VS 2026 / MSVC 14.52）、CMake **PCH 缓存旧生成头**造成的「改了却没生效」、一处**真实的
+> 实现缺陷**、多处**手抄期望值算错**、以及行为指纹的**三次编码返工**。下面逐条记录
+> **现象 → 根因 → 处置 → 谁抓到的 → 证据**，供 P4 及后续家族复用。
+
+### 11.1 工具链与构建环境（7 条）
+
+| # | 阶段 | 现象 | 根因 | 处置 | 检出者 |
+|---|---|---|---|---|---|
+| **T1** | P0 | `cargo build` 失败：`cbindgen.exe` 找不到 | `src/rust/build.rs` 以**外部可执行文件**调用 cbindgen（`[build-dependencies]` 满足不了） | `cargo install cbindgen --version 0.29.4`（与 `Cargo.lock` 一致） | 构建日志 |
+| **T2** | P0 | `src/ppu_rendering.cpp` C2065：`bgdata` 未声明 | MSVC 14.52（VS 2026）拒绝「类定义之后引用全局实例」；CI 用 VS 2022 不受影响 | 在 `struct BGData` 前补 `struct BGData; extern BGData bgdata;`（+3 行，行为不变） | 全量构建 |
+| **T3** | P0 | `src/utils/endian.h` C5240 →（`/WX` 目标）C2220 | 21 处 `int [[nodiscard]]` 的属性位置 MSVC 14.52 不接受 | 全部改为 `[[nodiscard]] int`。**首轮只改到 16 处**，5 处内联函数仍是 `inline int [[nodiscard]]` ⇒ 二次构建再报 ⇒ 再改为 `[[nodiscard]] inline int` | 构建日志（两轮） |
+| **T4** | P0 | 编译报「无法打开包括文件 `string.h`」 | 直接 `cmake --build` 时 MSVC 环境未初始化（INCLUDE/LIB 缺失） | 先 `Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64` 再构建 | 首次构建失败 |
+| **T5** | P1-a | 改了 Rust 重新生成的 `src/rust/fceux11_rust.h` 后，C++ 侧仍按**旧** `MapperInit` 编译（C2338 / C2039） | **CMake 预编译头（PCH）缓存了旧生成头**，ninja 不会因为 PCH 内被包含的头变化而重建 PCH | 触碰 `build/src/CMakeFiles/{fceux11_core,fceux11_drivers_qt}.dir/cmake_pch.hxx` 触发 PCH 重建 | P1-a 编译失败 |
+| **T6** | P1-b / P3 | 单次构建跑满 1200 s 仍未结束 | T5 的 PCH 重建会引发近乎**全量重编**（~1110 步、20+ 分钟） | 构建改为**续跑**（ninja 增量），不重来 | 构建超时日志 |
+| **T7** | P3 | 删除临时文件被本地安全策略拒绝（`Remove-Item`） | 策略要求可恢复删除 | 走受信任的回收站启动器（`mavis-trash-*.cmd`，文件可恢复） | 策略提示 |
+
+### 11.2 实现缺陷与期望值更正（10 条）
+
+| # | 阶段 | 现象 | 根因 | 处置 | 检出者 / 证据 |
+|---|---|---|---|---|---|
+| **I1** | **P2** | mapper 60 的存档里**没有 `DIPSW` 块** | `fceux11_mapper_create` 先填了板级 `dipswitch_ptr`，**随后又被上下文级指针覆盖**（P1-d 的通用接缝 `board_dipswitch()` 对本族返回 `None`） | 改为**板级优先**：板级为空时才回落上下文槽 | 新增的 `mapper_addrlatch_golden_test`（P2） · `21a1304` |
+| **I2** | P2 | Rust 单测 `a_write_stores_the_address_not_the_value` 红 | **手抄期望值算错**：把 `0x8123` 的 bit7 当成 1（实际为 0）⇒ 期望的 CHR bank（`>>3 & 7`）与 mirror（`&0x80 >>7 ^1`）都错 | **实现正确、期望值错** ⇒ 按 legacy 源码逐位复核后改正期望 | Rust 单测 · `21a1304` |
+| **I3** | P3 | Rust 编译错 E0308 / E0277（`u16 \| u32`） | G-146 的 `(latche & 0x1F) \| (latche as u32 & extra)` 两侧类型不一致 | 统一为 u32 运算（语义不变） | Rust 编译器 · `49e7f25` |
+| **I4** | **P3** | legacy 指纹与 Rust 指纹在 **PRG 页 12–15** 逐字节不同 | 指纹记的是页指针的**绝对偏移**，而页 12–15 属引擎自有页（CPU RAM 区），其指针是**跨进程地址** | 指纹只记「属于本驱动缓冲」的页，其余记 `foreign` | `mapper_addrlatch_fingerprint_test` |
+| **I5** | P3 | 修正后 16 KiB 窗口的页又被判成 foreign | 引擎把页指针存成 **`base - A`**（`Bus::setprg16`），窗口基址被减掉 ⇒ 指针落在缓冲**之外** | 改记**原始偏移**（随 bank 变化、跨进程稳定），仅当偏移超出 `0x10000 + size` 才记 foreign。为确认该编码，写了**一次性探针** `tmp_prg_probe` 实测 `setprg16` 的页覆盖与 `base - A` 行为（测完删除） | 一次性探针 + 指纹测试 |
+| **I6** | P3 | 指纹里的**读字节**每次运行都不同 | 开放总线读 `CartBROB` 在未映射页返回 `g_cpu` 的 **DB 锁存**（进程相关） | 指纹只记**映射**（页指针 + CHR-RAM 标志）；读 handler 的**身份**另用「id → 函数指针」断言（桥接新增 `addr_latch_read_handler(id)`） | 指纹测试 |
+| **I7** | P3 | 指纹测试红：227 / 242 的读 handler 不符 | 探针板表把两板写成 `CART_BROB`(16)，但 legacy 对**有 WRAM** 的板装的是 `CartBR`(id 0) | 探针表改为 0；桥接 `addr_latch_read_handler` 补 `case 0 → CartBR` | 永久指纹测试 |
+| **I8** | P3 | C++ 编译 C2065：23 个 Init 未声明 | 重写 `addrlatch.cpp` 时没引入声明头 | 补 `#include "ines.h"` / `#include "unif.h"`（与 `src/boards/235.cpp` 同款惯例） | C++ 编译器 · `49e7f25` |
+| **I9** | **P3（范围变更）** | 迁完 23 板后 C4505（未引用的本地函数） | legacy 机制整体成为**未引用代码**，而本仓 `/W4 /WX` 把它当错误 | **P3 提前执行 P4 的「删除 legacy」部分**：`addrlatch.cpp` 只剩 23 个蹦床 + 23 个注册 ⇒ **P4 范围缩小为守卫 + 变异腿** | C++ 编译器 · `49e7f25`（r12/r13 订正） |
+| **I10** | P3 | 永久测试与 legacy 指纹比对红 | I4 / I5 / I6 三次编码返工 ⇒ 指纹格式变了三次 | legacy 指纹**重抓两次**（见 §11.3） | 指纹测试 |
+
+### 11.3 流程与证据链的返工（3 条）
+
+| # | 事项 | 实际情况 |
+|---|---|---|
+| **F1** | **Q5 的「一次临时捕获」** | 因 I4 / I5 / I6 三次编码修正，临时 legacy 捕获工具**跑了三次**、指纹**重抓两次**。最后一次（编码稳定后）才满足 Q5「锚必须来自 legacy 实现」的要求。 |
+| **F2** | **临时还原 legacy 实现** | 每次抓锚前要把 `src/boards/addrlatch.cpp` 临时还原为 legacy 版（`git checkout HEAD -- src/boards/addrlatch.cpp`，HEAD 仍是 P2 的提交），抓完再恢复新版并删除临时工具 ⇒ 期间 `addrlatch.cpp` 有**两轮「legacy ↔ 新版」往返**。 |
+| **F3** | **临时工具的处置** | 捕获工具（`mapper_addrlatch_legacy_capture_test.cpp`）与诊断探针（`tmp_prg_probe.cpp`）**都在 P3 结束前删除**；仓库只留**永久**的指纹测试与指纹文件（`tests/fixtures/golden_addrlatch_fingerprint.txt`）。理由：工具再跑就是「Rust 自证」，Q5 明令不算。 |
+
+### 11.4 给后续批次的教训
+
+1. **手抄表必须逐位对照 legacy 源码**，不能凭直觉（I2）。本批唯一一次「实现 vs 期望」的分歧最后证明是**期望值**错 —— 但那次分歧能被发现，正因为期望表是手抄的。
+2. **要跨进程比较的语义，先问「这个值依赖进程状态吗」**（I4 / I6）。页指针与开放总线读都是典型。
+3. **改生成头 ≠ 改了编译输入**：CMake PCH 会缓存（T5）。任何 ABI 变更后的本地验证，第一件事是确认 PCH 被重建。
+4. **一次就绿 ≠ 一次写对**：本批新增的 6 个维度里 5 个首轮就绿（含最复杂的 op 15），但**红灯的那几个恰好是最容易藏 bug 的地方**（共享字节的归属、跨进程可比的锚）。
+5. **删除时机由编译器决定，不由计划决定**（I9）：计划把「删 legacy」排在 P4，实际 P3 就必须删 —— 计划应记录这种偏差，而不是让计划与代码分叉。
+
