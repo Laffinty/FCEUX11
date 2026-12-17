@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
 <title>FCEUX11 — Windows 向け NES/Famicom エミュレーター · v2.1.3</title>
-<meta name="description" content="FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行しました。外部挙動はバイト単位で変わりません。" />
+<meta name="description" content="FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行し、マッパーフレームワーク（16 ビットラッチ、Reset フェーズ、読み取りハンドラ表、共有ディップスイッチ、op kind 15）を拡張しました。外部挙動はバイト単位で変わりません。" />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -33,7 +33,7 @@
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="FCEUX11 — Windows 向け NES/Famicom エミュレーター · v2.1.3" />
-<meta property="og:description" content="FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行しました。外部挙動はバイト単位で変わりません。" />
+<meta property="og:description" content="FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行し、マッパーフレームワーク（16 ビットラッチ、Reset フェーズ、読み取りハンドラ表、共有ディップスイッチ、op kind 15）を拡張しました。外部挙動はバイト単位で変わりません。" />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/ja/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="ja_JP" />
@@ -57,7 +57,7 @@
 
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="FCEUX11 — Windows 向け NES/Famicom エミュレーター · v2.1.3" />
-<meta name="twitter:description" content="FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行しました。外部挙動はバイト単位で変わりません。" />
+<meta name="twitter:description" content="FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行し、マッパーフレームワーク（16 ビットラッチ、Reset フェーズ、読み取りハンドラ表、共有ディップスイッチ、op kind 15）を拡張しました。外部挙動はバイト単位で変わりません。" />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,7 +72,7 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行しました。外部挙動はバイト単位で変わりません。",
+  "description":"FCEUX11 v2.1.3 — FCEUX ベースの NES/Famicom エミュレーター、Windows に最適化。実験的な Game Boy Advance (GBA) エミュレーションを追加。Qt 6.8 + C++20 製、12 言語の自動検出、デバッグツール、TAS エディター、Lua スクリプト、安定したセーブ。GBA は NES 側と完全に分離されており現在 Beta 段階です。GBA 側の精度はハードウェアテストに照らして引き続き改善を重ねています。 本リリースでは addrlatch 系 23 種のマッパー（iNES 19 番号と UNIF 専用 4 ボード）を Rust へ移行し、マッパーフレームワーク（16 ビットラッチ、Reset フェーズ、読み取りハンドラ表、共有ディップスイッチ、op kind 15）を拡張しました。外部挙動はバイト単位で変わりません。",
   "softwareVersion":"2.1.3",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/ja/",
@@ -209,35 +209,35 @@
     <div class="whatsnew-head reveal">
       <div class="kicker">新機能</div>
       <h2>v2.1.3</h2>
-      <div class="sub">2026-12-17 リリース · addrlatch 系 23 種のマッパーを Rust へ移行、外部挙動はバイト単位で不変</div>
+      <div class="sub">2026-12-17 リリース · addrlatch 系 23 種のマッパーを Rust へ移行し、マッパーフレームワークを 5 項目拡張。外部挙動はバイト単位で不変</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>addrlatch 系を Rust へ移行</h3>
-          <p>mapper 58 / 59 / 60 / 61 / 92、未登録だった 14 個の iNES 番号 174 / 200 / 201 / 202 / 204 / 212 / 213 / 214 / 217 / 227 / 229 / 231 / 242 / 261、および UNIF 専用 4 ボード（190in1、43272、G-146、NTD-03）が同一の Rust ステートマシンを共有するようになりました。単一のプロファイル表、ボードごとの同期関数 1 つ、16 ビットのラッチと共有ディップスイッチを備えます。旧 C++ 共用機構（Latch_Init / LatchPower / LatchWrite / LatchReset / LatchClose / StateRestore と 11 個のファイルスコープ静的変数）は削除され、23 個のトランポリンと 23 件の登録のみが残ります。</p>
+          <h3>addrlatch 系 23 種のマッパーをすべて Rust へ移行（iNES 19 番号 + UNIF 専用 4 ボード）</h3>
+          <p>mapper 58 / 59 / 60 / 61 / 92、未登録だった 14 個の iNES 番号（174 / 200 / 201 / 202 / 204 / 212 / 213 / 214 / 217 / 227 / 229 / 231 / 242 / 261）、および UNIF 専用 4 ボード（190in1、43272、G-146、NTD-03）をすべて Rust ステートマシンへ移行しました。23 ボードは 1 枚のボードプロフィール表、ボードごとの同期関数 1 つ、16 ビットラッチ、共有ディップスイッチを備えます。旧 C++ 共用機構（Latch_Init / LatchPower / LatchWrite / LatchReset / LatchClose / StateRestore と 11 個のファイルスコープ静的変数）は完全に削除され、src/boards/addrlatch.cpp には 23 個のトランポリンと 23 件の登録だけが残ります。</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>フレームワーク拡張</h3>
-          <p>マッパーフレームワークに 16 ビットラッチ（ABI リビジョン 4）、リセットフェーズ、カスタム読み取りハンドラ ID、DIPSW セーブステートチャンクとして登録される共有 1 バイトディップスイッチ、mapper 227 の CHR-RAM 書き込み保護向けの op kind 15（SetChrMappingWritable）を追加しました。</p>
+          <h3>マッパーフレームワークの 5 拡張：16 ビットラッチ、Reset フェーズ、読み取りハンドラ表、共有ディップスイッチ、op kind 15</h3>
+          <p>addrlatch 系に対応するため、フレームワークを拡張しました：MapperInit に 16 ビットラッチ幅と共有ディップスイッチへのポインタを追加（ABI リビジョン 3 → 4、40 → 48 バイト）；Reset フェーズ FFI fceux11_mapper_reset を追加；ハンドラ ID 16–21（オープンバス読み取り、4 つのカスタム読み取りハンドラ、addrlatch 書き込みハンドラ）を追加；共有 1 バイトディップスイッチを DIPSW セーブステートチャンクとして登録；mapper 227 の CHR-RAM 書き込み保護用に op kind 15 SetChrMappingWritable を追加。NROM と datalatch の既存挙動およびフィンガープリントは無変化です。</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">03</div>
         <div class="wn-text">
-          <h3>等価性の検証</h3>
-          <p>A クラス 5 ボードのゴールデンはバイト一致。B/C の 18 ボードは legacy 削除前に取得した挙動フィンガープリント（18 ボード / 217 アサーション）と照合します。mapper_byte_diff は 175 ケースでドリフトなし。10 本のケイパビリティ変異レッグはすべて失敗後に復元されました。</p>
+          <h3>等価性検証：A クラス 5 ボードのゴールデンがバイト一致、B/C 18 ボードを legacy 挙動フィンガープリントで固定、175 ケースの byte-diff にドリフトなし</h3>
+          <p>A クラス 5 ボードの既存 16 バイト状態体ゴールデンはバイト一致（mapper_addrlatch_golden_test 40/0）。B/C の 18 ボードは legacy 削除前に取得した挙動フィンガープリントで固定（18 ボード × 9 ステップ、217 アサーション、mapper_addrlatch_fingerprint_test 217/0）。mapper_byte_diff は 175 ケースで 169 pass / 6 skip / 0 fail のままです。Reset フェーズ、ハンドラ表、DIPSW チャンク、op kind 15 の門禁も追加（ctest 61 → 67 項）。10 本の能力変異レッグ（16 ビット切り捨て、init 値、既定リセット、リセット上書き、読み取りハンドラ、ディップスイッチ、WRAM、CHR 書き込み保護、状態体、ハンドラ導入）をすべて赤にして復元を確認、mapper crate のロックテストは 104 → 131 項で全緑です。</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">04</div>
         <div class="wn-text">
-          <h3>登録とライフサイクルの調整</h3>
-          <p>B クラス 14 個の iNES 番号は初めて登録され（未登録リスト 62 → 48）、16 バイトの mapper 状態ボディを持ちます。UNIF 専用 4 ボードはレジストリの sentinel 302–305 を使い、find_mapper() からは見えません。カートリッジの Close は WRAM を即解放せず次回ロード時に解放し、UNIF 43272 は旧診断 printf を出力しません。いずれもセーブステート、ムービー、画面のバイトは変わりません。</p>
+          <h3>登録とライフサイクルの調整：A1 リスト 62→48、B クラスの初登録、16 バイト状態体、Close/WRAM のタイミング</h3>
+          <p>B クラス 14 個の iNES 番号は初めて MapperEntry に登録され（未登録リスト A1 62 → 48）、16 バイトの MapperStrategyA 既定状態体を得ました（状態体はセーブステートに含まれません）。UNIF 専用 4 ボードは sentinel 302–305 で UnifMapperEntryRegister により登録され、find_mapper(302..305) は引き続き null を返します。カートリッジの Close は WRAM を即時解放せず、次回 init 時に解放します（既移行ファミリーと同様）。UNIF 43272 は旧診断 printf を出さなくなり、legacy の CartBR(A & 0xFE) アドレスマスクの癖はそのまま再現してテストで固定しています。いずれもセーブステート、ムービー、画面バイトは変わりません。</p>
         </div>
       </div>
 <div class="wn-cta reveal">
