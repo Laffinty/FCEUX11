@@ -1,6 +1,6 @@
 # FCEUX11 — MMC3 家族 Rust 迁移与 mapper 框架扩容 · 构建计划
 
-> **STATUS：立项（2026-12-17，r1）→ r2（Q1）→ r3（Q2）→ r4（2026-12-17，业主授权逐项裁决 Q3–Q7）** —— **未写任何实现代码；版本号未动；未 push / 未 tag / 未发版。**
+> **STATUS：立项（2026-12-17，r1）→ r2（Q1）→ r3（Q2）→ r4（2026-12-17，业主授权逐项裁决 Q3–Q7）→ r5（2026-12-17，P0 清点与基线完成，见 §十一 附录 B）** —— **未写任何实现代码（P0 仅复核与入档，`git diff` 仅 `docs/plans/`）；版本号未动；未 push / 未 tag / 未发版。**
 >
 > **r2 裁决**：**Q1 = B（两段式）** —— 本计划迁 `mmc3.cpp` 内 **41 个 Init**；外部 26 个板文件**另立计划**。
 > ⚠️ **r2 同时更正 r1 的一处设计错误**：r1 写的「C++ 薄访问外壳（只做寄存器读写与计划转发、不含映射决策）」**在技术上不成立** ——
@@ -497,6 +497,7 @@ IRQ 断言/撤销 `X6502_IRQBegin` / `X6502_IRQEnd(FCEU_IQEXT)`（`:269,227,833`
 | **r2** | 2026-12-17 | **业主裁决 Q1 = B（两段式）**。据此改写：① §2.1 —— **更正 r1 的「薄外壳」表述**（技术上不成立：外部板的 `pwrap` / `cwrap` / `mwrap` 本身就是 C++ 映射决策，部分还读总线 / 写 WRAM），改为**双路径并存**（41 已迁板走 Rust + 28 个外部文件保留 legacy 内核）；② 登记**判据①偏离**（本计划删不掉共享内核，补偿承诺 = 外部板迁移计划）；③ §四 P4 / P5 改为「保留 legacy 内核 + 只删已迁路径」，并写死三条「必须为空」判据；④ §六 G7 改为双路径边界守卫（已迁 Init 零调用 + legacy 调用方计数 == 28 + 已迁路径零 `setprg*` / `setchr*` / `setmirror`）；⑤ §三 不变式 6 与 C++ 结构改为「已迁路径」口径；⑥ 新增风险 R11（双路径状态分裂）与 R12（判据①偏离）、门禁行「双路径一致性」、登记项 5 强化与 11（差异台账）。**Q2–Q7 仍待裁决**（推荐值见 §2.9）；**未写任何实现代码；版本号未动；未 push / 未 tag / 未发版。** |
 | **r3** | 2026-12-17 | **业主裁决 Q2 = a（事件通道进 Rust）**。据此改写：① §2.2 由「提案」升为**裁决与设计**，新增「legacy 路径不受影响（28 个外部文件继续用 C++ hook，共用全局 hook 槽由 `on_close` 置空）」与「IRQ 等价性首要锚（`mmc3_irq_1..6` 当前通过、迁移后必须继续通过）」；② op kind 20 / 21 与 `fceux11_mapper_event` 由可选升为**必需**（§2.3 / §3.4 / §四 P1-d）；③ §A.3 第 7 / 8 条档位由「若迁」改为**必须**，并标注 Q2-b 已否决；④ §七 R2 缓解改为「不得自行退回 Q2-b，超预算即停并请业主重新裁决」；⑤ §五 新增门禁行「IRQ 等价性」；⑥ §〇 G2 与 §1.4 第 5 条标注 r3 已定。**Q3–Q7 仍待裁决**（推荐值见 §2.9）；**未写任何实现代码；版本号未动；未 push / 未 tag / 未发版。** |
 | **r4** | 2026-12-17 | **业主授权逐项裁决 Q3–Q7（含附带 D1 / D2），全部按推荐项通过**：**Q3 = a**（`MAX_PLAN_OPS` 16 → 32；否决 b 拆多段 / c 组合原语）· **Q4 = a**（通用 N 格 cells，上限 24，`latche` / `dipswitch` 特例保留；否决 b 固定槽 / c 收敛既有两格）· **Q5 = a**（逐字复刻，**实现形态 = 进程级共享 cell**：`mmc3opts` / `isRevB` 由 Rust 拥有且 legacy 侧访问同一地址，否则双路径行为不一致；两者都不在 `MMC3_StateRegs` 里 ⇒ 不注册 ex-state）· **Q6 = b**（只做 A/B 量化 + advisory，建议预算 ≤ +2% 待实测校准，**不新增硬门禁**）· **Q7 = b**（不动版本号、不 push / 不 tag / 不发版；提示：若日后发版建议 minor 2.2.0）· **D1 = b**（掩码改写留 C++ Init，不新增 `SetBankMask`）· **D2 = 继续拒绝并登记**（kind 9 / 10 不需要：现有 `SetMirror` 的 op.a 原值直传足以表达 `setmirror(MI_0 + n)`）。连带改写：§2.3 容量与遗留项、§2.4 状态单元（含进程级 cell）、§2.5 掩码、§2.9 全表、§四 P1-b / P1 出口 / P6、§五 性能行、§六 G12、§七 R4 + **R11 更正**（`kt_extra` 属 ex-state 而非进程级）+ 新增 **R13**（进程内历史依赖 / 测试顺序敏感）、§八 登记项 2 / 6 / 11。**至此 Q1–Q7 全部已裁决**；**未写任何实现代码；版本号未动；未 push / 未 tag / 未发版。** |
+| **r5** | 2026-12-17 | **P0 清点与基线完成**（§十一 附录 B）：逐条复核 §一 读数（含 Init 41 vs 42 定位、§1.9 八条偏差核定、§A.5 十项未确认项逐条确认）· 41 Init 逐板维度表 · op 需求表 + 手抄 op 级期望表 · 基线冻结（构建 EXIT=0 + license check · `ctest -LE perf` 67/67 · CI 两条 cargo 全绿 · `mapper_byte_diff` 175 案 169/6/0 · 25 金标 SHA256 · `bench_full_frame` 46.105 ms）。**未写任何实现代码；`git diff` 仅 `docs/plans/`；版本号未动；未 push / 未 tag / 未发版。** |
 
 ---
 
@@ -621,3 +622,556 @@ IRQ 断言/撤销 `X6502_IRQBegin` / `X6502_IRQEnd(FCEU_IQEXT)`（`:269,227,833`
 8. 断言数中 615 来自 JSON `_comment` **自证**；addrlatch 的约 47 是**推导值**。
 9. `mmc3.cpp` 的 Init 计数 **41 vs 42** 的 1 之差未定位。
 10. sachen 家族的金标与 byte-diff 覆盖**未核**（若将来排期）。
+---
+
+## 十一、附录 B · P0 清点与基线（2026-12-17 实测）
+
+> 执行基线：`main` @ `5823f3a`（r4 计划提交；父提交 = `0cab6b9`）。本附录读数为 **2026-12-17 本机实测**（工具链：VS 2026 / MSVC 14.52.37025 / Ninja / Release；Rust 1.100.1）。
+> **未写任何实现代码；`git diff` 仅限 `docs/plans/`（本文件）**。构建与门禁命令见 B.4。
+> P0 出口自检见 B.8。
+
+### B.1 §一 读数逐条复核
+
+| 条目 | 计划读数 | P0 实测 | 结论 |
+|---|---|---|---|
+| §1.1 `mmc3.cpp` 行数 | 1866 | 1866 总行（非空行 1612，见 B.2-8） | ✓ |
+| §1.1 Init 计数 | 41（另一路统计 42） | 定义 41；若含 `GenMMC3_Init` 则唯一函数名 42（文本匹配 43 = 41 个板 Init 定义 + 1 个前向声明 + 1 个 `GenMMC3_Init` 定义） | ✓；1 之差 = `GenMMC3_Init`（A.5-9 关闭） |
+| §1.1 覆盖面 | 31 个 iNES 号（GN45 占 361/366）+ 16 个 UNIF 板名；UNIF-only 11 Init / 13 板名 | 同（映射表逐条核对 `ines_bmap.h` / `unif_bmap.h`） | ✓（UNIF-only 的 13 板名含别名 TFROM→TR1ROM、TLROM→TVROM） |
+| §1.1 全族 Init | 约 75（`mmc3.cpp` 41 + 外部 34） | 外部 34（26 板文件 32 + `a9746.cpp` 1 + `116.cpp` 1） | ✓ |
+| §1.1 已注册 | `mmc3.cpp` 内 28 条 + 外部 6 条（121 / 187 / 189 / 176 / 123 / 14） | 同；`mmc3.cpp` 的 28 条含 116（`UNLSL12_Init`）与 199（`Mapper199_Init`）两个**外部** Init，故 41 个 Init 中注册 26 个 | ✓ |
+| §1.1 未注册 | 与 48 号名单交集 13 个 | 134 / 196 / 197 / 208 / 215 / 219 / 238 / 258 / 259 / 260 / 268 / 361 / 366 = 13；48 条名单原样 | ✓ |
+| §1.1 UNIF 注册现状 | 仅 `addrlatch.cpp:147-159`（4 条）与 `datalatch.cpp:496`（1 条）；本族 0 | grep `UnifMapperEntryRegister` 同 | ✓ |
+| §1.2 include 面 | `mapinc_mmc3.h` 27 文件；`mmc3.h` 29 文件；并集 29 个 `.cpp` | 27 / 29 / 29 | ✓（28 个外部 `.cpp` = 26 个含 `mapinc_mmc3.h` + `a9746.cpp` + `mmc3_base_cart.cpp`） |
+| §1.2 调 `GenMMC3_Init` | 27 个文件 | 27（121…t-227-1，不含 `mmc3_base_cart.cpp`） | ✓ |
+| §1.2 引用面 | 「约 40 个文件」引用内部符号 | **更正**：28 个外部 `.cpp` 全部引用至少一个共享符号；全 `src` 文本提到这些标识符的 `.cpp` 为 **72** 个（含无关板复用同名 `EXPREGS` / `A000B` 等） | 以 28 外部 + `mmc3.cpp` 为真实耦合面 |
+| §1.2 `116.cpp` 例外 | 只含 `mapinc_bus.h`，自带 `mmc3_regs` / `IRQCount`，经 power / 注册耦合 | 同（`116.cpp:42-44,284`；`mmc3.cpp:1692` `UNLSL12Power` 与 `:1790` 注册） | ✓ |
+| §1.3 共享内核导出面 | `mmc3.h` 49 行；未声明项 `WRAM` 族 / `kt_extra` / `m114_perm` / `GenMMC3Close` | 同（`kt_extra:70`；`WRAM` 族 `:71-76`；`GenMMC3Close:356` static；`m114_perm:813`） | ✓ |
+| §1.4 差距 1–7 | 4 映射 op 缺 · 容量 16 · cells 缺 · spec 缺 · 事件缺 · ANull 缺 · 分派非加性 | 全部实测确认；D2：kind 9/10 拒绝在 `mapper_rust_exec.cpp:162-168`（原计划 :155-164 微差）；`MI_0 = 2`（`cart_class.h:91`；`cart.h:158`） | ✓（坐标微差已记） |
+| §1.5 容量估算 | power 22–26 op | 静态分解：`FixMMC3PRG` 4 + `FixMMC3CHR` 8 + `mwrap` ≤1 = 12–13；`GenMMC3Power` ≈ 9–12 → 合计 22–26 量级；精确值待 P1 实现实测 | ✓ 估算合理 |
+| §1.6 桥行数 | 223 / 341 / 376 | 同 | ✓ |
+| §1.6 重复开关 | `mapper_addrlatch_rust.cpp:224-241` | 实为 `:183-200`（`addr_latch_read_handler`）；且全 `src` **无任何调用方**（仅 `mapper_addrlatch_rust.h:66` 声明） | 坐标更正；A.5-4 关闭 |
+| §1.7 金标 | 25 个（`mmc3.bin` 17B 体 + 其余 24 个 16B 体） | 同；缺 134 / 191 / 196 / 197；GN45(361/366) 与 UNIF 板无金标；另有外部 `116.cpp` 的 `mapper116.bin`（全 MMC3 号金标 26 个） | ✓ |
+| §1.7 byte-diff | 175 条表中本计划口径 40 条 / 25 个去重名（15 个重复名） | 表 175 条 / 去重 158；本口径 40 / 25 / 15 重复 ✓；含外部 116 则 42 / 26 | ✓ |
+| §1.7 blargg | 12 条冻结（0x03/0x02/0x04/0x09/0x02/0x02 各两条；`eventually_pass=true`、`runppu=false`）+ 18 条 manifest；`mmc3_irq_1..6` 不在 known_fail | JSON 逐条同 | ✓ |
+| §1.7 F11QA | `kgmqa-035/036`（advisory）· `069/075`（blocking）在冻结基线为 true | 冻结基线 4 键全 True；`tests.json` 4 条 title / kind / failure_means 同 | ✓ |
+| §1.7 既有覆盖 | `golden_savestate_hashes.json:14` · `golden_hashes.json:14` · `ppu_frame_diff_test.cpp:54` · `cart_class_test.cpp:158` · `mapper_reset_test.cpp:18` | 14 / 14 / 54 ✓；`cart_class_test.cpp` 的 MMC3 用例 `test_mmc3_on_close_releases_irq` 起于 `:150`（:158 在其内部，微差）；`mapper_reset_test.cpp:18` ✓ | ✓（坐标微差） |
+| §1.7 无专项 mmc3 测试 | 无 | `tests/f11qa/boards/` 下无 mmc3 专项文件 | ✓ |
+| §1.8 add_test | 68 / `-LE perf` 67（文本统计） | 文本 68 / 67；`ctest -N` 实际生成 **68 / 67** | ✓ |
+| §1.8 `fceux11-mapper` #[test] | 131 | 源码 131；`cargo test -p fceux11-mapper` **131 passed / 0 failed** | ✓ |
+| §1.8 `mapper0_golden_test` | 8 用例 / 64 断言 | 运行输出 Passed: 64 / Failed: 0（8 用例） | ✓ |
+| §1.8 `mapper_latch_golden_test` | 40 用例 / 615 断言 | fixture `_comment` 自证 40 cases；运行 Passed: 615 / Failed: 0 | ✓ |
+| §1.8 `mapper_addrlatch_golden_test` | 5 板 / 约 47（推导） | 运行 Passed: 47 / Failed: 0 | ✓（推导值实测确认） |
+| §1.8 `mapper_addrlatch_fingerprint_test` | 18 板 / 162 步 | 18 板 × 9 步 = 162 ✓；运行时断言 **219 passed** | ✓（步数≠断言数口径已分列） |
+| §1.8 `unif_load_test` | 31 处 `check(` | 源码 31 ✓；ctest 绿 | ✓ |
+| §1.8 `mapper_load_test` | 主装载表 10 例 + 约 20 项附加 | 主表 10 条（含 `mapper_mmc3_191_nonpow2.nes`）✓；A1 起 `:254` / A2 起 `:624` / A5 起 `:1338`；ctest 绿 | ✓ |
+| §1.8 `golden_mapper/*.bin` / `mapper_*.nes` | 152 / 196 | 152 / 196 | ✓ |
+| §1.8 `mapper_byte_diff` 运行 | 175 案 169 pass / 6 skip / 0 fail | 运行 Summary：Total 175 / Passed 169 / Skipped 6 / Failed 0 | ✓ |
+| §1.9 八条文档偏差 | 8 条 | 全部复核（订正文本见 B.2） | ✓（2 条含坐标微差） |
+| §1.10 备选家族对照表 | 表 | 仅快查 sachen 覆盖（A.5-10）；其余家族读数不在本计划迁移范围，未复测 | 未核（不阻塞） |
+
+### B.2 §1.9 八条文档偏差的核定与订正文本
+
+> **出口约束**：P0 的 `git diff` 只允许 `docs/plans/`，因此源文件注释 / `tests.json` / `AGENTS.md` / 历史计划的落地修改**不在 P0 提交内**；
+> 下表给出**逐条核定的权威订正文本**，落地随 P4/P6 提交时照抄。**均只改文档/注释，不改行为。**
+
+| # | 位置（实测） | 核定事实 | 订正文本（权威） | 落地 |
+|---|---|---|---|---|
+| 1 | `src/boards/mapinc_mmc3.h:19`（计划写 :20） | 注释 `// Used by the 68 MMC3-derived mappers.`；实测 include 该头 27 文件（26 板 + `mmc3.cpp`），全族 Init 75（41 + 34），「68」无法对账 | `Used by the 26 MMC3 board files plus mmc3.cpp (27 translation units); family total 75 Init (41 in mmc3.cpp + 34 in external board files).` | 源注释：随 P4；口径查证仍留 §八 登记项 7 |
+| 2 | `src/boards/mmc3.cpp:23-25` | 顶部注释只列 19 个 iNES 号（4,12,44,45,47,49,52,74,114,115,116,118,119,165,205,245,249,250,254），漏 37 / 76 / 134 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 406 与全部 UNIF 板；实测覆盖 31 iNES 号 + 16 UNIF 板名 | `iNES mappers 4,12,37,44,45,47,49,52,74,76,114,115,118,119,134,165,191,192,194,195,196,197,198,205,245,249,250,254,361,366,406; UNIF boards: see unif_bmap.h (16 names).` | 源注释：随 P4 |
+| 3 | `src/boards/mmc3_base_cart.h:19`（计划写 :24-34） | 注释 `24 MMC3-derived iNES mappers` 枚举漏 76 / 191 / 199（列表仅 24 个：12,37,44,45,47,49,52,74,114,115,116,118,119,165,192,194,195,198,205,245,249,250,254,406） | `MMC3 variant carts: 26 derived classes; the mmc3.cpp registry has 28 entries (incl. external Inits 116 / 199); mapper 76 is registered separately (kMapper76Register).` | 源注释：随 P4 |
+| 4 | `src/boards/mmc3_variants_carts.h:36` | 注释称 `Names verified against src/boards/mmc3.cpp`，但 116 → `116.cpp:320` `UNLSL12_Init`、199 → `199.cpp:89` `Mapper199_Init`（仅注册条目在 `mmc3.cpp:1790/1829`） | `Names match the MapperEntryRegister table; two Init bodies live outside mmc3.cpp: 116 (116.cpp:320 UNLSL12_Init) and 199 (199.cpp:89 Mapper199_Init).` | 源注释：随 P4 |
+| 5 | `src/boards/mmc3_cart.h:19-23` | 注释仍称 Strategy A 经 `Mapper4_Init` 安装的 `M4Power` 函数指针委托；实际 `Mmc3Cart::on_power()` 直调 `M4Power()`（`mmc3.cpp:1589-1595`，v1.15 B.1 已移除函数指针间接） | `on_power() calls M4Power() directly (no legacy function-pointer delegation); M4Power = GenMMC3Power + Karnov mirror hack.` | 源注释：随 P4 |
+| 6 | `tests/tests.json:638` | 标题 `(169 mapper)`；实测表 175 条 / 去重 158 名 / 金标 152 个 | 标题改为 `mapper 状态字节 vs golden_mapper/*.bin (175 cases / 158 unique / 152 golden)` | `tests.json`：随 P6 |
+| 7 | `AGENTS.md:40`（datalatch 行） | 写「15 用例 / 236 断言」；当前 `golden_mapper_latch_fingerprint.json` `_comment` 自证 40 cases，实测 `mapper_latch_golden_test` 输出 615 passed | 「**40 用例 / 615 断言**」 | `AGENTS.md`：随 P6 |
+| 8 | `docs/history/plans/FCEUX11-addrlatch族-Rust全量移植-构建计划-2026-12-14.md:680` | 写 `mmc3.cpp`「1612 行」；实测总行 1866（`Get-Content .Count`），1612 为非空行数（`Measure-Object -Line` 口径） | `mmc3.cpp 1866 行（非空行 1612）` | 历史计划：随 P6（内容冻结，加注） |
+
+### B.3 41 个 Init 逐板维度表
+
+**图例 / 默认值**（来自 `GenMMC3_Init` / `GenMMC3Power` / `MMC3RegReset`：`mmc3.cpp:325-403,145-162`）：
+- **写窗口默认**：$8000–$BFFF = `MMC3_CMDWrite`，$C000–$FFFF = `MMC3_IRQWrite`，$5000–$5FFF = `KT008HackWrite`；「写+」列只列板级额外/覆盖窗口。
+- **读窗口默认**：$8000–$FFFF = `CartBR`；「读+」列只列额外/覆盖。
+- `pwrap` / `cwrap` / `mwrap` 默认 = `GENPWRAP` / `GENCWRAP` / `GENMWRAP`；「—」= 默认。
+- `reset` 默认 = `MMC3RegReset`；`power` 默认 = `GenMMC3Power`；「—」= 默认。
+- **状态标签默认**：`KTEX`（`kt_extra` 1B）+ `MMC3_StateRegs`（`REGS` 8B · `CMD` · `A000` · `A001` · `IRQR` · `IRQC` · `IRQL` · `IRQA`，15B，顺序固定；连同 `KTEX` 共 16B）；`wram > 0` 时加 `WRAM`；「状态+」列只列额外标签（`EXPR(1–5)` = `AddExState(EXPREGS, len, 0, "EXPR")`；`CHRR` = 板级 CHR-RAM；`CMDI` = `cmdin` 1B；`PPUC` = `PPUCHRBus` 1B）。
+- **isRevB**：默认 1（`static int isRevB = 1`，`mmc3.cpp:101`）；栏内 0 表示该 Init 置 0。
+- **hook**：默认 `GameHBIRQHook = MMC3_hb`；`GenMMC3_Init` 按 `info->CRC32` 选择变体：`0x5104833e` / `0x5a6860f1` / `0xae280e20` → `MMC3_hb_KickMasterHack`；`0xfcd772eb` → `MMC3_hb_PALStarWarsHack`；其余 `MMC3_hb`（`mmc3.cpp:394-401`，适用所有经 `GenMMC3_Init` 的板）。`GameStateRestore = GenMMC3Restore`。
+- **注册**：`✓` = `MapperEntryRegister`（均在 `mmc3.cpp:1739-1862`，`TKSROM_Init` 注册为 118）；`未注册(N)` = 在 `kUnregisteredBoardPowerMappers` 名单内；`UNIF` = 仅 `unif_bmap.h` 板名、未注册。
+- **金标**：`✓` = `tests/fixtures/golden_mapper/<名>.bin` 存在（mmc3 为 `mmc3.bin`）；`—` = 缺。**byte-diff**：`名×n` = `mapper_byte_diff` 表行数；`—` = 无。
+
+| # | Init（:行） | 板号 / UNIF | Init 参数 (prg,chr,wram,bat) | pwrap | cwrap | mwrap | 写+（额外/覆盖） | 读+ | reset | power | CHR-RAM | isRevB | 状态+ / hook | 注册 | 金标 | byte-diff |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `Mapper4_Init` :441 | 4 | (512,256,`ws` 8 或 0, battery) | — | — | — | — | — | — | `M4Power` | — | 1 | 状态+WRAM（ws>0 时）；`hackm4=info->mirror` | ✓ | `mmc3.bin` 17B | mmc3×1 |
+| 2 | `Mapper12_Init` :482 | 12 | (512,256,8,battery) | — | `M12CW` | — | — | $4100–$5FFF=`M12Read` | `M12Reset` | `M12Power` | — | **0** | `EXPR(2)` | ✓ | ✓ | mapper12×2 |
+| 3 | `Mapper37_Init` :527 | 37 | (512,256,8,battery) | `M37PW` | `M37CW` | — | $6000–$7FFF=`M37Write` | — | `M37Reset` | `M37Power` | — | 1 | `EXPR(1)` | ✓ | ✓ | mapper37×1 |
+| 4 | `Mapper44_Init` :568 | 44 | (512,256,8,battery) | `M44PW` | `M44CW` | — | $A000–$BFFF=`M44Write` | — | — | `M44Power` | — | 1 | `EXPR(1)` | ✓ | ✓ | mapper44×1 |
+| 5 | `Mapper45_Init` :642 | 45 / UNIF SuperHIK8in1 | (512,256,8,battery) | `M45PW` | `M45CW` | — | $6000–$7FFF=`M45Write` | $5000–$5FFF=`M45Read` | `M45Reset` | `M45Power` | — | 1 | `EXPR(5)` | ✓ | ✓ | mapper45×1 |
+| 6 | `Mapper47_Init` :679 | 47 | (512,256,8,**0**) | `M47PW` | `M47CW` | — | $6000–$7FFF=`M47Write` | — | — | `M47Power` | — | 1 | `EXPR(1)` | ✓ | ✓ | mapper47×1 |
+| 7 | `Mapper49_Init` :725 | 49 | (512,256,0,0) | `M49PW` | `M49CW` | — | $6000–$7FFF=`M49Write` | $6000–$7FFF=null→`ANull` | `M49Reset` | `M49Power` | — | 1 | `EXPR(1)` | ✓ | ✓ | mapper49×1 |
+| 8 | `Mapper52_Init` :770 | 52 | (256,256,8,battery) | `M52PW` | `M52CW` | — | $6000–$7FFF=`M52Write` | — | `M52Reset` | `M52Power` | — | 1 | `EXPR(2)` | ✓ | ✓ | mapper52×1 |
+| 9 | `Mapper76_Init` :786 | 76 | (128,128,0,0) | — | `M76CW` | — | — | — | — | — | — | 1 | — | ✓（`:1859`） | ✓ | mapper76×1 |
+| 10 | `Mapper74_Init` :800 | 74 | (512,256,8,battery) | — | `M74CW` | — | — | — | — | — | 2KB chip 0x10 | 1 | `CHRR` | ✓ | ✓ | mapper74×1 |
+| 11 | `Mapper114_Init` :856 | 114 | (256,256,0,0) | `M114PWRAP` | — | — | $8000–$FFFF=`M114Write`（覆盖）；$5000–$7FFF=`M114ExWrite` | — | `M114Reset` | `M114Power` | — | **0** | `EXPR(1)`+`CMDI(1)` | ✓ | ✓ | mapper114×2 |
+| 12 | `Mapper115_Init` :904 | 115 | (128,512,0,0) | `M115PW` | `M115CW` | — | $4100–$7FFF=`M115Write` | $5000–$5FFF=`M115Read` | — | `M115Power` | — | 1 | `EXPR(3)` | ✓ | ✓ | mapper115×2 |
+| 13 | `Mapper119_Init` :937 | 119 | (512,64,0,0) | — | `TQWRAP` | — | — | — | — | — | 8KB chip 0x10 | 1 | `CHRR` | ✓ | ✓ | mapper119×2 |
+| 14 | `Mapper134_Init` :974 | 134 | (256,256,0,0) | `M134PW` | `M134CW` | — | $6001=`M134Write` | — | `M134Reset` | `M134Power` | — | 1 | `EXPR(4)` | 未注册(134) | — | — |
+| 15 | `Mapper165_Init` :1028 | 165 | (512,128,8,battery) | — | `M165CWM` | — | — | — | — | `M165Power` | 4KB chip 0x10 | 1 | `EXPR(4)`+`CHRR`+`PPU_hook=M165PPU` | ✓ | ✓ | mapper165×2 |
+| 16 | `Mapper191_Init` :1047 | 191 | (256,256,8,battery) | — | `M191CW` | — | — | — | — | — | 2KB chip 0x10 | 1 | `CHRR` | ✓ | — | — |
+| 17 | `Mapper192_Init` :1068 | 192 | (512,256,8,battery) | — | `M192CW` | — | — | — | — | — | 4KB chip 0x10 | 1 | `CHRR` | ✓ | ✓ | mapper192×2 |
+| 18 | `Mapper194_Init` :1087 | 194 | (512,256,8,battery) | — | `M194CW` | — | — | — | — | — | 2KB chip 0x10 | 1 | `CHRR` | ✓ | ✓ | mapper194×2 |
+| 19 | `Mapper195_Init` :1122 | 195 | (512,256,16,battery) | — | `M195CW` | — | $5000–$5FFF=CartBW（`M195Power`） | $5000–$5FFF=CartBR（`M195Power`） | — | `M195Power` | 4KB chip 0x10 | 1 | `CHRR` | ✓ | ✓ | mapper195×2 |
+| 20 | `Mapper196_Init` :1169 | 196 | (128,128,0,0) | `M196PW` | — | — | $6000–$6FFF=`Mapper196WriteLo`；$8000–$FFFF=`Mapper196Write`（覆盖） | — | — | `Mapper196Power` | — | 1 | **无 EXPR ex-state**（EXPREGS 仅运行态） | 未注册(196) | — | — |
+| 21 | `UNLMaliSB_Init` :1203 | UNIF MALISB | (128,128,0,0) | `UNLMaliSBPW` | `UNLMaliSBCW` | — | $8000–$FFFF=`UNLMaliSBWrite` | — | — | `UNLMaliSBPower` | — | 1 | — | UNIF | — | — |
+| 22 | `Mapper197_Init` :1221 | 197 | (128,512,8,0) | — | `M197CW` | — | — | — | — | — | — | 1 | — | 未注册(197) | — | — |
+| 23 | `Mapper198_Init` :1235 | 198 | (1024,0,16,battery) | `M198PW` | — | — | — | — | — | `M195Power` | — | 1 | — | ✓ | ✓ | mapper198×2 |
+| 24 | `Mapper205_Init` :1287 | 205 / UNIF JC-016-2 | (256,128,0,0) | `M205PW` | `M205CW` | — | $6000–$7FFF=`M205Write` | — | `M205Reset` | `M205Power` | — | 1 | `EXPR(2)` | ✓ | ✓ | mapper205×2 |
+| 25 | `GN45_Init` :1337 | 361 · 366 | (128,128,8,0) | `GN45PW` | `GN45CW` | — | $6000–$6FFF=`GN45Write0`；$7000–$7FFF=`GN45Write1` | — | `GN45Reset` | `GN45Power` | — | 1 | `EXPR(1)` | 未注册(361/366) | — | — |
+| 26 | `Mapper245_Init` :1364 | 245 | (512,256,8,battery) | `M245PW` | `M245CW` | — | — | — | — | `M245Power` | — | 1 | `EXPR(1)` | ✓ | ✓ | mapper245×2 |
+| 27 | `Mapper249_Init` :1404 | 249 | (512,256,8,battery) | `M249PW` | `M249CW` | — | $5000=`M249Write` | — | — | `M249Power` | — | 1 | `EXPR(1)` | ✓ | ✓ | mapper249×2 |
+| 28 | `Mapper250_Init` :1428 | 250 | (512,256,8,battery) | — | — | — | $8000–$BFFF=`M250Write`；$C000–$FFFF=`M250IRQWrite`（覆盖） | — | — | `M250_Power` | — | 1 | — | ✓ | ✓ | mapper250×2 |
+| 29 | `Mapper254_Init` :1456 | 254 | (128,128,8,battery) | — | — | — | $8000–$BFFF=`M254Write`（覆盖） | $6000–$7FFF=`MR254WRAM` | — | `M254_Power` | — | 1 | `EXPR(2)` | ✓ | ✓ | mapper254×2 |
+| 30 | `Mapper406_Init` :1545 | 406 | (512,256,0,0) | — | — | — | $8000–$BFFF=`M406CMDWrite`；$C000–$FFFF=`M406IRQWrite`（覆盖） | — | — | `M406_Power` | — | 1 | — | ✓ | ✓ | mapper406×2 |
+| 31 | `TBROM_Init` :1464 | UNIF TBROM | (64,64,0,0) | — | — | — | — | — | — | — | — | 1 | — | UNIF | — | — |
+| 32 | `TEROM_Init` :1468 | UNIF TEROM | (32,32,0,0) | — | — | — | — | — | — | — | — | 1 | — | UNIF | — | — |
+| 33 | `TFROM_Init` :1472 | UNIF TFROM / TR1ROM | (512,64,0,0) | — | — | — | — | — | — | — | — | 1 | — | UNIF | — | — |
+| 34 | `TGROM_Init` :1476 | UNIF TGROM | (512,0,0,0) | — | — | — | — | — | — | — | — | 1 | — | UNIF | — | — |
+| 35 | `TKROM_Init` :1480 | UNIF TKROM | (512,256,8,battery) | — | — | — | — | — | — | — | — | 1 | 状态+WRAM | UNIF | — | — |
+| 36 | `TLROM_Init` :1484 | UNIF TLROM / TVROM | (512,256,0,0) | — | — | — | — | — | — | — | — | 1 | — | UNIF | — | — |
+| 37 | `TSROM_Init` :1488 | UNIF TSROM | (512,256,8,0) | — | — | — | — | — | — | — | — | 1 | 状态+WRAM | UNIF | — | — |
+| 38 | `TLSROM_Init` :1492 | UNIF TLSROM | (512,256,8,0) | — | `TKSWRAP` | `GENNOMWRAP` | — | — | — | — | — | 1 | 状态+WRAM+`PPUC`；`PPU_hook=TKSPPU` | UNIF | — | — |
+| 39 | `TKSROM_Init` :1500 | 118 / UNIF TKSROM | (512,256,8,battery) | — | `TKSWRAP` | `GENNOMWRAP` | — | — | — | — | — | 1 | `PPUC`；`PPU_hook=TKSPPU` | ✓（118） | ✓ | mapper118×2 |
+| 40 | `TQROM_Init` :1508 | UNIF TQROM | (512,64,0,0) | — | `TQWRAP` | — | — | — | — | — | 8KB chip 0x10 | 1 | `CHRR` | UNIF | — | — |
+| 41 | `HKROM_Init` :1518 | UNIF HKROM | (512,512,1,battery) | — | — | — | — | — | — | — | — | 1 | 状态+WRAM（1KB：`WRAMSIZE==1024` 时 `GenMMC3Power` 装 $7000–$7FFF=`MAWRAMMMC6`/`MBWRAMMMC6`） | UNIF | — | — |
+
+**表注**：
+- Mapper4 的 `ws` 由 `info->CRC32` 决定：`0x93991433` / `0xaf65aa84`（Low-G-Man）→ `ws=0`，否则 8（`mmc3.cpp:442-448`）；`hackm4=info->mirror`。
+- 19 号 `Mapper195_Init` 的 `M195Power` = `GenMMC3Power(); setprg4r(0x10,0x5000,2); SetWriteHandler(0x5000,0x5fff,CartBW); SetReadHandler(0x5000,0x5fff,CartBR)`；198 也走 `M195Power`。
+- 20 号 `Mapper196_Init` 与 21 号 `UNLMaliSB_Init` 在 Init/Power 中写 `EXPREGS[0..1]`，但**没有** `AddExState(EXPREGS, …)`（无 `EXPR` 标签，parity 必须照抄）。
+- 3 号 `M37Write` 等写窗口与默认处理器并存（$6000–$7FFF 不在默认三个窗口内，故不冲突）；11 号 M114 与 28/29/30 号是**覆盖**默认窗口（后装者生效）。
+- 外部文件（不在 41 个 Init 内）：`116.cpp:320` `UNLSL12_Init`（注册于 `mmc3.cpp:1790`）、`199.cpp:89` `Mapper199_Init`（注册于 `mmc3.cpp:1829`）；其余 6 个已注册外部文件为 121 / 187 / 189 / 176 / 123 / 14。
+
+### B.4 基线冻结（2026-12-17 实测）
+
+| 项 | 读数 | 命令 / 说明 |
+|---|---|---|
+| 构建 | **EXIT=0** | VS 2026 DevShell（`Enter-VsDevShell -arch=x64`）+ `cmake --build build --config Release --parallel`（Ninja / Release / MSVC 14.52.37025；本次增量构建含重配置触发的重编译/重链接共 1109 步）。⚠️ 坑：未载入 DevShell 时 `cl` 报 `windows.h` 缺失（环境变量未注入，非代码问题） |
+| 许可证头 | **EXIT=0**（scanned 676 / whitelisted 58 / OK） | `py scripts/license_headers/check.py`（本机 `python` 不在 PATH，改用 `py` 3.14.11） |
+| `ctest -N` | 总 **68** / `-LE perf` **67** | 实际生成数（条件块已展开） |
+| `ctest -LE perf` | **67 / 67 passed，0 failed，226.21 s，EXIT=0** | `ctest --test-dir build -C Release --output-on-failure -LE perf`（CI 同款） |
+| cargo 依赖（CI 第一条） | **EXIT=0** | `cargo test --all-targets -p gba-core -p fceux11-core -p fceux11-formats -p fceux11-media -p fceux11-debug -p fceux11-utils -p fceux11-lua -p f11qa -p fceux11-rom-tests -p fceux11-mapper`；其中 `fceux11-mapper` 131 passed / 0 failed；`gba-core` 249 passed / 2 ignored |
+| cargo 根 crate（CI 第二条） | **EXIT=0**：303 passed / 0 failed / 20 ignored | `cargo test -p fceux11-rust --no-default-features --features gba`（运行后 `git status` 不变，生成头未漂移） |
+| `cargo test -p fceux11-mapper` | **131 passed / 0 failed / 0 ignored** | 独立复跑（6.57 s） |
+| `mapper_byte_diff` | **Total 175 / Passed 169 / Skipped 6 / Failed 0 / PASS** | `f11qa_mapper_byte_diff_runner.exe`（`tests/` 下） |
+| `mapper0_golden_test` | Passed **64** / Failed 0（8 用例） | 运行输出 |
+| `mapper_latch_golden_test` | Passed **615** / Failed 0（40 用例） | fixture `_comment` 自证 + 运行输出 |
+| `mapper_addrlatch_golden_test` | Passed **47** / Failed 0 | 运行输出（原「约 47」推导值实测确认） |
+| `mapper_addrlatch_fingerprint_test` | Passed **219** / Failed 0 | 18 板 × 9 步 = 162 步 |
+| blargg MMC3 冻结 | **12 条记录逐条核实（JSON）**；运行时**未复跑** | 本机 `tests/fixtures/blargg` 无 ROM（0/177）⇒ 无法复跑；manifest 18 条 / known_fail 12 条（含码与标志）已核（B.1）。运行时以 CI 拉取 ROM 后为准（诚实标注：本项本机仅核 JSON，未运行） |
+| F11QA 4 条 | 冻结基线 4 键 = **true**；运行时**未复跑** | 本机 `tests/fixtures/_mirror_snapshot` 不存在、无 kgmqa-069/075 ROM；沿用冻结基线 + CI 镜像流程 |
+| `bench_full_frame` | **46.105 ms**（60 帧中位数；warmup=3 / meas=7 / drop min+max） | `fceux11_bench_tolerance_test.exe --only=bench_full_frame`，`FCEUX11_BENCH_BASELINE=benchmarks/baseline_v1.10.json`；参考基线 v1.10 = 68.685 ms（本机更快；该次输出「baseline not enforced this run」⇒ advisory） |
+| 金标体长 | `mmc3.bin` 文件 33B / 体 17B；其余 24 个 32B / 16B | 25 个（41 Init 口径，不含外部 116）；另 `mapper116.bin` 存在但属 116.cpp |
+| fixture 计数 | `golden_mapper/*.bin` **152**；`tests/fixtures/mapper_*.nes` **196** | 目录实测 |
+
+**25 个 MMC3 金标 SHA256**（`tests/fixtures/golden_mapper/`；按 41 Init 口径，不含外部 `mapper116.bin`）：
+
+| 文件 | 体长 | SHA256 |
+|---|---|---|
+| mmc3.bin | 17 | `3b3c1a68786912dacabb9b50f9208f722bfa9880a6b94e9c262787ecd7cf826d` |
+| mapper12.bin | 16 | `d4d4b5d091baf1b3bf46e04d0a77a265d047a69a12b431b3b1c98fb7d85ec187` |
+| mapper37.bin | 16 | `2b8adc7fb51e19758413697deb23f642be2263fcf4ef537d458c6348da828344` |
+| mapper44.bin | 16 | `d779aeb287048f3d42835ecbafa08f26025c1e0676a35a9233559683045312f9` |
+| mapper45.bin | 16 | `dc613424bcff8560c7442c2cb1f264dd82da7502003d45a5d6e62e2f673c6de5` |
+| mapper47.bin | 16 | `2c04730b260fe5cb101cc841d60e6991c8ec90788a6391ba4572caa452daa928` |
+| mapper49.bin | 16 | `6c586218a0e0e98c285471fdf7c8000986d5136890f78cc19a5b2a5e7957a8cc` |
+| mapper52.bin | 16 | `008e641c9beb0562f26d846cdcec2859806015300a1225bdb20c852e3bc21cae` |
+| mapper74.bin | 16 | `46dff5bbdff167c68472d447030fb02d362c3dc814dca70aa3d2fa9b5580a6c2` |
+| mapper76.bin | 16 | `2dbc559faea85ee88300edcc7d8e2f15829246e3d8fa30e0ff1f698a585135a8` |
+| mapper114.bin | 16 | `8a5b0e6125368e25cd96023fa8cc3a0e0c6ee36e62e29e54939eff6eda8a8b23` |
+| mapper115.bin | 16 | `38b468137cd1513f7203cc7b174d62f4635c48087315079ce31881fa2949b66f` |
+| mapper118.bin | 16 | `2906282710e6618b4b1fa0b8916ff4f50752a08d8047f3b3127e2d778fd609e7` |
+| mapper119.bin | 16 | `cda11014a5689f3302c760bd7f1410831e16ba92fe5be1633fbaef6ea9e6ed3d` |
+| mapper165.bin | 16 | `4025fb1843d41d173e7bfcbd94cdd735cf9dff278e5b00c9f258cd2760cdf218` |
+| mapper192.bin | 16 | `c33d4c31571b82715945b217589461a9cb7db289fe2301c331db76fb613d9152` |
+| mapper194.bin | 16 | `9bc3f6c908ae251009abcfc1f064815b2cb33def3f2c98619a6e8abe127d21a8` |
+| mapper195.bin | 16 | `964a512bad1043c8803b8e4dff9cd7ea61bca03c4ce8c46ea8b52d573de57d83` |
+| mapper198.bin | 16 | `fce6e959b317996cc337c9332cba82c45875bde04c8995dcbf80041a544cafab` |
+| mapper205.bin | 16 | `e8adf05ef2e4abbc9c9c0eb53f21526795105ba97a520c460585864a87187d7e` |
+| mapper245.bin | 16 | `d2812a778d8c911012ad5031b586a7484ddf334ee1313a325c8d8431369d6faf` |
+| mapper249.bin | 16 | `a8f543a82f03c08af20d9346a991dd77fc4e8bbb5efb4ff7ac7662a71471ad6b` |
+| mapper250.bin | 16 | `0e81161a9335928deed660aadc1e60ac4702c351c6909322bed878eb06dada62` |
+| mapper254.bin | 16 | `ef733dc5691312482d3cbaf15beb3dff53c8e8f06f602214fd0f8ebf333dea29` |
+| mapper406.bin | 16 | `6376e715b6520a629883d338bcb67138aa2d13703417b7bdaf9b81a0cdbf3d05` |
+
+（补充：外部 116 的 `mapper116.bin` = `e26833da4b8621e1d677e5acd5366a01f30ebe677b2396f18bff28d08a3a27a7`，16B 体；不计入本计划的 25 个。）
+
+### B.5 op 需求表（MMC3 家族；证据坐标 = `src/boards/mmc3.cpp`）
+
+| # | 需求（legacy 证据） | 需要的能力 | 状态 |
+|---|---|---|---|
+| 1 | 默认 PRG wrap `GENPWRAP`（:301-306） | `setprg8(A, (V & 0x7F) \| ((kt_extra & 4) << 4))` → op 1 `SetPrg8` | 已有（可用） |
+| 2 | 默认 CHR wrap `GENCWRAP`（:297-299）· `M76CW` 的 `setchr2` / `M197CW` 的 `setchr2/setchr4` | op 5 `SetChr1` / op 6 `SetChr4` 已有；**op 17 `SetChr2` 缺** | **缺 17** |
+| 3 | PRG 映射族 `setprg16/32/8r`（:818-819,871-874,1141,1230,1250-1252,1300 等） | op 3 `SetPrg16` / 4 `SetPrg32` / 2 `SetPrg8r` | 已有 |
+| 4 | `setchr1r`（:795,1044,1063,1082,1100,1259） | **op 16 `SetChr1r`** | **缺 16** |
+| 5 | `setchr4r`（:987） | **op 18 `SetChr4r`** | **缺 18** |
+| 6 | `setchr2`（:783,1216,1218） | **op 17 `SetChr2`** | **缺 17** |
+| 7 | `setprg4r`（:1117，`M195Power` / 198） | **op 19 `SetPrg4r`** | **缺 19** |
+| 8 | IRQ 状态机 `ClockMMC3Counter`（:250-274）+ `X6502_IRQBegin/End(FCEU_IQEXT)`（:269,227,833；`FCEU_IQEXT=0x001`，`x6502.h:95`） | **op 20 `IrqBegin` / op 21 `IrqEnd`（aux=FCEU_IQEXT）** + Rust 持 IRQ 状态 | **缺 20/21**（r3=a 必需） |
+| 9 | 扫描线回调 `GameHBIRQHook` 三变体（:276-290,394-401）· 读 `g_cpu.scanline()/scanline_ref()` | **新入口 `fceux11_mapper_event(ctx,kind,a,b,&plan)`**：kind 1 = HBlank（a=scanline,b=scanline_ref）；hook 变体 id 进 board profile | **缺**（r3=a 必需） |
+| 10 | PPU 钩子 `TKSPPU`（:917-922；:1496,1504）· `M165PPU`（:1013-1021） | 同入口：kind 2 = PpuChrRead（a=A&0x1FFF） | **缺**（r3=a 必需） |
+| 11 | `setmirror(...)`（:310,336,416,921,928） | op 8 `SetMirror`（op.a 原值直传；`MI_0=2`） | 已有（D2：kind 9/10 继续拒绝） |
+| 12 | 装空读 handler `SetReadHandler(0x6000,0x7FFF,0)`（:722 → `ANull`） | **新 handler id 22 = `ANull`** | **缺 22** |
+| 13 | 写/读窗口安装（默认 + 各板 + `M195Power`） | op 11 `InstallRead` / 12 `InstallWrite` + handler id 表 | 已有机制（需新 id：MMC3 CMD/IRQ 写、KT008、各板读写） |
+| 14 | 写 WRAM 直写：`M45Write`（:604）`WRAM[A-0x6000]=V` · `M52Write`（:750）· `M205Write` → `CartBW(A,V)`（:1270）· `GN45Write0/1` → `CartBW(A,V)`（:1314,1323） | 需要「写 WRAM」能力：若 Rust 拥有 WRAM 缓冲可直写；`CartBW` 语义（按当前映射的 RAM 写）是否与直写等价须 P1 证明，否则需要写类 op | **P1 待定项**（P0 登记） |
+| 15 | 状态共享（标签 15+ 个）：`MMC3_StateRegs` + `KTEX` + `EXPR(1–5)` + `CMDI` + `PPUC` + `CHRR` + `WRAM` | **通用 N 格 cells 表（上限 24）** + `AddExState(ptr,len,0,tag)` 注册；地址稳定 | **缺**（P1-b，Q4=a） |
+| 16 | 进程级遗留量：`mmc3opts`（uint8，:80,374,382）· `isRevB`（static int，:101,485,857） | **进程级共享 cell**（跨 ctx 存活、不注册 ex-state、legacy 侧访问同一地址） | **缺**（P1-b，Q5=a） |
+| 17 | 板级输入：`info->CRC32`（:394-401,444）· `UNIFchrrama`（:326,579,596,1349）· `PRGsize[1]` / `CHRsize[1]`（:1249,1258）· `GenMMC3_Init` 五参数 · 掩码改写（:369-371，D1=b 留 C++ Init） | **`MapperSpec` rev 5 扩字段**（crc32 / unif_chrram / split 标志 / 显式 prg·chr·wram·battery） | **缺**（P1-c） |
+| 18 | 容量：power 计划 22–26 op | **`MAX_PLAN_OPS` 16 → 32**（`Plan` = 4 + 32×12 = 388B；生成头 / `static_assert` / Rust 布局锁同步） | **缺**（P1-a，Q3=a） |
+| 19 | chip 分配与装新缓冲：`SetupCartPRGMapping`（:377）· `SetupCartCHRMapping`（:806,943,1036,1053,1074,1093,1129,1514 等）· `FCEU_MemoryRand` · `FCEU_CheatAddRAM` | 方案：Init 阶段留 C++（同现有桥）；`CheatRam` op 13 已有；`SetupChrMappingWritable`（15）不能装新缓冲 → 可选 kind 22/23 或继续留 C++ Init | 可留 C++ 侧 / 候选 kind 22–23 |
+| 20 | 读 handler：`M12Read` / `M115Read` → `EXPREGS[2]` · `M45Read` 读开放总线 DB · `MR254WRAM` / `MAWRAMMMC6` 读 WRAM | 留 C++ 读 handler 表（handler id + Env；与 addrlatch 同法），依赖 #15 共享指针 | 已有机制（依赖 #15） |
+| 21 | 写 handler 全表（`MMC3_CMDWrite`/`MMC3_IRQWrite`/`KT008HackWrite`/`M12Write`…`M406CMDWrite`，共 22 个函数） | `fceux11_mapper_write` 写入口已有（含 bus_value）；Rust 侧按板 sync 重构 | 已有入口（P2/P3 实现） |
+| 22 | 生命周期：`GenMMC3_Init/Power/Close/RegReset/GenMMC3Restore` · 各板 Power / Reset · Cart on_power/on_reset/on_close | begin / power / reset / resync 入口已有；新增 MMC3 族 + 表驱动分派（P1-e） | 需接线（分派加性化） |
+| 23 | hook 生命周期（`GameHBIRQHook` / `PPU_hook` / `GameStateRestore`） | 留 C++ 桥/Init，`on_close` 置空（`mmc3.cpp:1614` / `mmc3_base_cart.cpp:41-43` 既有模式） | 留 C++ 侧 |
+| 24 | `SetupCartPRGMapping` / WRAM 分支 power：`if (mmc3opts & 1) { ... WRAMSIZE==1024 → MAWRAMMMC6/MBWRAMMMC6 ... setprg8r(0x10,0x6000,0) }`（:337-350） | op 2 `SetPrg8r` / op 13 `CheatRam` / InstallRead+Write 已有；`FCEU_MemoryRand` 留 C++ thunk（与现有桥一致） | 已有 + C++ thunk |
+
+**D2 遗留复核**：`SetMirrorW`（kind 9）与 `SetNtaMem`（kind 10）在执行器 `mapper_rust_exec.cpp:162-168` 被直接拒绝并置共享失败标志；MMC3 无使用点（`setmirror(MI_0 + n)` 走 `SetMirror` 原值直传），保持拒绝 + 登记（§八 项 10）。
+
+### B.6 手抄 op 级期望表（证据闸门）
+
+> **逐条抄自 legacy** `src/boards/mmc3.cpp`（2026-12-17 读码），不派生自任何实现；P2/P3 的 Rust 锁以此为准。调整参数记作 `aux`（chip）/ `a` / `b`（与 `PlanOp` 字段同义）；调用顺序即 op 顺序。
+
+#### B.6.1 `FixMMC3PRG(V)`（:117-127）
+
+```c
+void FixMMC3PRG(int V) {
+    if (V & 0x40) {
+        pwrap(0xC000, DRegBuf[6]);
+        pwrap(0x8000, ~1);
+    } else {
+        pwrap(0x8000, DRegBuf[6]);
+        pwrap(0xC000, ~1);
+    }
+    pwrap(0xA000, DRegBuf[7]);
+    pwrap(0xE000, ~0);
+}
+```
+
+默认 `pwrap = GENPWRAP`（:301-306）：`setprg8(A, (V & 0x7F) | ((kt_extra & 4) << 4))`。令 `extra = (kt_extra & 4) << 4`（bit2 置位时 = 0x40），`~1` 转 uint8 = 0xFE，`~0` 转 uint8 = 0xFF。**默认 op 期望（4 个，顺序固定）**：
+
+- `V & 0x40` 时：`SetPrg8(0xC000, DRegBuf[6] & 0x7F | extra)` → `SetPrg8(0x8000, 0x7E | extra)`
+- 否则：`SetPrg8(0x8000, DRegBuf[6] & 0x7F | extra)` → `SetPrg8(0xC000, 0x7E | extra)`
+- `SetPrg8(0xA000, DRegBuf[7] & 0x7F | extra)`
+- `SetPrg8(0xE000, 0x7F | extra)`
+
+（`V` 为 int；`~1` / `~0` 在传入 `uint8 V` 形参时截断。板级 pwrap 替换见 B.6.7。）
+
+#### B.6.2 `FixMMC3CHR(V)`（:129-143）
+
+```c
+void FixMMC3CHR(int V) {
+    int cbase = (V & 0x80) << 5;
+    cwrap((cbase ^ 0x000), DRegBuf[0] & (~1));
+    cwrap((cbase ^ 0x400), DRegBuf[0] | 1);
+    cwrap((cbase ^ 0x800), DRegBuf[1] & (~1));
+    cwrap((cbase ^ 0xC00), DRegBuf[1] | 1);
+    cwrap(cbase ^ 0x1000, DRegBuf[2]);
+    cwrap(cbase ^ 0x1400, DRegBuf[3]);
+    cwrap(cbase ^ 0x1800, DRegBuf[4]);
+    cwrap(cbase ^ 0x1c00, DRegBuf[5]);
+    if (mwrap) mwrap(A000B);
+}
+```
+
+默认 `cwrap = GENCWRAP` → `setchr1(A, V)`；默认 `mwrap = GENMWRAP`（:308-311）→ `A000B = V; setmirror((V & 1) ^ 1)`；`GENNOMWRAP`（:313-315）→ `A000B = V`（无 op）。`cbase = (V & 0x80) << 5`（0 或 0x1000）。**默认 op 期望（顺序固定）**：
+
+1. `SetChr1(cbase ^ 0x000, DRegBuf[0] & 0xFE)`
+2. `SetChr1(cbase ^ 0x400, DRegBuf[0] | 0x01)`
+3. `SetChr1(cbase ^ 0x800, DRegBuf[1] & 0xFE)`
+4. `SetChr1(cbase ^ 0xC00, DRegBuf[1] | 0x01)`
+5. `SetChr1(cbase ^ 0x1000, DRegBuf[2])`
+6. `SetChr1(cbase ^ 0x1400, DRegBuf[3])`
+7. `SetChr1(cbase ^ 0x1800, DRegBuf[4])`
+8. `SetChr1(cbase ^ 0x1C00, DRegBuf[5])`
+9. `mwrap(A000B)`：`GENMWRAP` → `SetMirror((A000B & 1) ^ 1)`；`GENNOMWRAP` → 0 op（仅改 `A000B`）
+
+⚠️ 8 次 `cwrap` 是**逐次调用**；板级 cwrap 的自副作用（`M245CW` 重入 `FixMMC3PRG`、`M165CWM` 重算 FD/FE）每次都发生，见 B.6.7。
+
+#### B.6.3 `MMC3_CMDWrite(A, V)`（:164-218）
+
+```c
+DECLFW(MMC3_CMDWrite) {
+    switch (A & 0xE001) {
+    case 0x8000:
+        if ((V & 0x40) != (MMC3_cmd & 0x40)) FixMMC3PRG(V);
+        if ((V & 0x80) != (MMC3_cmd & 0x80)) FixMMC3CHR(V);
+        MMC3_cmd = V;
+        break;
+    case 0x8001: {
+        int cbase = (MMC3_cmd & 0x80) << 5;
+        DRegBuf[MMC3_cmd & 0x7] = V;
+        switch (MMC3_cmd & 0x07) {
+        case 0: cwrap((cbase ^ 0x000), V & (~1)); cwrap((cbase ^ 0x400), V | 1); break;
+        case 1: cwrap((cbase ^ 0x800), V & (~1)); cwrap((cbase ^ 0xC00), V | 1); break;
+        case 2: cwrap(cbase ^ 0x1000, V); break;
+        case 3: cwrap(cbase ^ 0x1400, V); break;
+        case 4: cwrap(cbase ^ 0x1800, V); break;
+        case 5: cwrap(cbase ^ 0x1C00, V); break;
+        case 6: if (MMC3_cmd & 0x40) pwrap(0xC000, V); else pwrap(0x8000, V); break;
+        case 7: pwrap(0xA000, V); break;
+        }
+        break;
+    }
+    case 0xA000: if (mwrap) mwrap(V); break;
+    case 0xA001: A001B = V; break;
+    }
+}
+```
+
+**默认 op 期望**：
+
+- `A & 0xE001 == 0x8000`：条件触发 B.6.1 的 4 op（若 `(V&0x40)!=(MMC3_cmd&0x40)`）与 B.6.2 的 8+1 op（若 `(V&0x80)!=(MMC3_cmd&0x80)`），然后 `MMC3_cmd = V`（状态）。
+- `A & 0xE001 == 0x8001`：先 `DRegBuf[MMC3_cmd & 7] = V`（状态），再按 `MMC3_cmd & 7`：
+
+| `MMC3_cmd & 7` | 默认 cwrap / pwrap 展开（cbase = (MMC3_cmd & 0x80) << 5） |
+|---|---|
+| 0 | `SetChr1(cbase ^ 0x000, V & 0xFE)`、`SetChr1(cbase ^ 0x400, V \| 1)` |
+| 1 | `SetChr1(cbase ^ 0x800, V & 0xFE)`、`SetChr1(cbase ^ 0xC00, V \| 1)` |
+| 2 | `SetChr1(cbase ^ 0x1000, V)` |
+| 3 | `SetChr1(cbase ^ 0x1400, V)` |
+| 4 | `SetChr1(cbase ^ 0x1800, V)` |
+| 5 | `SetChr1(cbase ^ 0x1C00, V)` |
+| 6 | `MMC3_cmd & 0x40` ? `SetPrg8(0xC000, (V & 0x7F) \| extra)` : `SetPrg8(0x8000, (V & 0x7F) \| extra)` |
+| 7 | `SetPrg8(0xA000, (V & 0x7F) \| extra)` |
+
+- `A & 0xE001 == 0xA000`：默认 `mwrap` → `SetMirror((V & 1) ^ 1)`（`GENNOMWRAP` 时 0 op）。
+- `A & 0xE001 == 0xA001`：`A001B = V`（仅状态）。
+- 其余：无动作。
+
+⚠️ 0x8000 分支先用 **V** 与**旧** `MMC3_cmd` 比较；FixMMC3CHR 内 mwrap 使用**当时的 A000B**；最后才更新 `MMC3_cmd`。
+
+#### B.6.4 `MMC3_IRQWrite(A, V)`（:220-230）
+
+```c
+DECLFW(MMC3_IRQWrite) {
+    switch (A & 0xE001) {
+    case 0xC000: IRQLatch = V; break;
+    case 0xC001: IRQReload = 1; break;
+    case 0xE000: X6502_IRQEnd(FCEU_IQEXT); IRQa = 0; break;
+    case 0xE001: IRQa = 1; break;
+    }
+}
+```
+
+op 期望：`0xC000` / `0xC001` / `0xE001` → 0 op（仅状态）；`0xE000` → `IrqEnd(aux = FCEU_IQEXT = 0x001)` + `IRQa = 0`；其余 0 op。
+
+#### B.6.5 扫描线时钟与 IRQ 请求（:250-290）
+
+```c
+static void ClockMMC3Counter(void) {
+    int count = IRQCount;
+    ...
+    if (!count || IRQReload) { IRQCount = IRQLatch; IRQReload = 0; }
+    else IRQCount--;
+    if ((count | isRevB) && !IRQCount) {
+        if (IRQa) { X6502_IRQBegin(FCEU_IQEXT); }
+    }
+}
+```
+
+- **事件入口** `fceux11_mapper_event(ctx, 1 /*HBlank*/, a = scanline, b = scanline_ref, &plan)`：
+  - 状态转移照原文（`count` 为**递减前**的旧值；`IRQCount` 为更新后的新值）。
+  - 仅当 `(count_old | isRevB) != 0 && IRQCount_new == 0 && IRQa != 0` 时输出 1 个 `IrqBegin(aux = 0x001)`；否则 0 op。
+- **hook 变体**（board profile 字段）：
+  - normal `MMC3_hb`（:276-280）：每次事件 1 次 `ClockMMC3Counter()`。
+  - `MMC3_hb_KickMasterHack`（:282-285）：`if (scanline_ref() == 238) Clock(); Clock();` → 238 线 2 次，其余 1 次。
+  - `MMC3_hb_PALStarWarsHack`（:287-290）：`if (scanline_ref() == 240) Clock(); Clock();` → 240 线 2 次，其余 1 次。
+- `isRevB`：进程级共享 cell（默认 1；`Mapper12_Init:485` / `Mapper114_Init:857` 置 0 且不恢复——parity-first 复刻）。
+- 探针 `mmc3_probe_log`（:51-67，`FCEUX11_MMC3_PROBE=1`）只写 stderr，无 state / op 副作用。
+
+#### B.6.6 PPU 事件（kind = 2，a = A & 0x1FFF）
+
+- `TKSPPU`（:917-922）：`A &= 0x1FFF; A >>= 10; PPUCHRBus = A; setmirror(MI_0 + TKSMIR[A])`
+  ⇒ 期望：`SetMirror(2 + TKSMIR[a >> 10])`；状态 `PPUCHRBus = a >> 10`。
+- `M165PPU`（:1013-1021）+ `M165PPUFD/FE`（:992-1004）+ `M165CW`（:985-990）：
+  - `(A & 0x1FF0) == 0x1FD0` → `EXPREGS[0] = 0xFD`；FD 体（若 `EXPREGS[0]==0xFD`）：`M165CW(0x0000, DRegBuf[0])`、`M165CW(0x1000, DRegBuf[2])`
+  - `(A & 0x1FF0) == 0x1FE0` → `EXPREGS[0] = 0xFE`；FE 体（若 `==0xFE`）：`M165CW(0x0000, DRegBuf[1])`、`M165CW(0x1000, DRegBuf[4])`
+  - `M165CW(x, V)`：`V == 0` → `SetChr4r(aux=0x10, a=x, b=0)`；否则 `SetChr4(a=x, b=V >> 2)`
+  - 两分支外：0 op。
+
+#### B.6.7 板级 wrap 原文 → op 映射
+
+**pwrap**（默认 GENPWRAP = B.6.1）：
+
+| 函数（:行） | 原文语义（逐字） | op 期望 |
+|---|---|---|
+| `M37PW` :494 | `if (EXPREGS[0] != 2) V &= 0x7; else V &= 0xF; V \|= EXPREGS[0] << 3; setprg8(A, V);` | `SetPrg8` |
+| `M44PW` :538 | `NV = V; if (EXPREGS[0] >= 6) NV &= 0x1F; else NV &= 0x0F; NV \|= EXPREGS[0] << 4; setprg8(A, NV);` | `SetPrg8` |
+| `M45PW` :593 | `MV = V & ((EXPREGS[3] & 0x3F) ^ 0x3F); MV \|= EXPREGS[1]; if (UNIFchrrama) MV \|= ((EXPREGS[2] & 0x40) << 2); setprg8(A, MV);` | `SetPrg8` |
+| `M47PW` :653 | `V &= 0xF; V \|= EXPREGS[0] << 4; setprg8(A, V);` | `SetPrg8` |
+| `M49PW` :689 | `if (EXPREGS[0] & 1) { V &= 0xF; V \|= (EXPREGS[0] & 0xC0) >> 2; setprg8(A, V); } else setprg32(0x8000, (EXPREGS[0] >> 4) & 3);` | `SetPrg8` 或 `SetPrg32` |
+| `M52PW` :735 | `mask = 0x1F ^ ((EXPREGS[0] & 8) << 1); bank = ((EXPREGS[0] & 6) \| ((EXPREGS[0] >> 3) & EXPREGS[0] & 1)) << 4; setprg8(A, bank \| (V & mask));` | `SetPrg8` |
+| `M114PWRAP` :815 | `if (EXPREGS[0] & 0x80) { setprg16(0x8000, EXPREGS[0] & 0xF); setprg16(0xC000, EXPREGS[0] & 0xF); } else setprg8(A, V & 0x3F);` | `SetPrg16` ×2 或 `SetPrg8` |
+| `M115PW` :868 | `if (EXPREGS[0] & 0x80) { if (EXPREGS[0] & 0x20) setprg32(0x8000, (EXPREGS[0] & 0x0F) >> 1); else { setprg16(0x8000, EXPREGS[0] & 0x0F); setprg16(0xC000, EXPREGS[0] & 0x0F); } } else setprg8(A, V);` | `SetPrg32` / `SetPrg16`×2 / `SetPrg8` |
+| `M134PW` :949 | `setprg8(A, (V & 0x1F) \| ((EXPREGS[0] & 2) << 4));` | `SetPrg8` |
+| `M196PW` :1139 | `if (EXPREGS[0]) setprg32(0x8000, EXPREGS[1]); else setprg8(A, V);` | `SetPrg32` 或 `SetPrg8` |
+| `UNLMaliSBPW` :1180 | `setprg8(A, (V & 3) \| ((V & 8) >> 1) \| ((V & 4) << 1));` | `SetPrg8` |
+| `M198PW` :1228 | `if (V >= 0x50) setprg8(A, V & 0x4F); else setprg8(A, V);` | `SetPrg8` |
+| `M205PW` :1247 | `bank = V & ((EXPREGS[0] & 2) ? 0x0F : 0x1F); if (PRGsize[1]) setprg8r((EXPREGS[0] & 3) ? (EXPREGS[0] - 1) : 0, A, bank); else setprg8(A, EXPREGS[0] << 4 \| bank);` | `SetPrg8r` 或 `SetPrg8` |
+| `GN45PW` :1299 | `setprg8(A, (V & 0x0f) \| EXPREGS[0]);` | `SetPrg8` |
+| `M245PW` :1355 | `setprg8(A, (V & 0x3F) \| ((EXPREGS[0] & 2) << 5));` | `SetPrg8` |
+| `M249PW` :1374 | `if (EXPREGS[0] & 2) { if (V < 0x20) V = (V & 1) \| ((V >> 3) & 2) \| ((V >> 1) & 4) \| ((V << 2) & 8) \| ((V << 2) & 0x10); else { V -= 0x20; V = (V & 3) \| ((V >> 1) & 4) \| ((V >> 4) & 8) \| ((V >> 2) & 0x10) \| ((V << 3) & 0x20) \| ((V << 2) & 0xC0); } } setprg8(A, V);` | `SetPrg8` |
+
+**cwrap**（默认 GENCWRAP → `SetChr1(A, V)`）：
+
+| 函数（:行） | 原文语义（逐字） | op 期望 |
+|---|---|---|
+| `M12CW` :455 | `setchr1(A, (EXPREGS[(A & 0x1000) >> 12] << 8) + V);` | `SetChr1` |
+| `M37CW` :503 | `NV = V; NV &= 0x7F; NV \|= EXPREGS[0] << 6; setchr1(A, NV);` | `SetChr1` |
+| `M44CW` :546 | `NV = V; if (EXPREGS[0] < 6) NV &= 0x7F; NV \|= EXPREGS[0] << 7; setchr1(A, NV);` | `SetChr1` |
+| `M45CW` :578 | `if (!UNIFchrrama) { NV = V; if (EXPREGS[2] & 8) NV &= (1 << ((EXPREGS[2] & 7) + 1)) - 1; else if (EXPREGS[2]) NV &= 0; NV \|= EXPREGS[0] \| ((EXPREGS[2] & 0xF0) << 4); setchr1(A, NV); } else setchr1(A, V);` | `SetChr1` |
+| `M47CW` :659 | `NV = V & 0x7F \| EXPREGS[0] << 7; setchr1(A, NV);` | `SetChr1` |
+| `M49CW` :698 | `NV = V & 0x7F \| (EXPREGS[0] & 0xC0) << 1; setchr1(A, NV);` | `SetChr1` |
+| `M52CW` :741 | `mask = 0xFF ^ ((EXPREGS[0] & 0x40) << 1); bank = (((EXPREGS[0] >> 4) & 2) \| (EXPREGS[0] & 4) \| ((EXPREGS[0] >> 6) & (EXPREGS[0] >> 4) & 1)) << 7; setchr1(A, bank \| (V & mask));` | `SetChr1` |
+| `M76CW` :781 | `if (A >= 0x1000) setchr2((A & 0xC00) << 1, V);` | `SetChr2`（A<0x1000 时 0 op） |
+| `M74CW` :793 | `if ((V == 8) \|\| (V == 9)) setchr1r(0x10, A, V); else setchr1r(0, A, V);` | `SetChr1r` |
+| `M115CW` :880 | `setchr1(A, (uint32)V \| ((EXPREGS[1] & 1) << 8));` | `SetChr1` |
+| `TQWRAP` :933 | `setchr1r((V & 0x40) >> 2, A, V & 0x3F);` | `SetChr1r` |
+| `M134CW` :953 | `setchr1(A, (V & 0xFF) \| ((EXPREGS[0] & 0x20) << 3));` | `SetChr1` |
+| `M165CWM` :1006 | `if ((MMC3_cmd & 7) == 0 \|\| (MMC3_cmd & 7) == 2) M165PPUFD(); if ((MMC3_cmd & 7) == 1 \|\| (MMC3_cmd & 7) == 4) M165PPUFE();` | 每次调用按 B.6.6 展开 FD/FE（0 或 2 个 `SetChr4r/SetChr4` op） |
+| `M165CW` :985 | `if (V == 0) setchr4r(0x10, A, 0); else setchr4(A, V >> 2);` | `SetChr4r` / `SetChr4` |
+| `M191CW` :1043 | `setchr1r((V & 0x80) >> 3, A, V);` | `SetChr1r`（bank = V 全字节，注意含 bit7） |
+| `M192CW` :1059 | `if (V==8\|\|V==9\|\|V==0xA\|\|V==0xB) setchr1r(0x10, A, V); else setchr1r(0, A, V);` | `SetChr1r` |
+| `M194CW` :1080 | `if (V <= 1) setchr1r(0x10, A, V); else setchr1r(0, A, V);` | `SetChr1r` |
+| `M195CW` :1098 | `if (V <= 3) setchr1r(0x10, A, V); else setchr1r(0, A, V);` | `SetChr1r` |
+| `M197CW` :1212 | `if (A == 0x0000) setchr4(0x0000, V >> 1); else if (A == 0x1000) setchr2(0x1000, V); else if (A == 0x1400) setchr2(0x1800, V);` | `SetChr4` 或 `SetChr2`（其余 0 op） |
+| `M205CW` :1256 | `bank = V & ((EXPREGS[0] & 2) ? 0x7F : 0xFF); if (CHRsize[1]) setchr1r((EXPREGS[0] & 3) ? (EXPREGS[0] - 1) : 0, A, bank); else setchr1(A, (EXPREGS[0] << 7) \| bank);` | `SetChr1r` 或 `SetChr1` |
+| `GN45CW` :1303 | `setchr1(A, (V & 0x7F) \| (EXPREGS[0] << 3));` | `SetChr1` |
+| `M245CW` :1348 | `if (!UNIFchrrama) setchr1(A, V & 7); EXPREGS[0] = V; FixMMC3PRG(MMC3_cmd);` | 条件 `SetChr1` + **每次调用重入 B.6.1 的 4 op**（FixMMC3CHR 的 8 次调用 ⇒ 4 op 出现 8 次、交错发生） |
+| `M249CW` :1386 | `if (EXPREGS[0] & 2) V = (V & 3) \| ((V >> 1) & 4) \| ((V >> 4) & 8) \| ((V >> 2) & 0x10) \| ((V << 3) & 0x20) \| ((V << 2) & 0xC0); setchr1(A, V);` | `SetChr1` |
+| `TKSWRAP` :924 | `TKSMIR[A >> 10] = V >> 7; setchr1(A, V & 0x7F); if (PPUCHRBus == (A >> 10)) setmirror(MI_0 + (V >> 7));` | `SetChr1(A, V & 0x7F)` + 条件 `SetMirror(2 + (V >> 7))` |
+
+**mwrap**：`GENMWRAP`（:308）→ `A000B = V` 后 `SetMirror((V & 1) ^ 1)`；`GENNOMWRAP`（:313）→ `A000B = V`，0 op。
+
+#### B.6.8 特殊写 handler / Power / Reset 对照（parity 要点）
+
+| handler（:行） | 原文语义要点 |
+|---|---|
+| `KT008HackWrite` :233 | `(A & 3) == 0`：`kt_extra = (V == 0x27) ? 0 : V`；`FixMMC3PRG(MMC3_cmd)`；其余无动作 |
+| `M12Write` :459 | `EXPREGS[0] = V & 1; EXPREGS[1] = (V & 0x10) >> 4;`（无 Fix、无 op） |
+| `M37Write` :510 | `EXPREGS[0] = (V & 6) >> 1; FixMMC3PRG(MMC3_cmd); FixMMC3CHR(MMC3_cmd);` |
+| `M44Write` :553 | `A & 1`：`EXPREGS[0] = V & 7; FixPRG; FixCHR`；否则 `MMC3_CMDWrite(A, V)` |
+| `M45Write` :602 | `EXPREGS[3] & 0x40`：`WRAM[A - 0x6000] = V; return;`；否则 `EXPREGS[EXPREGS[4]] = V; EXPREGS[4] = (EXPREGS[4] + 1) & 3; FixPRG; FixCHR;` |
+| `M49Write` :705 | 仅 `A001B & 0x80`：`EXPREGS[0] = V; FixPRG; FixCHR;` |
+| `M52Write` :748 | `EXPREGS[1] != 0`：`WRAM[A - 0x6000] = V; return;`；否则 `EXPREGS[1] = V & 0x80; EXPREGS[0] = V; FixPRG; FixCHR;` |
+| `M114Write` :826 | `A&0xE001`：0x8001→`CMDWrite(0xA000,V)`；0xA000→`CMDWrite(0x8000, (V&0xC0) \| m114_perm[V&7]); cmdin = 1`；0xC000→`if (!cmdin) break; CMDWrite(0x8001,V); cmdin = 0`；0xA001→`IRQLatch=V`；0xC001→`IRQReload=1`；0xE000→`IrqEnd + IRQa=0`；0xE001→`IRQa=1` |
+| `M114ExWrite` :838 | `A <= 0x7FFF`：`EXPREGS[0] = V; FixPRG;` |
+| `M115Write` :884 | `A==0x5080→EXPREGS[2]=V`；`A==0x6000→EXPREGS[0]=V`；`A==0x6001→EXPREGS[1]=V`；然后总是 `FixPRG` |
+| `M134Write` :957 | `EXPREGS[0] = V; FixMMC3CHR; FixMMC3PRG;`（顺序与多数板相反） |
+| `Mapper196Write` :1146 | `A >= 0xC000`：地址重排 `(A&0xFFFE) \| ((A>>2)&1) \| ((A>>3)&1)` → `IRQWrite`；否则 `(A&0xFFFE) \| ((A>>2)&1) \| ((A>>3)&1) \| ((A>>1)&1)` → `CMDWrite` |
+| `Mapper196WriteLo` :1156 | `EXPREGS[0] = 1; EXPREGS[1] = (V & 0xf) \| (V >> 4); FixPRG;` |
+| `UNLMaliSBWrite` :1188 | `A >= 0xC000`：`(A&0xFFFE)\|((A>>2)&1)\|((A>>3)&1)` → `IRQWrite`；否则 `(A&0xFFFE)\|((A>>3)&1)` → `CMDWrite` |
+| `M205Write` :1265 | `EXPREGS[0] = V & 3; if (V & 1) EXPREGS[0] \|= EXPREGS[1]; CartBW(A, V); FixPRG; FixCHR;` |
+| `GN45Write0` :1307 | `EXPREGS[2] == 0`：`EXPREGS[0] = A & 0x30; EXPREGS[2] = A & 0x80; FixPRG; FixCHR;`；否则 `CartBW(A, V)` |
+| `GN45Write1` :1317 | `EXPREGS[2] == 0`：`EXPREGS[0] = V & 0x30; FixPRG; FixCHR;`；否则 `CartBW(A, V)` |
+| `M249Write` :1392 | `EXPREGS[0] = V; FixPRG; FixCHR;` |
+| `M250Write` :1414 | `MMC3_CMDWrite((A & 0xE000) \| ((A & 0x400) >> 10), A & 0xFF)` —— 写值取**地址低字节**（legacy 原样） |
+| `M250IRQWrite` :1418 | `MMC3_IRQWrite((A & 0xE000) \| ((A & 0x400) >> 10), A & 0xFF)` |
+| `M254Write` :1442 | `A==0x8000→EXPREGS[0]=0xff`；`A==0xA001→EXPREGS[1]=V`；然后总是 `MMC3_CMDWrite(A, V)` |
+| `M406CMDWrite` :1526 | `MMC3_CMDWrite((A & 0xFFFE) \| ((A & 2) >> 1), V)` |
+| `M406IRQWrite` :1530 | `MMC3_IRQWrite((A & 0xFFFE) \| ((A & 2) >> 1), V)` |
+
+**Power / Reset（逐字要点；其余板无覆盖 = 默认 GenMMC3Power / MMC3RegReset）**：
+
+| 板 | 原文 |
+|---|---|
+| 4 | `M4Power` :413：`GenMMC3Power(); A000B = (hackm4 ^ 1) & 1; setmirror(hackm4);`（`hackm4 = info->mirror`，:450） |
+| 12 | `M12Power` :468：`EXPREGS[0]=EXPREGS[1]=0; EXPREGS[2]=1; GenMMC3Power(); SetWriteHandler(0x4100,0x5FFF,M12Write); SetReadHandler(0x4100,0x5FFF,M12Read);`；`M12Reset` :476：`EXPREGS[0]=EXPREGS[1]=0; EXPREGS[2]^=1; MMC3RegReset();` |
+| 37 | `M37Power` :521：`EXPREGS[0]=0; GenMMC3Power(); SetWriteHandler(0x6000,0x7FFF,M37Write);`；`M37Reset` :516：`EXPREGS[0]=0; MMC3RegReset();` |
+| 44 | `M44Power` :562：`EXPREGS[0]=0; GenMMC3Power(); SetWriteHandler(0xA000,0xBFFF,M44Write);` |
+| 45 | `M45Power` :628：`GenMMC3Power(); EXPREGS[0..5]=0; SetWriteHandler(0x6000,0x7FFF,M45Write); SetReadHandler(0x5000,0x5FFF,M45Read);`（写窗口 v2.0.5 A4 已收窄到 $6000–$7FFF）；`M45Reset` :621：`EXPREGS[0..4]=0; EXPREGS[5]++; EXPREGS[5]&=7; MMC3RegReset();` |
+| 47 | `M47Power` :672：`EXPREGS[0]=0; GenMMC3Power(); SetWriteHandler(0x6000,0x7FFF,M47Write);` |
+| 49 | `M49Power` :718：`M49Reset(); GenMMC3Power(); SetWriteHandler(0x6000,0x7FFF,M49Write); SetReadHandler(0x6000,0x7FFF,0);`；`M49Reset` :713：`EXPREGS[0]=0; MMC3RegReset();` |
+| 52 | `M52Power` :764：`M52Reset(); GenMMC3Power(); SetWriteHandler(0x6000,0x7FFF,M52Write);`；`M52Reset` :759：`EXPREGS[0]=EXPREGS[1]=0; MMC3RegReset();` |
+| 114 | `M114Power` :845：`GenMMC3Power(); SetWriteHandler(0x8000,0xFFFF,M114Write); SetWriteHandler(0x5000,0x7FFF,M114ExWrite);`；`M114Reset` :851：`EXPREGS[0]=0; MMC3RegReset();` |
+| 115 | `M115Power` :898：`GenMMC3Power(); SetWriteHandler(0x4100,0x7FFF,M115Write); SetReadHandler(0x5000,0x5FFF,M115Read);` |
+| 134 | `M134Power` :963：`EXPREGS[0]=0; GenMMC3Power(); SetWriteHandler(0x6001,0x6001,M134Write);`；`M134Reset` :969：`EXPREGS[0]=0; MMC3RegReset();` |
+| 165 | `M165Power` :1023：`EXPREGS[0]=0xFD; GenMMC3Power();`（Init 装 `PPU_hook=M165PPU`） |
+| 195 / 198 | `M195Power` :1115：`GenMMC3Power(); setprg4r(0x10,0x5000,2); SetWriteHandler(0x5000,0x5fff,CartBW); SetReadHandler(0x5000,0x5fff,CartBR);` |
+| 196 | `Mapper196Power` :1162：`GenMMC3Power(); EXPREGS[0]=EXPREGS[1]=0; SetWriteHandler(0x6000,0x6FFF,Mapper196WriteLo); SetWriteHandler(0x8000,0xFFFF,Mapper196Write);` |
+| UNLMaliSB | `UNLMaliSBPower` :1198：`GenMMC3Power(); SetWriteHandler(0x8000,0xFFFF,UNLMaliSBWrite);` |
+| 205 | `M205Power` :1281：`EXPREGS[0]=EXPREGS[1]=0; GenMMC3Power(); SetWriteHandler(0x6000,0x7FFF,M205Write);`；`M205Reset` :1275：`EXPREGS[0]=0; EXPREGS[1]^=2; MMC3RegReset();` |
+| GN45 | `GN45Power` :1331：`GenMMC3Power(); SetWriteHandler(0x6000,0x6fff,GN45Write0); SetWriteHandler(0x7000,0x7fff,GN45Write1);`；`GN45Reset` :1326：`EXPREGS[0]=EXPREGS[2]=0; MMC3RegReset();` |
+| 245 | `M245Power` :1359：`EXPREGS[0]=0; GenMMC3Power();` |
+| 249 | `M249Power` :1398：`EXPREGS[0]=0; GenMMC3Power(); SetWriteHandler(0x5000,0x5000,M249Write);` |
+| 250 | `M250_Power` :1422：`GenMMC3Power(); SetWriteHandler(0x8000,0xBFFF,M250Write); SetWriteHandler(0xC000,0xFFFF,M250IRQWrite);` |
+| 254 | `M254_Power` :1450：`GenMMC3Power(); SetWriteHandler(0x8000,0xBFFF,M254Write); SetReadHandler(0x6000,0x7FFF,MR254WRAM);` |
+| 406 | `M406_Power` :1538：`GenMMC3Power(); SetWriteHandler(0x8000,0xBFFF,M406CMDWrite); SetWriteHandler(0xC000,0xFFFF,M406IRQWrite);` |
+| TLSROM / TKSROM | Init 装 `cwrap=TKSWRAP`、`mwrap=GENNOMWRAP`、`PPU_hook=TKSPPU`；无 Power/Reset 覆盖 |
+
+**GenMMC3Power（:325-354）原文**：
+
+```c
+void GenMMC3Power(void) {
+    if (UNIFchrrama) setchr8(0);
+    SetWriteHandler(0x8000, 0xBFFF, MMC3_CMDWrite);
+    SetWriteHandler(0xC000, 0xFFFF, MMC3_IRQWrite);
+    SetReadHandler(0x8000, 0xFFFF, CartBR);
+    SetWriteHandler(0x5000,0x5FFF, KT008HackWrite);
+    A001B = A000B = 0;
+    setmirror(1);
+    if (mmc3opts & 1) {
+        if (WRAMSIZE == 1024) {
+            FCEU_CheatAddRAM(1, 0x7000, WRAM);
+            SetReadHandler(0x7000, 0x7FFF, MAWRAMMMC6);
+            SetWriteHandler(0x7000, 0x7FFF, MBWRAMMMC6);
+        } else {
+            FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
+            SetWriteHandler(0x6000, 0x6000 + ((WRAMSIZE - 1) & 0x1fff), CartBW);
+            SetReadHandler(0x6000, 0x6000 + ((WRAMSIZE - 1) & 0x1fff), CartBR);
+            setprg8r(0x10, 0x6000, 0);
+        }
+        if (!(mmc3opts & 2))
+            FCEU_MemoryRand(WRAM, WRAMSIZE, true);
+    }
+    MMC3RegReset();
+    if (CHRRAM)
+        FCEU_MemoryRand(CHRRAM, CHRRAMSIZE, true);
+}
+```
+
+power op 期望（顺序）：（若 `UNIFchrrama`）`SetChr8(0)` → `InstallWrite(0x8000,0xBFFF,CMD)` → `InstallWrite(0xC000,0xFFFF,IRQ)` → `InstallRead(0x8000,0xFFFF,CartBR)` → `InstallWrite(0x5000,0x5FFF,KT008)` → `SetMirror(1)` →（若 `mmc3opts & 1`）`CheatRam(...)` / 两条 handler / `SetPrg8r(0x10,0x6000,0)`（1024 分支额外装 MAWRAMMMC6/MBWRAMMMC6 于 $7000–$7FFF；非 1024 分支装 CartBW/CartBR 于 $6000..）→ `MMC3RegReset()` 的 op（FixPRG 4 + FixCHR 8 + mwrap→SetMirror：`A000B=0` ⇒ `SetMirror(1)`）。（`FCEU_MemoryRand` 留 C++ thunk；`FCEU_CheatAddRAM` = op 13。）
+
+**GenMMC3_Init（:362-403）要点**：默认三 wrap = GENPWRAP / GENCWRAP / GENMWRAP；`WRAMSIZE = wram << 10`；掩码改写 `PRGmask8[0] &= (prg>>13)-1`、`CHRmask1[0] &= (chr>>10)-1`、`CHRmask2[0] &= (chr>>11)-1`（D1=b 留 C++ Init）；`wram` 非 0 ⇒ `mmc3opts |= 1` + 分配 WRAM + `SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1)` + `AddExState(WRAM, WRAMSIZE, 0, "WRAM")`；`battery` 非 0 ⇒ `mmc3opts |= 2` + `addSaveGameBuf(WRAM, WRAMSIZE)`；`AddExState(&kt_extra, 1, 0, "KTEX")`；`AddExState(MMC3_StateRegs, ~0, 0, 0)`；`info->Power = GenMMC3Power; info->Reset = MMC3RegReset; info->Close = GenMMC3Close`；CRC32 选 hook（四值见 B.3）；`GameStateRestore = GenMMC3Restore`（`FixPRG(MMC3_cmd); FixCHR(MMC3_cmd)`）。
+
+**存档 / 快照（G8 依据）**：`Mmc3Cart::save_mapper_state()`（:1623-1637）= 17 字节：`DRegBuf[8]` → `MMC3_cmd` → `A000B` → `A001B` → `IRQReload` → `IRQCount` → `IRQLatch` → `IRQa` → `mmc3opts` → `kt_extra`；其余板用 `MapperStrategyA` 16 字节默认体（state.rs 4 个 LE u32：mapper_number / mirror / wram_size / battery）。ExState 标签注册顺序 = 各 Init 的 `AddExState` 调用顺序（GenMMC3_Init 先 `WRAM` → `KTEX` → `MMC3_StateRegs`；板级再追加 `EXPR` / `CMDI` / `CHRR` / `PPUC`，如 114 为 EXPR→CMDI、165 为 CHRR→EXPR）。
+
+**Cart 生命周期覆盖（P4 的 C++ 桥须照抄的直接调用）**：`on_power` 覆盖 18 个已注册板（12 37 44 45 47 49 52 114 115 116 165 195 205 245 249 250 254 406，`mmc3.cpp:1683-1700`；另有 198→`M195Power`、199→`M199Power`、4→`M4Power`）；`on_reset` 覆盖 7 个（12 37 45 49 52 114 205，:1728-1734）；`on_close` 置空 `GameHBIRQHook`（:1614）。其余板走基类 `GenMMC3Power` / `MMC3RegReset`。
+
+### B.7 §A.5 未确认项逐条确认（P0 必须；全部关闭）
+
+| # | 原未确认项 | P0 确认结果（证据） |
+|---|---|---|
+| 1 | `CartInfo_PowerForward` / `ResetForward` 覆盖机制未在 `ines.cpp` 验证 | **已证实**：`cart.cpp:69-77` 定义（经 `currCartInfo->cart_obj->on_power()/on_reset()`）；`ines.cpp:101-102` 与 `unif.cpp:106-107` 在生产 cart 对象时覆写 `iNESCart/UNIFCart.Power/Reset`；`cart.h:129-130` 是 `CartInfo::clear()` 的默认值。⇒ 注册板的板级 `info->Power/Reset` 赋值被转发顶掉；未注册板保留原指针。 |
+| 2 | `mmc3opts` / `isRevB` 跨载入泄漏运行时影响未测 | **静态机制确认**：`mmc3opts`（uint8=0，:80）只在 `GenMMC3_Init` `:374` `\|=1` / `:382` `\|=2`，全文件无清零；`isRevB`（static int=1，:101）仅 `Mapper12_Init:485` / `Mapper114_Init:857` 置 0，无恢复。**运行时影响仍未测**：不在 P0 写实现代码的范围内，登记为 P1-b / G12「同进程二次装载」锁项（Q5=a 进程级共享 cell）。 |
+| 3 | `SetReadHandler(...,0)` → `ANull` 返回值语义未读 | **已读**：`SetReadHandler` 在 `func == nullptr` 时改为 `ANull`（`fceu.cpp:300-304`）；`ANull` 返回 `g_cpu.native_layout().DB`（开放总线，`fceu.cpp:266-268`），无其他副作用。⇒ 新 handler id 22 语义 = 返回 DB。 |
+| 4 | `addr_latch_read_handler`（原引 :224-241）是否有外部调用方 | **已核**：仅 `mapper_addrlatch_rust.cpp:183-200` 定义 + `mapper_addrlatch_rust.h:66` 声明；全 `src` grep 零调用方。坐标更正为 :183-200；P1-e 可安全删除（并顺带消除 `kReads` 表的重复开关）。 |
+| 5 | UNIF 板（`TBROM`…`HKROM` / `UNLMaliSB`）的装载入口未读 | **已读**：`unif.cpp:22` 注释指明 `unif_bmap.h` 的 `BMAPPING bmap[]`；`unif.cpp:43` `UNIFBoardInit()`；`UNIFLoad` `:88-100` 经 `find_mapper_by_init()` 解析，未注册板保持板级 `Power/Reset`（R22 修复形态），UNIF-only 板注册须用 sentinel 号（`:93-96`）。⇒ P3 经 `UnifMapperEntryRegister` 注册后，`find_mapper(sentinel)` 仍为 null 的约束成立。 |
+| 6 | 三套状态布局与金标体长的对应未运行验证 | **已核**：`Mmc3Cart::save_mapper_state()`（:1623-1637）= 17B（B.6 末节列出字段）；其余板 `MapperStrategyA` 16B 默认体；金标文件实测 = 16B 头 + 17B/16B 体（33B/32B）；`mapper_byte_diff` 运行 169 pass 证明体内容与金标逐字节一致（含 mmc3 120 帧案）。 |
+| 7 | `add_test` 68 / `-LE perf` 67 文本统计，实际生成数待构建确认 | **已实测**：`ctest -N` = **Total Tests: 68**；`ctest -N -LE perf` = **Total Tests: 67**（条件块已全部展开）。与文本一致。 |
+| 8 | 断言数 615 为 JSON 自证；addrlatch 约 47 为推导值 | **已实测运行输出**：`mapper_latch_golden_test` Passed **615** / Failed 0（与 fixture `_comment`「40 cases」一致）；`mapper_addrlatch_golden_test` Passed **47** / Failed 0（推导值确认）；`mapper0_golden_test` 64；`mapper_addrlatch_fingerprint_test` **219 断言**（18 板 × 9 步 = 162 步，步数与断言数分列）。 |
+| 9 | `mmc3.cpp` Init 计数 41 vs 42 的差未定位 | **已定位**：`*_Init(CartInfo*)` 定义 = **41**（不含 `GenMMC3_Init`）；含 `GenMMC3_Init` 的唯一函数名 = **42**；文本命中 43 行 = 41 定义 + `GenMMC3_Init` 前向声明（:111）+ `GenMMC3_Init` 定义（:362）。无其他 Init。 |
+| 10 | sachen 家族金标与 byte-diff 覆盖未核 | **快查（不改动、不排期）**：`sachen.cpp` 15 个 Init（S74LS374N/NA、S8259A-D、SA0161M、SA72007、SA72008、SA009、SA0036、SA0037、TCU01、TCU02、TCA01）；iNES 映射 8 号（113/136/137/138/139/141/143/147）+ 15 个 UNIF 板名；金标 7/8（缺 `mapper113.bin`）；byte-diff 7/8（无 mapper113）。 |
+
+### B.8 出口自检与未验证项
+
+- **git diff 范围**：`git status --short` 仅本文件（`docs/plans/FCEUX11-mmc3族-Rust迁移与框架扩容-构建计划-2026-12-17.md`）；**未写任何实现代码；版本号未动；未 push / 未 tag / 未发版**。✔ 满足 P0 出口「`git diff` 只含 `docs/plans/`；未写任何实现代码；基线读数入档」。
+- **P0 清单对照**：① 复核 §一 读数 → B.1/B.7；② 冻结基线 → B.4；③ 订正 §1.9 八条文档偏差 → B.2（受 P0 出口约束：**权威订正文本入档，源文件注释 / tests.json / AGENTS.md / 历史计划的落地随 P4/P6**）；④ 41 Init 逐板维度表 → B.3；⑤ op 需求表 + 手抄 op 级期望表 → B.5/B.6；⑥ Q1–Q7 业主裁决 → r2–r4（§2.9，全部已决）。
+- **复核结论**：§一 的读数除 §B.2 的 8 条文档偏差与 3 处坐标微差（§1.6 重复开关 :183-200、§1.4 kind 9/10 :162-168、§1.7 cart_class :150 起）外**全部属实**；P1 可按原计划开工。
+- **本机未验证项（诚实登记，不阻塞 P0 出口）**：
+  1. **blargg 12 条冻结失败**：仅核 JSON 记录与 manifest 18 条；本机 `tests/fixtures/blargg` 无 ROM（0/177），未运行时复跑（CI 拉取 ROM 后由 `f11qa_blargg_runner` 复跑）。
+  2. **F11QA 4 条 kgmqa**：冻结基线 4 键全 true、`tests.json` 条目已核；本机无 `tests/fixtures/_mirror_snapshot` 与对应 ROM，未复跑矩阵（CI 镜像流程）。
+  3. **`mmc3opts` / `isRevB` 跨载入泄漏的运行时影响**：静态机制已确认（B.7-2）；运行时锁在 P1-b / G12 的「同进程二次装载」用例。
+  4. **§1.10 其他家族对照表**：未复测（仅 sachen 覆盖快查，A.5-10）。
+  5. **`mapper_byte_diff` 6 个 skip 明细**：未逐条展开（Summary 169/6/0 与计划读数一致）。
+- **基线复现提示**：构建必须载入 VS DevShell（否则 `windows.h` 缺失）；本机完整构建 + LTCG 链接可能超过单次 20 分钟工具上限，需续跑增量构建；`ctest -LE perf` 约 226 s；两条 cargo 命令须在 `src/rust` 下运行（第一条 `--all-targets`，第二条根 crate `--no-default-features --features gba`）。
+
+
+
