@@ -226,20 +226,6 @@
           <p>El marco de mappers se ha ampliado para la familia addrlatch: MapperInit incluye el ancho del latch de 16 bits y el puntero al interruptor DIP compartido (revisión ABI 3 → 4, 40 → 48 bytes); nueva FFI de fase Reset fceux11_mapper_reset; IDs de manejador 16–21 (lectura de bus abierto, cuatro manejadores de lectura personalizados y el manejador de escritura de addrlatch); el interruptor DIP compartido de un byte registrado como bloque DIPSW; y el op kind 15 SetChrMappingWritable para la protección de escritura CHR-RAM del mapper 227. El comportamiento y las huellas existentes de NROM y datalatch no cambian.</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>Verificación de equivalencia: golden de la clase A idénticos byte a byte, placas B/C ancladas por huella de comportamiento legacy, byte-diff de 175 casos sin deriva</h3>
-          <p>Los cinco oráculos de estado de 16 bytes de la clase A son idénticos byte a byte (mapper_addrlatch_golden_test 40/0); las 18 placas B/C se anclan a una huella de comportamiento capturada antes de eliminar el legacy (18 placas × 9 pasos, 217 aserciones, mapper_addrlatch_fingerprint_test 217/0); mapper_byte_diff sigue en 175 casos con 169 pass / 6 skip / 0 fail. Se añaden puertas para la fase Reset, la tabla de manejadores, el bloque DIPSW y el op kind 15 (ctest 61 → 67). Diez piernas de mutación de capacidades (truncamiento de 16 bits, valor init, reset por defecto, reset override, manejador de lectura, interruptor DIP, WRAM, protección de escritura CHR, cuerpo de estado, instalación de manejadores) se verificaron en rojo y se restauraron; las pruebas del crate mapper pasan de 104 a 131, todas en verde.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>Ajustes de registro y ciclo de vida: lista A1 62→48, primer registro de la clase B, cuerpos de estado de 16 bytes y momento de Close/WRAM</h3>
-          <p>Los 14 números iNES de la clase B reciben por primera vez una MapperEntry (lista no registrada A1 62 → 48) y el cuerpo de estado por defecto de 16 bytes de MapperStrategyA (no se guarda en savestates). Las cuatro placas solo UNIF se registran con los IDs centinela 302–305 mediante UnifMapperEntryRegister, mientras find_mapper(302..305) sigue devolviendo null. Close ya no libera WRAM de inmediato; se libera en el siguiente init (igual que las familias ya migradas). UNIF 43272 deja de imprimir su printf de diagnóstico y la rareza legacy CartBR(A & 0xFE) se reproduce tal cual y se fija con pruebas. Nada de esto cambia guardados, películas ni píxeles.</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Ver el registro de cambios completo →</a>
     </div>

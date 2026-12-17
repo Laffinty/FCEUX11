@@ -226,20 +226,6 @@
           <p>Khung mapper được mở rộng để đáp ứng họ addrlatch: MapperInit mang thêm độ rộng chốt 16 bit và con trỏ công tắc DIP dùng chung (bản ABI 3 → 4, 40 → 48 byte); FFI pha Reset mới fceux11_mapper_reset; ID trình xử lý 16–21 (đọc open-bus, bốn trình xử lý đọc tuỳ chỉnh và trình xử lý ghi addrlatch); công tắc DIP một byte dùng chung đăng ký thành khối DIPSW; và op kind 15 SetChrMappingWritable cho bảo vệ ghi CHR-RAM của mapper 227. Hành vi và dấu vân tay hiện có của NROM và datalatch không đổi.</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>Kiểm chứng tương đương: golden lớp A giống nhau từng byte, 18 bo B/C neo bằng dấu vân tay hành vi legacy, byte-diff 175 ca không lệch</h3>
-          <p>Năm golden thân trạng thái 16 byte của lớp A giống nhau từng byte (mapper_addrlatch_golden_test 40/0); 18 bo B/C được neo bằng dấu vân tay hành vi chụp trước khi xoá legacy (18 bo × 9 bước, 217 kiểm chứng, mapper_addrlatch_fingerprint_test 217/0); mapper_byte_diff giữ 175 ca với 169 pass / 6 skip / 0 fail. Các cổng mới bao phủ pha Reset, bảng trình xử lý, khối DIPSW và op kind 15 (ctest 61 → 67). Mười chân đột biến năng lực (cắt 16 bit, giá trị init, reset mặc định, reset ghi đè, trình xử lý đọc, công tắc DIP, WRAM, bảo vệ ghi CHR, thân trạng thái, cài đặt trình xử lý) đều đỏ rồi khôi phục; kiểm thử khoá crate mapper tăng từ 104 lên 131, tất cả xanh.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>Điều chỉnh đăng ký và vòng đời: danh sách A1 62→48, đăng ký lần đầu lớp B, thân trạng thái 16 byte và thời điểm Close/WRAM</h3>
-          <p>14 số iNES lớp B lần đầu nhận MapperEntry (danh sách chưa đăng ký A1 62 → 48) cùng thân trạng thái mặc định 16 byte của MapperStrategyA (không lưu vào save state). Bốn bo chỉ UNIF đăng ký bằng ID sentinel 302–305 qua UnifMapperEntryRegister, trong khi find_mapper(302..305) vẫn trả về null. Close không còn giải phóng WRAM ngay; nó được giải phóng ở init kế tiếp (giống các họ đã chuyển). UNIF 43272 không còn in printf chẩn đoán cũ, và đặc thù legacy CartBR(A & 0xFE) được tái tạo nguyên vẹn và ghim bằng kiểm thử. Không thay đổi save state, movie hay byte hình ảnh.</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Xem nhật ký thay đổi đầy đủ →</a>
     </div>

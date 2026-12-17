@@ -226,20 +226,6 @@
           <p>addrlatch परिवार के लिए फ़्रेमवर्क बढ़ाया गया: MapperInit में 16-बिट लैच चौड़ाई और साझा DIP स्विच पॉइंटर (ABI संशोधन 3 → 4, 40 → 48 बाइट); नया Reset चरण FFI fceux11_mapper_reset; हैंडलर ID 16–21 (ओपन-बस रीड, चार कस्टम रीड हैंडलर और addrlatch राइट हैंडलर); साझा एक-बाइट DIP स्विच DIPSW सेवस्टेट ब्लॉक के रूप में पंजीकृत; और mapper 227 के CHR-RAM राइट प्रोटेक्शन हेतु op kind 15 SetChrMappingWritable। NROM और datalatch का मौजूदा व्यवहार व फ़िंगरप्रिंट अपरिवर्तित है।</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>तुल्यता सत्यापन: क्लास A के 5 गोल्डन बाइट-दर-बाइट समान, B/C 18 बोर्ड legacy व्यवहार फ़िंगरप्रिंट से बँधे, 175 byte-diff मामले बिना बदलाव</h3>
-          <p>क्लास A के पाँच 16-बाइट स्टेट-बॉडी गोल्डन बाइट-दर-बाइट समान हैं (mapper_addrlatch_golden_test 40/0); B/C के 18 बोर्ड legacy हटाने से पहले लिए व्यवहार फ़िंगरप्रिंट से बँधे हैं (18 बोर्ड × 9 चरण, 217 दावे, mapper_addrlatch_fingerprint_test 217/0); mapper_byte_diff 175 मामलों पर 169 pass / 6 skip / 0 fail के साथ बना है। Reset चरण, हैंडलर तालिका, DIPSW ब्लॉक और op kind 15 के नए गेट जोड़े गए (ctest 61 → 67)। दस क्षमता म्यूटेशन लेग (16-बिट कटाव, init मान, डिफ़ॉल्ट रीसेट, रीसेट ओवरराइड, रीड हैंडलर, DIP स्विच, WRAM, CHR राइट प्रोटेक्शन, स्टेट बॉडी, हैंडलर इंस्टॉलेशन) लाल साबित होकर बहाल किए गए; mapper crate के लॉक टेस्ट 104 से 131 हुए, सभी हरे।</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>रजिस्ट्रेशन और जीवनचक्र समायोजन: A1 सूची 62→48, B क्लास का पहला रजिस्ट्रेशन, 16-बाइट स्टेट बॉडी और Close/WRAM का समय</h3>
-          <p>क्लास B के 14 iNES नंबरों को पहली बार MapperEntry मिलती है (अनरजिस्टर्ड सूची A1 62 → 48) और 16-बाइट MapperStrategyA डिफ़ॉल्ट स्टेट बॉडी मिलती है (स्टेट बॉडी सेवस्टेट में नहीं जाती)। केवल-UNIF चार बोर्ड sentinel ID 302–305 से UnifMapperEntryRegister द्वारा पंजीकृत होते हैं, जबकि find_mapper(302..305) अब भी null देता है। Close अब WRAM तुरंत मुक्त नहीं करता; अगले init पर मुक्त होता है (पहले से स्थानांतरित परिवारों के समान)। UNIF 43272 पुराना डायग्नोस्टिक printf नहीं छापता, और legacy की CartBR(A & 0xFE) विशेषता ज्यों की त्यों दोहराई व टेस्ट से स्थिर की गई है। इससे सेवस्टेट, मूवी या चित्र बाइट नहीं बदलते।</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">पूरी बदलाव सूची देखें →</a>
     </div>

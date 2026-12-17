@@ -226,20 +226,6 @@
           <p>Das Mapper-Framework wurde für die addrlatch-Familie erweitert: MapperInit trägt nun die Breite des 16-Bit-Latches und einen Zeiger auf den gemeinsamen DIP-Schalter (ABI-Revision 3 → 4, 40 → 48 Bytes); neue Reset-Phase-FFI fceux11_mapper_reset; Handler-IDs 16–21 (Open-Bus-Read, vier eigene Read-Handler und der addrlatch-Write-Handler); der gemeinsame Ein-Byte-DIP-Schalter als DIPSW-Speicherstandblock; sowie Op-Kind 15 SetChrMappingWritable für den CHR-RAM-Schreibschutz von Mapper 227. Bestehendes Verhalten und Fingerabdrücke von NROM und datalatch bleiben unverändert.</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>Äquivalenzprüfung: A-Klasse-Goldens bytegleich, B/C-Boards durch Legacy-Verhaltensfingerabdruck verankert, 175-Fall-Byte-Diff ohne Drift</h3>
-          <p>Die fünf 16-Byte-Zustandskörper-Goldens der A-Klasse sind bytegleich (mapper_addrlatch_golden_test 40/0); die 18 B/C-Boards sind durch einen vor dem Legacy-Abbau erfassten Verhaltens-Fingerabdruck verankert (18 Boards × 9 Schritte, 217 Assertions, mapper_addrlatch_fingerprint_test 217/0); mapper_byte_diff bleibt bei 175 Fällen mit 169 pass / 6 skip / 0 fail. Neue Gates decken Reset-Phase, Handler-Tabelle, DIPSW-Block und Op-Kind 15 ab (ctest 61 → 67). Zehn Fähigkeits-Mutationsbeine (16-Bit-Kürzung, Init-Wert, Standard-Reset, Reset-Override, Read-Handler, DIP-Schalter, WRAM, CHR-Schreibschutz, Zustandskörper, Handler-Installation) wurden rot geprüft und wiederhergestellt; die Lock-Tests des mapper-Crates steigen von 104 auf 131, alle grün.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>Registrierungs- und Lebenszyklus-Anpassungen: A1-Liste 62→48, Erstregistrierung der B-Klasse, 16-Byte-Zustandskörper und Close/WRAM-Zeitpunkt</h3>
-          <p>Die 14 iNES-Nummern der B-Klasse erhalten erstmals eine MapperEntry (Liste der Unregistrierten A1 62 → 48) sowie den 16-Byte-Standardzustandskörper von MapperStrategyA (nicht in Speicherständen). Die vier reinen UNIF-Boards registrieren sich unter den Sentinel-IDs 302–305 über UnifMapperEntryRegister, während find_mapper(302..305) weiterhin null liefert. Close gibt WRAM nicht mehr sofort frei, sondern erst beim nächsten Init (wie bei den bereits migrierten Familien). UNIF 43272 gibt sein altes Diagnose-printf nicht mehr aus, und die Legacy-Eigenheit CartBR(A & 0xFE) wird unverändert nachgebildet und per Tests festgehalten. Spielstände, Filme und Bildbytes bleiben unverändert.</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Vollständiges Änderungsprotokoll ansehen →</a>
     </div>

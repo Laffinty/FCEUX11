@@ -226,20 +226,6 @@
           <p>addrlatch 계열에 맞춰 mapper 프레임워크도 확장되었습니다: MapperInit에 16비트 래치 폭과 공유 딥스위치 포인터 추가(ABI 개정 3 → 4, 40 → 48바이트); Reset 단계 FFI fceux11_mapper_reset 추가; 핸들러 ID 16–21(오픈 버스 읽기, 사용자 정의 읽기 핸들러 4개, addrlatch 쓰기 핸들러) 추가; 공유 1바이트 딥스위치를 DIPSW 세이브스테이트 청크로 등록; mapper 227의 CHR-RAM 쓰기 보호용 op kind 15 SetChrMappingWritable 추가. NROM과 datalatch의 기존 동작 및 지문은 변화 없습니다.</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>동등성 검증: A 클래스 5개 보드 골든 바이트 일치, B/C 18개 보드 legacy 동작 지문 고정, 175개 byte-diff 변동 없음</h3>
-          <p>A 클래스 5개 보드의 기존 16바이트 상태 본문 골든은 바이트 단위로 동일합니다(mapper_addrlatch_golden_test 40/0). B/C 18개 보드는 legacy 제거 전에 캡처한 동작 지문으로 고정(18개 보드 × 9단계, 217개 단언, mapper_addrlatch_fingerprint_test 217/0). mapper_byte_diff는 175개 사례에서 169 pass / 6 skip / 0 fail로 유지됩니다. Reset 단계, 핸들러 표, DIPSW 청크, op kind 15 게이트도 추가(ctest 61 → 67). 10개 기능 변이 레그(16비트 절단, init 값, 기본 리셋, 리셋 덮어쓰기, 읽기 핸들러, 딥스위치, WRAM, CHR 쓰기 보호, 상태 본문, 핸들러 설치)를 모두 실패 확인 후 복원했으며, mapper crate 잠금 테스트는 104 → 131개 모두 통과합니다.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>등록 및 수명 주기 조정: A1 목록 62→48, B 클래스 최초 등록, 16바이트 상태 본문, Close/WRAM 시점</h3>
-          <p>B 클래스 iNES 번호 14개가 처음으로 MapperEntry에 등록되어(미등록 목록 A1 62 → 48) 16바이트 MapperStrategyA 기본 상태 본문을 갖게 되었습니다(상태 본문은 세이브스테이트에 저장되지 않음). UNIF 전용 보드 4개는 sentinel 302–305로 UnifMapperEntryRegister를 통해 등록되며 find_mapper(302..305)는 여전히 null입니다. 카트리지 Close는 WRAM을 즉시 해제하지 않고 다음 init 때 해제합니다(기존 이전 가족과 동일). UNIF 43272는 기존 진단 printf를 출력하지 않으며, legacy의 CartBR(A & 0xFE) 주소 마스크 특성은 그대로 재현하고 테스트로 고정했습니다. 세이브스테이트, 무비, 화면 바이트에는 변화가 없습니다.</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">전체 변경 로그 보기 →</a>
     </div>

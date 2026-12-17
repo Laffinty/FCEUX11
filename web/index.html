@@ -226,20 +226,6 @@
           <p>The mapper framework gained what the addrlatch family needs: MapperInit now carries the 16-bit latch width and a shared dipswitch pointer (ABI revision 3 → 4, 40 → 48 bytes); a new Reset-phase FFI fceux11_mapper_reset; handler IDs 16–21 (open-bus read, four custom read handlers and the addrlatch write handler); the shared one-byte dipswitch registered as the DIPSW savestate chunk; and op kind 15 SetChrMappingWritable for mapper 227's CHR-RAM write protection. Existing NROM and datalatch behaviour and fingerprints are unchanged.</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>Parity verification: A-class goldens byte-identical, B/C anchored by a legacy behaviour fingerprint, 175-case byte-diff unchanged</h3>
-          <p>The five A-class 16-byte state-body goldens are byte-identical (mapper_addrlatch_golden_test 40/0); the 18 B/C boards are anchored by a behaviour fingerprint captured from the legacy implementation before deletion (18 boards × 9 steps, 217 assertions, mapper_addrlatch_fingerprint_test 217/0); mapper_byte_diff stays at 175 cases with 169 pass / 6 skip / 0 fail. New gates cover the Reset phase, handler table, DIPSW chunk and op kind 15 (ctest 61 → 67). Ten capability mutation legs (16-bit truncation, init value, default reset, reset override, read handler, dipswitch, WRAM, CHR write protection, state body, handler installation) were verified red and restored; mapper crate lock tests went from 104 to 131, all passing.</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>Registration and lifecycle adjustments: A1 list 62→48, B-class first registration, 16-byte state bodies, Close/WRAM timing</h3>
-          <p>The 14 B-class iNES numbers receive a MapperEntry for the first time (unregistered A1 list 62 → 48) along with the 16-byte MapperStrategyA default state body (not stored in savestates). The four UNIF-only boards register under sentinel IDs 302–305 via UnifMapperEntryRegister, while find_mapper(302..305) still returns null. Cart Close no longer frees WRAM immediately; it is released at the next init (matching the already migrated families). UNIF 43272 no longer prints its legacy diagnostic printf, and the legacy CartBR(A & 0xFE) address-mask quirk is reproduced verbatim and pinned by tests. None of this changes savestates, movies or picture bytes.</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">View full changelog →</a>
     </div>

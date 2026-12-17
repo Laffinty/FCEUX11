@@ -226,20 +226,6 @@
           <p>addrlatch 系に対応するため、フレームワークを拡張しました：MapperInit に 16 ビットラッチ幅と共有ディップスイッチへのポインタを追加（ABI リビジョン 3 → 4、40 → 48 バイト）；Reset フェーズ FFI fceux11_mapper_reset を追加；ハンドラ ID 16–21（オープンバス読み取り、4 つのカスタム読み取りハンドラ、addrlatch 書き込みハンドラ）を追加；共有 1 バイトディップスイッチを DIPSW セーブステートチャンクとして登録；mapper 227 の CHR-RAM 書き込み保護用に op kind 15 SetChrMappingWritable を追加。NROM と datalatch の既存挙動およびフィンガープリントは無変化です。</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>等価性検証：A クラス 5 ボードのゴールデンがバイト一致、B/C 18 ボードを legacy 挙動フィンガープリントで固定、175 ケースの byte-diff にドリフトなし</h3>
-          <p>A クラス 5 ボードの既存 16 バイト状態体ゴールデンはバイト一致（mapper_addrlatch_golden_test 40/0）。B/C の 18 ボードは legacy 削除前に取得した挙動フィンガープリントで固定（18 ボード × 9 ステップ、217 アサーション、mapper_addrlatch_fingerprint_test 217/0）。mapper_byte_diff は 175 ケースで 169 pass / 6 skip / 0 fail のままです。Reset フェーズ、ハンドラ表、DIPSW チャンク、op kind 15 の門禁も追加（ctest 61 → 67 項）。10 本の能力変異レッグ（16 ビット切り捨て、init 値、既定リセット、リセット上書き、読み取りハンドラ、ディップスイッチ、WRAM、CHR 書き込み保護、状態体、ハンドラ導入）をすべて赤にして復元を確認、mapper crate のロックテストは 104 → 131 項で全緑です。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>登録とライフサイクルの調整：A1 リスト 62→48、B クラスの初登録、16 バイト状態体、Close/WRAM のタイミング</h3>
-          <p>B クラス 14 個の iNES 番号は初めて MapperEntry に登録され（未登録リスト A1 62 → 48）、16 バイトの MapperStrategyA 既定状態体を得ました（状態体はセーブステートに含まれません）。UNIF 専用 4 ボードは sentinel 302–305 で UnifMapperEntryRegister により登録され、find_mapper(302..305) は引き続き null を返します。カートリッジの Close は WRAM を即時解放せず、次回 init 時に解放します（既移行ファミリーと同様）。UNIF 43272 は旧診断 printf を出さなくなり、legacy の CartBR(A & 0xFE) アドレスマスクの癖はそのまま再現してテストで固定しています。いずれもセーブステート、ムービー、画面バイトは変わりません。</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">完全な更新履歴を見る →</a>
     </div>

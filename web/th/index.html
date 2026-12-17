@@ -226,20 +226,6 @@
           <p>เฟรมเวิร์ก mapper ถูกขยายเพื่อรองรับตระกูล addrlatch: MapperInit มีความกว้างลัตช์ 16 บิตและตัวชี้สวิตช์ DIP ร่วม (ABI รุ่น 3 → 4, 40 → 48 ไบต์); FFI ขั้น Reset ใหม่ fceux11_mapper_reset; ID ตัวจัดการ 16–21 (การอ่าน open-bus, ตัวจัดการอ่านกำหนดเอง 4 ตัว และตัวจัดการเขียน addrlatch); สวิตช์ DIP 1 ไบต์ร่วมที่ลงทะเบียนเป็นบล็อก DIPSW; และ op kind 15 SetChrMappingWritable สำหรับป้องกันการเขียน CHR-RAM ของ mapper 227 พฤติกรรมและลายนิ้วมือเดิมของ NROM และ datalatch ไม่เปลี่ยน</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>ตรวจสอบความเทียบเท่า: golden คลาส A ตรงกันทุกไบต์, 18 บอร์ด B/C ยึดลายนิ้วมือพฤติกรรม legacy, byte-diff 175 เคสไม่คลาดเคลื่อน</h3>
-          <p>golden ตัวสถานะ 16 ไบต์ของคลาส A 5 ตัวตรงกันทุกไบต์ (mapper_addrlatch_golden_test 40/0); 18 บอร์ด B/C ยึดลายนิ้วมือพฤติกรรมที่จับก่อนลบ legacy (18 บอร์ด × 9 ขั้น, 217 การยืนยัน, mapper_addrlatch_fingerprint_test 217/0); mapper_byte_diff คงที่ 175 เคส 169 pass / 6 skip / 0 fail เพิ่มประตูขั้น Reset, ตารางตัวจัดการ, บล็อก DIPSW และ op kind 15 (ctest 61 → 67) ขา mutation ความสามารถ 10 ขา (ตัด 16 บิต, ค่า init, reset เริ่มต้น, reset override, ตัวจัดการอ่าน, สวิตช์ DIP, WRAM, ป้องกันการเขียน CHR, ตัวสถานะ, การติดตั้งตัวจัดการ) ทดสอบแล้วแดงทั้งหมดและคืนค่า การทดสอบล็อก crate mapper เพิ่มจาก 104 เป็น 131 ผ่านทั้งหมด</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>ปรับการลงทะเบียนและวงจรชีวิต: รายการ A1 62→48, คลาส B ลงทะเบียนครั้งแรก, ตัวสถานะ 16 ไบต์ และจังหวะ Close/WRAM</h3>
-          <p>หมายเลข iNES คลาส B 14 หมายเลขได้ MapperEntry ครั้งแรก (รายการยังไม่ลงทะเบียน A1 62 → 48) พร้อมตัวสถานะเริ่มต้น 16 ไบต์ของ MapperStrategyA (ไม่เก็บใน save state) บอร์ด UNIF เท่านั้น 4 ตัวลงทะเบียนด้วย sentinel 302–305 ผ่าน UnifMapperEntryRegister ขณะที่ find_mapper(302..305) ยังคืน null Close ไม่ปล่อย WRAM ทันทีอีกต่อไป แต่ปล่อยใน init ครั้งถัดไป (เหมือนตระกูลที่ย้ายแล้ว) UNIF 43272 ไม่พิมพ์ printf วินิจฉัยเดิม และความแปลก legacy CartBR(A & 0xFE) ถูกจำลองตรงตัวและยึดด้วยการทดสอบ ไม่เปลี่ยน save state, movie หรือไบต์ภาพ</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">ดูบันทึกการเปลี่ยนแปลงทั้งหมด →</a>
     </div>

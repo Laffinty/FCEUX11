@@ -226,20 +226,6 @@
           <p>為配合 addrlatch 家族，mapper 框架同步擴充：MapperInit 新增 16 位元鎖存器寬度與共用撥碼開關指標（ABI 修訂 3 → 4，40 → 48 位元組）；新增 Reset 相位 FFI fceux11_mapper_reset；新增 handler 編號 16–21（開放匯流排讀、4 個自訂讀處理器與 addrlatch 寫處理器）；共用單一位元組撥碼開關註冊為 DIPSW 存檔區塊；新增 op kind 15 SetChrMappingWritable，用於 mapper 227 的 CHR-RAM 寫保護。NROM 與 datalatch 的既有行為及指紋零改動。</p>
         </div>
       </div>
-      <div class="wn-item">
-        <div class="wn-num">03</div>
-        <div class="wn-text">
-          <h3>等價性驗證：A 類 5 板金標逐位元組一致，B/C 18 板以 legacy 行為指紋錨定，175 案 byte-diff 零漂移</h3>
-          <p>A 類 5 板既有 16 位元組狀態體金標逐位元組不變（mapper_addrlatch_golden_test 40/0）；B/C 18 板以移除 legacy 前擷取的行為指紋為錨（18 板 × 9 步、217 項斷言，mapper_addrlatch_fingerprint_test 217/0）；mapper_byte_diff 維持 175 案 169 pass / 6 skip / 0 fail。另新增 Reset 相位、handler 表、DIPSW 存檔區塊、op kind 15 等門禁（ctest 61 → 67 項）；十條能力變異腿（16 位元截斷、init 值、預設重置、重置覆寫、讀處理器、撥碼開關、WRAM、CHR 寫保護、狀態體、handler 安裝）均實測變紅並還原，mapper crate 鎖測試 104 → 131 項全綠。</p>
-        </div>
-      </div>
-      <div class="wn-item">
-        <div class="wn-num">04</div>
-        <div class="wn-text">
-          <h3>註冊與生命週期調整：A1 名單 62→48、B 類首次註冊、16 位元組狀態體與 Close/WRAM 時機</h3>
-          <p>14 個 B 類 iNES 編號首次獲得 MapperEntry 註冊（未註冊名單 A1 62 → 48），並取得 16 位元組 MapperStrategyA 預設狀態體（狀態體不進存檔）；4 張 UNIF 專用板以 sentinel 編號 302–305 經 UnifMapperEntryRegister 註冊，find_mapper(302..305) 仍回傳 null。卡帶 Close 不再立即釋放 WRAM，改為下次 init 時釋放（與已遷家族一致）；UNIF 43272 不再輸出舊版診斷 printf；legacy 的 CartBR(A & 0xFE) 位址遮罩怪癖照原樣複刻並以測試釘住。以上均不改變存檔、錄影與畫面位元組。</p>
-        </div>
-      </div>
 <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">查看完整更新日誌 →</a>
     </div>
