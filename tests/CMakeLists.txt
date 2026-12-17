@@ -276,6 +276,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_op_setchrmapping_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # MMC3 framework expansion P1 (ABI rev 4 -> 5) — capability locks for the
+    # new op kinds, handler id 22, cells table + process cells, event entry
+    # and hook holder.  No MMC3 board is migrated yet: drive the ABI/executor
+    # directly (same pattern as mapper_op_setchr8r_test).
+    fceux11_add_test_executable(fceux11_mapper_p1_framework_test
+        f11qa/boards/mapper_p1_framework_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p1_framework_test
+             COMMAND fceux11_mapper_p1_framework_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # addrlatch P2 — the A class (58 / 59 / 60 / 61 / 92) on the Rust backend.
     # The 16-byte state body is compared byte for byte against the goldens
     # captured from the legacy implementation, and the LATC / DIPSW savestate

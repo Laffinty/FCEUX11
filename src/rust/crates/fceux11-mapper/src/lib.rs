@@ -27,9 +27,12 @@
 pub mod boards;
 pub mod core;
 pub mod dipswitch;
+pub mod dispatch;
+pub mod events;
 pub mod ffi;
 pub mod plan;
 pub mod state;
+pub mod state_cells;
 
 /// ABI revision of the mapper C surface.
 ///
@@ -39,8 +42,12 @@ pub mod state;
 /// and the init struct, hence 3. The addrlatch P1-a added `latche_len` and
 /// `dipswitch_ptr` to `MapperInit`, hence 4. The intended consumer is the
 /// C++ loader, which should refuse a mismatch instead of calling into a stale
-/// layout.
-pub const ABI_REVISION: u32 = 4;
+/// layout. Rev 5 (MMC3 framework expansion P1): `MAX_PLAN_OPS` 16 -> 32,
+/// op kinds 16..=21, handler id 22 (`ANull`), `MapperSpec` / `MapperInit`
+/// additive fields (cells table), the event entry point and the process-cell
+/// accessor. The switch to trait-object dispatch is internal and does not
+/// change any signature by itself.
+pub const ABI_REVISION: u32 = 5;
 
 /// Return [`ABI_REVISION`] as a plain value.
 pub const fn abi_revision() -> u32 {
@@ -53,7 +60,7 @@ mod tests {
 
     #[test]
     fn abi_revision_is_stable() {
-        assert_eq!(ABI_REVISION, 4);
+        assert_eq!(ABI_REVISION, 5);
         assert_eq!(abi_revision(), ABI_REVISION);
     }
 
@@ -153,11 +160,13 @@ mod tests {
         );
     }
 
-    /// G2: the mapper C ABI is called from exactly the three bridge files.
+    /// G2: the mapper C ABI is called from exactly the bridge files.
     ///
-    /// The addrlatch bridge (P2) joined mapper 0's and the datalatch family's.
+    /// The addrlatch bridge (P2) joined mapper 0's and the datalatch family's;
+    /// MMC3 framework expansion P1-e added the shared bridge template
+    /// `mapper_rust_bridge.cpp`, which is the fourth call site.
     #[test]
-    fn only_the_three_bridges_call_the_mapper_c_abi() {
+    fn only_the_bridge_files_call_the_mapper_c_abi() {
         let hits = cpp_files_containing("fceux11_mapper_");
         assert_eq!(
             hits,
@@ -165,9 +174,120 @@ mod tests {
                 "src/mapper0_rust.cpp".to_string(),
                 "src/mapper_addrlatch_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
+                "src/mapper_rust_bridge.cpp".to_string(),
             ],
-            "the mapper C ABI must be called from exactly the three bridges"
+            "the mapper C ABI must be called from exactly the bridge files"
         );
+    }
+
+    /// Every `.rs` under this crate's `src`, repo-relative.
+    fn crate_rs_sources() -> Vec<String> {
+        let root = repo_root();
+        let crate_src = root.join("src/rust/crates/fceux11-mapper/src");
+        let mut out = Vec::new();
+        let mut stack = vec![crate_src];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    out.push(
+                        path.strip_prefix(&root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// P1-d single-direction lock: the event channel is C++ -> Rust only.
+    ///
+    /// * no Rust mapper file other than the C ABI module exports a symbol
+    ///   (all `#[unsafe(no_mangle)]` live in `ffi.rs`);
+    /// * no module carries a function-pointer / callback field.
+    #[test]
+    fn the_event_channel_is_one_way_on_the_rust_side() {
+        let root = repo_root();
+        for rel in crate_rs_sources() {
+            let text = std::fs::read_to_string(root.join(&rel)).unwrap();
+            // Ignore comments so a doc comment naming the attribute does not
+            // trip this guard.
+            let code: String = text
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !rel.ends_with("/ffi.rs") {
+                let export = concat!("#[unsafe(", "no_mangle)]");
+                assert!(
+                    !code.contains(export),
+                    "{rel} exports a symbol; the mapper ABI must stay in ffi.rs"
+                );
+            }
+            // Rust-internal `fn` pointers (the board profile tables) are
+            // fine; what must never appear outside the ABI module is a
+            // C-ABI function pointer a C++ side could register as a callback.
+            let c_callback = concat!("extern \"C\" ", "fn");
+            let c_ptr_callback = concat!("*const ", "extern \"C\"");
+            if !rel.ends_with("/ffi.rs") {
+                assert!(
+                    !code.contains(c_callback),
+                    "{rel} contains a C-ABI function type — the event channel must be one-way (C++ -> Rust)"
+                );
+                assert!(
+                    !code.contains(c_ptr_callback),
+                    "{rel} contains a C-ABI function pointer — the event channel must be one-way (C++ -> Rust)"
+                );
+            }
+        }
+    }
+
+    /// P1-e: the duplicate addrlatch read-handler switch is gone.
+    ///
+    /// `addr_latch_read_handler` is kept (two tests query handler identity),
+    /// but it must read the SAME `kReads` table the executor gets — no second
+    /// `switch (id)` to drift out of sync.
+    #[test]
+    fn the_addrlatch_duplicate_read_switch_is_gone() {
+        let root = repo_root();
+        let text = std::fs::read_to_string(root.join("src/mapper_addrlatch_rust.cpp")).unwrap();
+        assert!(
+            !text.contains("switch (id)"),
+            "mapper_addrlatch_rust.cpp still carries a duplicate handler switch"
+        );
+        assert_eq!(
+            text.matches("ReadHandlerEntry kReads[]").count(),
+            1,
+            "there must be exactly one kReads table"
+        );
+        assert!(
+            text.contains("for (const auto& entry : kReads)"),
+            "addr_latch_read_handler must scan the shared kReads table"
+        );
+    }
+
+    /// P1-e: all three family bridges include the shared bridge template.
+    #[test]
+    fn the_three_bridges_use_the_shared_template() {
+        let root = repo_root();
+        for rel in [
+            "src/mapper0_rust.cpp",
+            "src/mapper_latch_rust.cpp",
+            "src/mapper_addrlatch_rust.cpp",
+        ] {
+            let text = std::fs::read_to_string(root.join(rel)).unwrap();
+            assert!(
+                text.contains("mapper_rust_bridge.h"),
+                "{rel} must include mapper_rust_bridge.h"
+            );
+        }
+        let bridge = root.join("src/mapper_rust_bridge.cpp");
+        assert!(bridge.exists(), "src/mapper_rust_bridge.cpp must exist");
     }
 
     /// G6: the legacy datalatch mechanism is gone.

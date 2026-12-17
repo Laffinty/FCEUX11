@@ -1,0 +1,302 @@
+/* FCE Ultra - NES/Famicom Emulator
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+// mapper_rust_bridge.cpp — shared bridge template (MMC3 framework expansion P1).
+//
+// ABI layout locks for rev 5 live here so every bridge translation unit sees
+// the same static_asserts at compile time.
+
+#include "mapper_rust_bridge.h"
+
+#include <cstddef>
+#include <cstring>
+
+#include "boards/mapinc_bus.h"    // types, cart.h, fceu.h, state.h, cheat.h
+#include "ppu.h"                  // PPU_hook / GameHBIRQHook
+
+namespace fceu11 {
+namespace mapper_bridge {
+
+// ---------------------------------------------------------------------------
+// ABI rev 5 layout locks (Rust side pins the same numbers in #[test]s)
+// ---------------------------------------------------------------------------
+
+static_assert(sizeof(MapperCell) == 24, "MapperCell layout changed");
+static_assert(alignof(MapperCell) == 8, "MapperCell alignment changed");
+static_assert(offsetof(MapperCell, ptr) == 0, "MapperCell::ptr offset changed");
+static_assert(offsetof(MapperCell, len) == 8, "MapperCell::len offset changed");
+static_assert(offsetof(MapperCell, tag) == 16, "MapperCell::tag offset changed");
+
+static_assert(sizeof(MapperSpec) == 52, "MapperSpec layout changed (ABI rev 5)");
+static_assert(alignof(MapperSpec) == 4, "MapperSpec alignment changed");
+static_assert(offsetof(MapperSpec, board) == 0, "MapperSpec::board offset changed");
+static_assert(offsetof(MapperSpec, mapper_number) == 4, "MapperSpec::mapper_number offset changed");
+static_assert(offsetof(MapperSpec, mirror) == 16, "MapperSpec::mirror offset changed");
+static_assert(offsetof(MapperSpec, battery) == 20, "MapperSpec::battery offset changed");
+static_assert(offsetof(MapperSpec, ines2) == 21, "MapperSpec::ines2 offset changed");
+static_assert(offsetof(MapperSpec, submapper) == 22, "MapperSpec::submapper offset changed");
+static_assert(offsetof(MapperSpec, wram_size_hdr) == 24, "MapperSpec::wram_size_hdr offset changed");
+static_assert(offsetof(MapperSpec, bat_wram_hdr) == 28, "MapperSpec::bat_wram_hdr offset changed");
+static_assert(offsetof(MapperSpec, crc32) == 32, "MapperSpec::crc32 offset changed");
+static_assert(offsetof(MapperSpec, prg_kb) == 36, "MapperSpec::prg_kb offset changed");
+static_assert(offsetof(MapperSpec, chr_kb) == 40, "MapperSpec::chr_kb offset changed");
+static_assert(offsetof(MapperSpec, wram_kb) == 44, "MapperSpec::wram_kb offset changed");
+static_assert(offsetof(MapperSpec, unif_chrram) == 48, "MapperSpec::unif_chrram offset changed");
+static_assert(offsetof(MapperSpec, split_prg_chip) == 49, "MapperSpec::split_prg_chip offset changed");
+static_assert(offsetof(MapperSpec, split_chr_chip) == 50, "MapperSpec::split_chr_chip offset changed");
+
+static_assert(sizeof(MapperInit) == 64, "MapperInit layout changed (ABI rev 5)");
+static_assert(alignof(MapperInit) == 8, "MapperInit alignment changed");
+static_assert(offsetof(MapperInit, wram) == 8, "MapperInit::wram offset changed");
+static_assert(offsetof(MapperInit, wram_len) == 16, "MapperInit::wram_len offset changed");
+static_assert(offsetof(MapperInit, latche_len) == 20, "MapperInit::latche_len offset changed");
+static_assert(offsetof(MapperInit, latche_ptr) == 24, "MapperInit::latche_ptr offset changed");
+static_assert(offsetof(MapperInit, dipswitch_ptr) == 32, "MapperInit::dipswitch_ptr offset changed");
+static_assert(offsetof(MapperInit, bus_conflict) == 40, "MapperInit::bus_conflict offset changed");
+static_assert(offsetof(MapperInit, mapper_number) == 44, "MapperInit::mapper_number offset changed");
+static_assert(offsetof(MapperInit, cells) == 48, "MapperInit::cells offset changed");
+static_assert(offsetof(MapperInit, cell_count) == 56, "MapperInit::cell_count offset changed");
+
+// ---------------------------------------------------------------------------
+// Spec / context lifetime
+// ---------------------------------------------------------------------------
+
+MapperSpec make_spec(uint32_t board, const CartInfo* info) noexcept {
+    MapperSpec spec;
+    std::memset(&spec, 0, sizeof(spec));
+    spec.board = board;
+    if (!info) return spec;
+    spec.mapper_number = static_cast<uint32_t>(info->mapper_number);
+    spec.mirror = static_cast<uint32_t>(info->mirror);
+    spec.battery = info->battery ? 1 : 0;
+    spec.ines2 = info->ines2 ? 1 : 0;
+    spec.submapper = static_cast<uint8_t>(info->submapper);
+    spec.wram_size_hdr = info->wram_size;
+    spec.bat_wram_hdr = info->battery_wram_size;
+    // Rev 5 fields (crc32 / prg_kb / chr_kb / wram_kb / unif_chrram /
+    // split_prg_chip / split_chr_chip) stay zero here: the three existing
+    // families do not read them; the MMC3 bridge fills them in P2.
+    return spec;
+}
+
+void release(BridgeState& s) noexcept {
+    if (s.ctx) {
+        fceux11_mapper_close(s.ctx);
+    }
+    s.ctx = nullptr;
+    s.wram = nullptr;
+    s.wram_len = 0;
+    s.latche = nullptr;
+    s.latche_len = 0;
+    s.dipswitch = nullptr;
+    s.bus_conflict = false;
+}
+
+bool create_context(BridgeState& s, const MapperSpec& spec, const char* log_name,
+                    MapperInit* out_init) noexcept {
+    if (!out_init) return false;
+    std::memset(out_init, 0, sizeof(*out_init));
+    if (mapper_exec::test_inject_init_failure(spec.board)) {
+        FCEU_PrintError("%s: injected init failure (test probe)", log_name);
+        mapper_exec::set_init_failed();
+        return false;
+    }
+    const int rc = fceux11_mapper_create(&spec, out_init);
+    if (rc != 0) {
+        FCEU_PrintError("%s: create failed (%d)", log_name, rc);
+        mapper_exec::set_init_failed();
+        return false;
+    }
+    s.ctx = out_init->ctx;
+    s.wram = out_init->wram;
+    s.wram_len = out_init->wram_len;
+    s.latche = out_init->latche_ptr;
+    s.latche_len = out_init->latche_len;
+    s.dipswitch = out_init->dipswitch_ptr;
+    s.bus_conflict = out_init->bus_conflict != 0;
+    return true;
+}
+
+mapper_exec::Env make_env(BridgeState& s, const char* tag,
+                          const mapper_exec::ReadHandlerEntry* reads, size_t n_reads,
+                          const mapper_exec::WriteHandlerEntry* writes,
+                          size_t n_writes) noexcept {
+    mapper_exec::Env env;
+    env.tag = tag;
+    env.wram = s.wram;
+    env.reads = reads;
+    env.n_reads = n_reads;
+    env.writes = writes;
+    env.n_writes = n_writes;
+    env.last_plan_len = &s.last_plan_len;
+    env.last_plan_errors = &s.last_plan_errors;
+    return env;
+}
+
+// ---------------------------------------------------------------------------
+// Phase thunks
+// ---------------------------------------------------------------------------
+
+void apply_power(BridgeState& s, const char* log_name,
+                 const mapper_exec::Env& env) noexcept {
+    if (!s.ctx) {
+        FCEU_PrintError("%s: power without a context", log_name);
+        mapper_exec::set_init_failed();
+        return;
+    }
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    const int rc = fceux11_mapper_power(s.ctx, &plan);
+    if (rc != 0) {
+        FCEU_PrintError("%s: power failed (%d)", log_name, rc);
+        mapper_exec::set_init_failed();
+        return;
+    }
+    mapper_exec::apply_plan(plan, env);
+}
+
+void apply_reset(BridgeState& s, const char* log_name,
+                 const mapper_exec::Env& env) noexcept {
+    if (!s.ctx) {
+        FCEU_PrintError("%s: reset without a context", log_name);
+        mapper_exec::set_init_failed();
+        return;
+    }
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    const int rc = fceux11_mapper_reset(s.ctx, &plan);
+    if (rc != 0) {
+        FCEU_PrintError("%s: reset failed (%d)", log_name, rc);
+        mapper_exec::set_init_failed();
+        return;
+    }
+    mapper_exec::apply_plan(plan, env);
+}
+
+void apply_resync(BridgeState& s, const char* log_name,
+                  const mapper_exec::Env& env) noexcept {
+    if (!s.ctx) return;
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    const int rc = fceux11_mapper_resync(s.ctx, &plan);
+    if (rc != 0) {
+        FCEU_PrintError("%s: resync failed (%d)", log_name, rc);
+        mapper_exec::set_init_failed();
+        return;
+    }
+    mapper_exec::apply_plan(plan, env);
+}
+
+bool apply_begin(BridgeState& s, const char* log_name,
+                 const mapper_exec::Env& env) noexcept {
+    if (!s.ctx) {
+        FCEU_PrintError("%s: begin without a context", log_name);
+        mapper_exec::set_init_failed();
+        return false;
+    }
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    const int rc = fceux11_mapper_begin(s.ctx, &plan);
+    if (rc != 0) {
+        FCEU_PrintError("%s: begin failed (%d)", log_name, rc);
+        mapper_exec::set_init_failed();
+        return false;
+    }
+    mapper_exec::apply_plan(plan, env);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot wrappers
+// ---------------------------------------------------------------------------
+
+std::vector<uint8_t> snapshot_exact(BridgeState& s, const char* log_name,
+                                    uint32_t len) noexcept {
+    std::vector<uint8_t> out;
+    if (!s.ctx) return out;
+    out.resize(len);
+    const uint32_t n = fceux11_mapper_snapshot(s.ctx, out.data(), len);
+    if (n != len) {
+        FCEU_PrintError("%s: snapshot failed (%u)", log_name,
+                        static_cast<unsigned>(n));
+        out.clear();
+    }
+    return out;
+}
+
+std::vector<uint8_t> snapshot_up_to(BridgeState& s, const char* log_name,
+                                    uint32_t cap) noexcept {
+    std::vector<uint8_t> out;
+    if (!s.ctx) return out;
+    out.resize(cap);
+    const uint32_t n = fceux11_mapper_snapshot(s.ctx, out.data(), cap);
+    if (n == 0 || n > out.size()) {
+        FCEU_PrintError("%s: snapshot failed (%u)", log_name,
+                        static_cast<unsigned>(n));
+        out.clear();
+    } else {
+        out.resize(n);
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Ex-state cells (P1-b)
+// ---------------------------------------------------------------------------
+
+void register_cells(const MapperInit& init) noexcept {
+    if (!init.cells || init.cell_count == 0) return;
+    if (init.cell_count > FCEUX11_MAPPER_MAX_CELLS) {
+        FCEU_PrintError("mapper bridge: cell_count %u exceeds MAX_CELLS %u",
+                        static_cast<unsigned>(init.cell_count),
+                        static_cast<unsigned>(FCEUX11_MAPPER_MAX_CELLS));
+        mapper_exec::set_init_failed();
+        return;
+    }
+    for (uint32_t i = 0; i < init.cell_count; ++i) {
+        const MapperCell& cell = init.cells[i];
+        if (!cell.ptr || !cell.tag || cell.len == 0) continue;
+        AddExState(cell.ptr, cell.len, 0, cell.tag);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hook holder (P1-d)
+// ---------------------------------------------------------------------------
+
+void HookHolder::install_hb(void (*fn)(void)) noexcept {
+    hb = fn;
+    GameHBIRQHook = fn;
+}
+
+void HookHolder::install_ppu(void (*fn)(uint32_t)) noexcept {
+    ppu = fn;
+    PPU_hook = fn;
+}
+
+void HookHolder::release() noexcept {
+    if (hb) {
+        GameHBIRQHook = nullptr;
+        hb = nullptr;
+    }
+    if (ppu) {
+        PPU_hook = nullptr;
+        ppu = nullptr;
+    }
+}
+
+}  // namespace mapper_bridge
+}  // namespace fceu11

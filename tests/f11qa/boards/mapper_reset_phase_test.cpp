@@ -72,8 +72,8 @@ int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== mapper reset phase ABI lock (addrlatch P1-b) ===\n\n");
 
-    check(fceux11_mapper_probe() == 4u,
-          "probe reports ABI revision 4");
+    check(fceux11_mapper_probe() == 5u,
+          "probe reports ABI revision 5");
 
     // ---- NROM -------------------------------------------------------------
     {

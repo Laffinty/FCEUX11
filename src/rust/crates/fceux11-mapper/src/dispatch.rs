@@ -1,0 +1,417 @@
+//! MMC3 framework expansion P1-e — additive, table-driven family dispatch.
+//!
+//! Before rev 5 every ABI entry point matched on an `enum Board` and every
+//! new family meant touching each arm (create, begin, power, write, resync,
+//! reset, event, snapshot). Rev 5 collapses that into a trait plus a
+//! registration table: a family provides a state machine implementing
+//! [`MapperBoard`] and one [`Family`] row in [`FAMILIES`]. Adding a family is
+//! a new module plus one table row — no match arm to edit in `ffi.rs`.
+//!
+//! The table order is preserved: NROM owns board 0, the datalatch family owns
+//! its board codes, and the addrlatch family owns its own. A board code no
+//! family claims is refused with [`MapperError::BadSpec`].
+
+use crate::boards::addrlatch::AddrLatch;
+use crate::boards::latch::Latch;
+use crate::boards::nrom::Nrom;
+use crate::core::{MapperError, MapperSpec};
+use crate::plan::Plan;
+use crate::state_cells::StateCells;
+
+/// Board metadata the C ABI's `MapperInit` reports at `create` time.
+pub struct BoardMeta {
+    pub wram: *mut u8,
+    pub wram_len: u32,
+    pub wram_enabled: bool,
+    pub battery: bool,
+    pub mapper_number: u32,
+    pub latche_ptr: *mut u8,
+    pub latche_len: u32,
+    pub dipswitch_ptr: *mut u8,
+    pub bus_conflict: bool,
+}
+
+/// One cartridge state machine behind a Rust-evidenced board.
+pub trait MapperBoard {
+    /// Init-phase bus effects (legacy NES 2.0 latch branch). Families with no
+    /// init phase keep the default.
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        plan.clear();
+        Ok(())
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError>;
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError>;
+
+    /// Re-apply the mapping for the current latch/register state.
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        plan.clear();
+        Ok(())
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        plan.clear();
+        Ok(())
+    }
+
+    /// Timer / PPU event entry (P1-d). Families with no timed behaviour keep
+    /// the default empty plan; the ABI still validates the event kind.
+    fn event(&mut self, _kind: u32, _a: u32, _b: u32, plan: &mut Plan) -> Result<(), MapperError> {
+        plan.clear();
+        Ok(())
+    }
+
+    /// Length of the mapper-state snapshot body in bytes.
+    fn state_len(&self) -> usize;
+
+    /// Write the mapper-state snapshot body.
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError>;
+
+    /// Fill `MapperInit`'s ownership/metadata fields.
+    fn meta(&mut self) -> BoardMeta;
+
+    /// Optional per-context state cells (P1-b). Families with extra ex-state
+    /// blocks return their table; the existing three families report none.
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        None
+    }
+}
+
+/// One registered family row.
+pub struct Family {
+    /// Stable name (diagnostics / tests).
+    pub name: &'static str,
+    /// Whether this family owns `board`.
+    pub owns: fn(u32) -> bool,
+    /// Construct the family's state machine for `spec`.
+    pub create: fn(&MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError>,
+}
+
+// ---------------------------------------------------------------------------
+// Trait implementations for the three existing families. Each is a thin
+// adapter over the existing state-machine methods; behaviour is unchanged.
+// ---------------------------------------------------------------------------
+
+impl MapperBoard for Nrom {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        Nrom::power(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        _bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        Nrom::write(self, addr, val, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        crate::state::SNAPSHOT_LEN
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        Nrom::snapshot(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: self.wram_ptr(),
+            wram_len: crate::boards::nrom::WRAM_SIZE as u32,
+            wram_enabled: true,
+            battery: self.has_battery(),
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+}
+
+impl MapperBoard for Latch {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        Latch::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        Latch::power(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        Latch::write(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        Latch::resync(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        Latch::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        Latch::snapshot(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        let has_wram = self.has_wram();
+        BoardMeta {
+            wram: self.wram_ptr(),
+            wram_len: if has_wram {
+                crate::boards::latch::WRAM_SIZE as u32
+            } else {
+                0
+            },
+            wram_enabled: has_wram,
+            battery: self.has_battery(),
+            mapper_number: self.board().mapper_number(),
+            latche_ptr: self.latche_ptr(),
+            latche_len: 1,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: self.bus_conflict(),
+        }
+    }
+}
+
+impl MapperBoard for AddrLatch {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        AddrLatch::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        AddrLatch::power(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        AddrLatch::write(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        AddrLatch::resync(self, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        AddrLatch::reset(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        AddrLatch::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        AddrLatch::snapshot(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        let wram_len = self.wram_len();
+        BoardMeta {
+            wram: self.wram_ptr(),
+            wram_len,
+            wram_enabled: self.has_wram(),
+            battery: self.has_battery(),
+            mapper_number: self.board().mapper_number(),
+            latche_ptr: self.latche_ptr(),
+            latche_len: 2,
+            dipswitch_ptr: self.dipswitch_ptr(),
+            bus_conflict: false,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The registration table
+// ---------------------------------------------------------------------------
+
+fn nrom_owns(board: u32) -> bool {
+    board == 0
+}
+
+fn create_nrom(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(Nrom::new(spec.nrom())?))
+}
+
+fn latch_owns(board: u32) -> bool {
+    crate::boards::latch::Board::from_code(board).is_some()
+}
+
+fn create_latch(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(Latch::new(spec.latch())?))
+}
+
+fn addrlatch_owns(board: u32) -> bool {
+    crate::boards::addrlatch::Board::from_code(board).is_some()
+}
+
+fn create_addrlatch(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(AddrLatch::new(spec.addrlatch())?))
+}
+
+/// The one registration table. Adding a family is one row here.
+pub const FAMILIES: &[Family] = &[
+    Family {
+        name: "nrom",
+        owns: nrom_owns,
+        create: create_nrom,
+    },
+    Family {
+        name: "datalatch",
+        owns: latch_owns,
+        create: create_latch,
+    },
+    Family {
+        name: "addrlatch",
+        owns: addrlatch_owns,
+        create: create_addrlatch,
+    },
+];
+
+/// Resolve `spec.board` through the table and construct its state machine.
+pub fn create_board(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    for family in FAMILIES {
+        if (family.owns)(spec.board) {
+            return (family.create)(spec);
+        }
+    }
+    Err(MapperError::BadSpec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(board: u32) -> MapperSpec {
+        MapperSpec {
+            board,
+            mapper_number: board,
+            prg_banks_16k: 2,
+            chr_banks_8k: 1,
+            mirror: 0,
+            battery: 0,
+            ines2: 0,
+            submapper: 0,
+            _pad: 0,
+            wram_size_hdr: 0,
+            bat_wram_hdr: 0,
+            crc32: 0,
+            prg_kb: 0,
+            chr_kb: 0,
+            wram_kb: 0,
+            unif_chrram: 0,
+            split_prg_chip: 0,
+            split_chr_chip: 0,
+            _pad2: 0,
+        }
+    }
+
+    #[test]
+    fn the_table_registers_three_families_in_order() {
+        let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
+        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch"]);
+        assert!((FAMILIES[0].owns)(0));
+        assert!(!(FAMILIES[0].owns)(2));
+        assert!((FAMILIES[1].owns)(2));
+        assert!(!(FAMILIES[1].owns)(0));
+        assert!((FAMILIES[2].owns)(58));
+        assert!(!(FAMILIES[2].owns)(2));
+    }
+
+    #[test]
+    fn create_dispatches_each_family_through_the_table() {
+        let nrom = create_board(&spec(0)).unwrap();
+        assert_eq!(nrom.state_len(), crate::state::SNAPSHOT_LEN);
+        let latch = create_board(&spec(2)).unwrap();
+        assert_eq!(latch.state_len(), crate::boards::latch::STATE_LEN);
+        let addr = create_board(&spec(58)).unwrap();
+        assert_eq!(addr.state_len(), crate::boards::addrlatch::STATE_LEN);
+    }
+
+    #[test]
+    fn an_unclaimed_board_is_a_bad_spec() {
+        assert_eq!(create_board(&spec(99)).err(), Some(MapperError::BadSpec));
+        // NROM still validates its own spec (zero PRG banks).
+        let mut s = spec(0);
+        s.prg_banks_16k = 0;
+        assert_eq!(create_board(&s).err(), Some(MapperError::BadSpec));
+    }
+
+    #[test]
+    fn default_event_and_begin_are_empty_plans() {
+        for board in [0u32, 2, 58] {
+            let mut b = create_board(&spec(board)).unwrap();
+            let mut plan = Plan::new();
+            plan.len = 3;
+            b.event(crate::events::EVENT_HBLANK, 100, 100, &mut plan)
+                .unwrap();
+            assert_eq!(plan.len, 0, "board {board} event plan is empty");
+            plan.len = 3;
+            b.begin(&mut plan).unwrap();
+            assert_eq!(plan.len, 0, "board {board} begin plan is empty");
+        }
+        // The default reset/resync are empty; the families that implement
+        // them (addrlatch reset, latch/addrlatch resync) still emit plans.
+        let mut nrom = create_board(&spec(0)).unwrap();
+        let mut plan = Plan::new();
+        plan.len = 2;
+        nrom.reset(&mut plan).unwrap();
+        assert_eq!(plan.len, 0, "NROM reset plan is empty");
+        plan.len = 2;
+        nrom.resync(&mut plan).unwrap();
+        assert_eq!(plan.len, 0, "NROM resync plan is empty");
+        let mut latch = create_board(&spec(2)).unwrap();
+        plan.len = 2;
+        latch.reset(&mut plan).unwrap();
+        assert_eq!(plan.len, 0, "datalatch reset plan is empty");
+    }
+
+    #[test]
+    fn meta_reports_the_existing_family_fields() {
+        let mut n = create_board(&spec(0)).unwrap();
+        let mn = n.meta();
+        assert!(mn.wram_enabled);
+        assert_eq!(mn.wram_len, 8192);
+        assert_eq!(mn.latche_len, 0);
+        assert!(mn.latche_ptr.is_null());
+        assert!(!mn.bus_conflict);
+
+        let mut l = create_board(&spec(2)).unwrap();
+        let ml = l.meta();
+        assert_eq!(ml.latche_len, 1);
+        assert!(!ml.latche_ptr.is_null());
+        assert_eq!(ml.mapper_number, 2);
+
+        let mut a = create_board(&spec(58)).unwrap();
+        let ma = a.meta();
+        assert_eq!(ma.latche_len, 2);
+        assert!(!ma.latche_ptr.is_null());
+        assert_eq!(ma.mapper_number, 58);
+    }
+
+    #[test]
+    fn no_existing_family_reports_cells() {
+        for board in [0u32, 2, 58] {
+            let mut b = create_board(&spec(board)).unwrap();
+            assert!(b.cells_mut().is_none(), "board {board} has no cells");
+        }
+    }
+}

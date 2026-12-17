@@ -17,11 +17,12 @@
 // mapper_addrlatch_rust.cpp — the addrlatch family (58 / 59 / 60 / 61 / 92)
 // on the Rust backend.
 //
-// Layout of this file:
-//   1. live context
-//   2. the latch write handler and the two custom read handlers
-//   3. init / power / reset / close / state-restore thunks
-//   4. RustAddrLatchCart
+// MMC3 framework expansion P1-e: the shared bridge template lives in
+// src/mapper_rust_bridge.{h,cpp}. This file keeps the family's own parts: the
+// four read handlers, the latch write handler, the engine registration order
+// (WRAM -> LATC -> DIPSW) and the cart wrappers.  The duplicate
+// `addr_latch_read_handler` switch that mirrored the executor's kReads table
+// (and had no callers, P0-verified) was deleted in P1-e.
 //
 // Parity notes (read before changing anything):
 //
@@ -41,6 +42,7 @@
 //   `RAMInitOption`.
 
 #include "mapper_addrlatch_rust.h"
+#include "mapper_rust_bridge.h"
 #include "mapper_rust_exec.h"
 
 #include <cstddef>
@@ -52,24 +54,11 @@
 
 namespace {
 
-// ---------------------------------------------------------------------------
-// 1. Live context
-// ---------------------------------------------------------------------------
-
-int  g_last_plan_len = 0;
-int  g_last_plan_errors = 0;
-
-// The live Rust context, or null.  Owned here: Rust allocated it, we free
-// it — at the NEXT init, mirroring legacy, where the file-scope
-// `WRAM_owner` was reassigned (and the old block freed) on every load.
-MapperCtx* g_ctx = nullptr;
-uint8_t*  g_wram = nullptr;
-uint32_t  g_wram_len = 0;
-// The shared 16-bit latch word.  Rust owns it; C++ reads it (the read
-// handlers) and the savestate loader writes it (the two-byte LATC chunk).
-uint8_t*  g_latche = nullptr;
-// The shared dipswitch byte (mapper 60 only).
-uint8_t*  g_dipswitch = nullptr;
+// The live Rust context and the fields the engine sees. Owned here: Rust
+// allocated it, we free it — at the NEXT init, mirroring legacy, where the
+// file-scope `WRAM_owner` was reassigned (and the old block freed) on every
+// load.
+fceu11::mapper_bridge::BridgeState g_state;
 
 // Forward declarations: the executor installs these handlers, and the
 // handlers themselves are defined further down.
@@ -83,42 +72,38 @@ uint8_t AddrLatchReadUnl43272(uint32_t A);
 // two bytes, host order.
 uint16_t latch_word() noexcept {
     uint16_t v = 0;
-    if (g_latche) {
-        std::memcpy(&v, g_latche, sizeof(v));
+    if (g_state.latche) {
+        std::memcpy(&v, g_state.latche, sizeof(v));
     }
     return v;
 }
 
-// What the shared executor needs to know about this family.  Built per call
-// because `g_wram` changes with every cartridge.
+// The readers this family adds on top of the engine's own.  Id 0 stays
+// CartBR (the executor special-cases it); the open-bus reader is a real
+// table entry because id 0 is taken.  This one table is the single source of
+// truth: the executor Env and the read-handler identity query below both read
+// it (P1-e removed the duplicate switch that used to mirror it).
+const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
+    {FCEUX11_MAPPER_HANDLER_CART_BROB, CartBROB},
+    {FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ, AddrLatchReadBmcd1038},
+    {FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ, AddrLatchReadM59},
+    {FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ, AddrLatchReadM212},
+    {FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ, AddrLatchReadUnl43272},
+};
+const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
+    {FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE, RustAddrLatchWrite},
+};
+
+// What the shared executor needs to know about this family.
 fceu11::mapper_exec::Env make_env() noexcept {
-    // The readers this family adds on top of the engine's own.  Id 0 stays
-    // CartBR (the executor special-cases it); the open-bus reader is a real
-    // table entry because id 0 is taken.
-    static const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
-        {FCEUX11_MAPPER_HANDLER_CART_BROB, CartBROB},
-        {FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ, AddrLatchReadBmcd1038},
-        {FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ, AddrLatchReadM59},
-        {FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ, AddrLatchReadM212},
-        {FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ, AddrLatchReadUnl43272},
-    };
-    static const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
-        {FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE, RustAddrLatchWrite},
-    };
-    fceu11::mapper_exec::Env env;
-    env.tag = "mapper addrlatch rust";
-    env.wram = g_wram;
-    env.reads = kReads;
-    env.n_reads = sizeof(kReads) / sizeof(kReads[0]);
-    env.writes = kWrites;
-    env.n_writes = sizeof(kWrites) / sizeof(kWrites[0]);
-    env.last_plan_len = &g_last_plan_len;
-    env.last_plan_errors = &g_last_plan_errors;
-    return env;
+    return fceu11::mapper_bridge::make_env(
+        g_state, "mapper addrlatch rust", kReads,
+        sizeof(kReads) / sizeof(kReads[0]), kWrites,
+        sizeof(kWrites) / sizeof(kWrites[0]));
 }
 
 // ---------------------------------------------------------------------------
-// 2. The latch write handler and the custom read handlers
+// The latch write handler and the custom read handlers
 // ---------------------------------------------------------------------------
 
 // Legacy `LatchWrite`: `latche = A; WSync();` — the **address** of the
@@ -126,14 +111,14 @@ fceu11::mapper_exec::Env make_env() noexcept {
 // to Rust is therefore zero: this family never reads the bus.
 void RustAddrLatchWrite(uint32_t A, uint8_t V) {
     (void)V;
-    if (!g_ctx) {
+    if (!g_state.ctx) {
         FCEU_PrintError("mapper addrlatch rust: write without a context");
         fceu11::mapper_exec::set_init_failed();
         return;
     }
     Plan plan;
     std::memset(&plan, 0, sizeof(plan));
-    if (fceux11_mapper_write(g_ctx, A, V, 0, &plan) != 0) {
+    if (fceux11_mapper_write(g_state.ctx, A, V, 0, &plan) != 0) {
         FCEU_PrintError("mapper addrlatch rust: write failed");
         fceu11::mapper_exec::set_init_failed();
         return;
@@ -145,7 +130,7 @@ void RustAddrLatchWrite(uint32_t A, uint8_t V) {
 // otherwise.
 uint8_t AddrLatchReadBmcd1038(uint32_t A) {
     if (latch_word() & 0x100) {
-        return g_dipswitch ? *g_dipswitch : 0;
+        return g_state.dipswitch ? *g_state.dipswitch : 0;
     }
     return CartBR(A);
 }
@@ -181,76 +166,41 @@ uint8_t AddrLatchReadUnl43272(uint32_t A) {
 }  // namespace
 
 readfunc fceu11::addr_latch_read_handler(uint8_t id) noexcept {
-    switch (id) {
-    case FCEUX11_MAPPER_HANDLER_CART_BR:
+    // Single source of truth: look the id up in the same kReads table the
+    // executor gets (plus engine id 0). No second switch to drift.
+    if (id == FCEUX11_MAPPER_HANDLER_CART_BR) {
         return CartBR;
-    case FCEUX11_MAPPER_HANDLER_CART_BROB:
-        return CartBROB;
-    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_BMCD1038_READ:
-        return AddrLatchReadBmcd1038;
-    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ:
-        return AddrLatchReadM59;
-    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ:
-        return AddrLatchReadM212;
-    case FCEUX11_MAPPER_HANDLER_ADDRLATCH_UNL43272_READ:
-        return AddrLatchReadUnl43272;
-    default:
-        return nullptr;
     }
+    for (const auto& entry : kReads) {
+        if (entry.id == id) {
+            return entry.fn;
+        }
+    }
+    return nullptr;
 }
 
 // ---------------------------------------------------------------------------
-// 3. Init / power / reset / close / state-restore thunks
+// Init / power / reset / close / state-restore thunks
 // ---------------------------------------------------------------------------
 
 void fceu11::AddrLatchRustReleaseContext() noexcept {
-    if (!g_ctx) return;
-    fceux11_mapper_close(g_ctx);
-    g_ctx = nullptr;
-    g_wram = nullptr;
-    g_wram_len = 0;
-    g_latche = nullptr;
-    g_dipswitch = nullptr;
+    mapper_bridge::release(g_state);
 }
 
 void fceu11::AddrLatchRustInit(CartInfo* info, uint32_t board) {
     // Release the previous context: the Rust path owns its own WRAM, and the
     // old block is freed here at the next init — the same timing legacy had
     // when `Latch_Init` reassigned `WRAM_owner`.
-    AddrLatchRustReleaseContext();
+    mapper_bridge::release(g_state);
 
-    MapperSpec spec;
-    std::memset(&spec, 0, sizeof(spec));
-    spec.board = board;   // the unified ABI dispatches on this once, in create
-    spec.mapper_number = static_cast<uint32_t>(info->mapper_number);
-    spec.mirror = static_cast<uint32_t>(info->mirror);
-    spec.battery = info->battery ? 1 : 0;
-    spec.ines2 = info->ines2 ? 1 : 0;
-    spec.submapper = static_cast<uint8_t>(info->submapper);
-    spec.wram_size_hdr = info->wram_size;
-    spec.bat_wram_hdr = info->battery_wram_size;
-
-    if (fceu11::mapper_exec::test_inject_init_failure(board)) {
-        FCEU_PrintError("mapper %u: injected init failure (test probe)",
-                        static_cast<unsigned>(board));
-        fceu11::mapper_exec::set_init_failed();
-        return;
-    }
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
 
     MapperInit init;
     std::memset(&init, 0, sizeof(init));
-    const int rc = fceux11_mapper_create(&spec, &init);
-    if (rc != 0) {
-        FCEU_PrintError("mapper %u: rust addrlatch create failed (%d)",
-                        static_cast<unsigned>(board), rc);
-        fceu11::mapper_exec::set_init_failed();
+    if (!mapper_bridge::create_context(g_state, spec, "mapper addrlatch rust",
+                                       &init)) {
         return;
     }
-    g_ctx = init.ctx;
-    g_wram = init.wram;
-    g_wram_len = init.wram_len;
-    g_latche = init.latche_ptr;
-    g_dipswitch = init.dipswitch_ptr;
 
     // --- engine registration, in legacy's order -------------------------
     //
@@ -263,18 +213,20 @@ void fceu11::AddrLatchRustInit(CartInfo* info, uint32_t board) {
     if (init.wram_enabled) {
         // The fill pattern is this side's business: FCEU_MemoryRand is what
         // legacy's FCEU_gmalloc ran, and it depends on RAMInitOption.
-        FCEU_MemoryRand(g_wram, g_wram_len, true);
-        SetupCartPRGMapping(0x10, g_wram, g_wram_len, 1);
+        FCEU_MemoryRand(g_state.wram, g_state.wram_len, true);
+        SetupCartPRGMapping(0x10, g_state.wram, g_state.wram_len, 1);
         if (info->battery) {
-            info->addSaveGameBuf(g_wram, g_wram_len);
+            info->addSaveGameBuf(g_state.wram, g_state.wram_len);
         }
-        AddExState(g_wram, g_wram_len, 0, "WRAM");
+        AddExState(g_state.wram, g_state.wram_len, 0, "WRAM");
     }
+    // Generic per-context cells (P1-b); empty for the addrlatch family today.
+    mapper_bridge::register_cells(init);
     // The "LATC" tag is two bytes wide here (a 16-bit latch).
-    AddExState(g_latche, init.latche_len, 0, "LATC");
+    AddExState(g_state.latche, init.latche_len, 0, "LATC");
     // Mapper 60 owns a dipswitch byte; the other boards do not.
-    if (g_dipswitch) {
-        AddExState(g_dipswitch, 1, 0, "DIPSW");
+    if (g_state.dipswitch) {
+        AddExState(g_state.dipswitch, 1, 0, "DIPSW");
     }
 
     info->Power = AddrLatchRustPower;
@@ -284,35 +236,11 @@ void fceu11::AddrLatchRustInit(CartInfo* info, uint32_t board) {
 }
 
 void fceu11::AddrLatchRustPower(void) {
-    if (!g_ctx) {
-        FCEU_PrintError("mapper addrlatch rust: power without a context");
-        fceu11::mapper_exec::set_init_failed();
-        return;
-    }
-    Plan plan;
-    std::memset(&plan, 0, sizeof(plan));
-    if (fceux11_mapper_power(g_ctx, &plan) != 0) {
-        FCEU_PrintError("mapper addrlatch rust: power failed");
-        fceu11::mapper_exec::set_init_failed();
-        return;
-    }
-    fceu11::mapper_exec::apply_plan(plan, make_env());
+    mapper_bridge::apply_power(g_state, "mapper addrlatch rust", make_env());
 }
 
 void fceu11::AddrLatchRustReset(void) {
-    if (!g_ctx) {
-        FCEU_PrintError("mapper addrlatch rust: reset without a context");
-        fceu11::mapper_exec::set_init_failed();
-        return;
-    }
-    Plan plan;
-    std::memset(&plan, 0, sizeof(plan));
-    if (fceux11_mapper_reset(g_ctx, &plan) != 0) {
-        FCEU_PrintError("mapper addrlatch rust: reset failed");
-        fceu11::mapper_exec::set_init_failed();
-        return;
-    }
-    fceu11::mapper_exec::apply_plan(plan, make_env());
+    mapper_bridge::apply_reset(g_state, "mapper addrlatch rust", make_env());
 }
 
 void fceu11::AddrLatchRustClose(void) {
@@ -330,19 +258,11 @@ void fceu11::AddrLatchRustClose(void) {
 
 void fceu11::AddrLatchRustStateRestore(int version) {
     (void)version;
-    if (!g_ctx) return;
-    Plan plan;
-    std::memset(&plan, 0, sizeof(plan));
-    if (fceux11_mapper_resync(g_ctx, &plan) != 0) {
-        FCEU_PrintError("mapper addrlatch rust: resync failed");
-        fceu11::mapper_exec::set_init_failed();
-        return;
-    }
-    fceu11::mapper_exec::apply_plan(plan, make_env());
+    mapper_bridge::apply_resync(g_state, "mapper addrlatch rust", make_env());
 }
 
 // ---------------------------------------------------------------------------
-// 4. RustAddrLatchCart
+// RustAddrLatchCart
 // ---------------------------------------------------------------------------
 
 namespace fceu11 {
@@ -356,21 +276,7 @@ std::vector<uint8_t> RustAddrLatchCart::save_mapper_state() const noexcept {
     // family owns its own state shape.  The A-class goldens
     // (tests/fixtures/golden_mapper/mapper58.bin and its four siblings) pin
     // it byte for byte.
-    //
-    // An empty body (not a short one) on failure: a short body would compare
-    // equal to a truncated golden file and hide a difference.
-    std::vector<uint8_t> out;
-    if (!g_ctx) return out;
-    out.resize(16);
-    const uint32_t n = fceux11_mapper_snapshot(g_ctx, out.data(), 16);
-    if (n != 16) {
-        FCEU_PrintError("mapper addrlatch rust: snapshot failed (%u)",
-                        static_cast<unsigned>(n));
-        out.clear();
-    } else {
-        out.resize(n);
-    }
-    return out;
+    return mapper_bridge::snapshot_exact(g_state, "mapper addrlatch rust", 16);
 }
 
 }  // namespace fceu11

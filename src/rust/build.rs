@@ -283,6 +283,13 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_OP_SETCHR8R 14\n");
     // addrlatch P1-e (D5): the CHR write-protection switch mapper 227 needs.
     output.push_str("#define FCEUX11_MAPPER_OP_SET_CHR_MAPPING_WRITABLE 15\n");
+    // MMC3 framework expansion P1-a: four mapping kinds + two IRQ-line ops.
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR1R 16\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR2 17\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR4R 18\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETPRG4R 19\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_IRQ_BEGIN 20\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_IRQ_END 21\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BR 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BW 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_LATCH_WRITE 1\n");
@@ -294,7 +301,22 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_M59_READ 19\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_M212_READ 20\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE 21\n");
-    output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 16\n\n");
+    // MMC3 framework expansion P1-a / P1-d: ANull read handler (mapper 49),
+    // plan capacity (Q3 = a) and ABI revision.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_ANULL 22\n");
+    output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
+    output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 5\n");
+    // P1-d events and hook variant ids.
+    output.push_str("#define FCEUX11_MAPPER_EVENT_HBLANK 1\n");
+    output.push_str("#define FCEUX11_MAPPER_EVENT_PPU_CHR_READ 2\n");
+    output.push_str("#define FCEUX11_MAPPER_HOOK_HB_NORMAL 0\n");
+    output.push_str("#define FCEUX11_MAPPER_HOOK_HB_KICKMASTER 1\n");
+    output.push_str("#define FCEUX11_MAPPER_HOOK_HB_PALSTARWARS 2\n");
+    // P1-b process-level cells and the per-context cell table cap.
+    output.push_str("#define FCEUX11_MAPPER_PROCESS_CELL_MMC3OPTS 0\n");
+    output.push_str("#define FCEUX11_MAPPER_PROCESS_CELL_ISREVB 1\n");
+    output.push_str("#define FCEUX11_MAPPER_PROCESS_CELL_COUNT 2\n");
+    output.push_str("#define FCEUX11_MAPPER_MAX_CELLS 24\n\n");
     if !mapper_body.is_empty() && !f11qa_body.is_empty() {
         output.push('\n');
     }

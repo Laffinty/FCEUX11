@@ -45,47 +45,59 @@
 //! not idempotent. The C++ NROM bridge does not call either phase, so the
 //! lifecycle is byte-for-byte what it was before the ABI was unified.
 
-use crate::boards::addrlatch::AddrLatch;
-use crate::boards::latch::{Latch, STATE_LEN, WRAM_SIZE as LATCH_WRAM_SIZE};
-use crate::boards::nrom::{Nrom, WRAM_SIZE as NROM_WRAM_SIZE};
 use crate::core::{MapperError, MapperSpec};
+use crate::dispatch::{create_board, MapperBoard};
 use crate::dipswitch::Dipswitch;
+use crate::events;
 use crate::plan::Plan;
-use crate::state::SNAPSHOT_LEN;
+use crate::state_cells::{process_cell, MapperCell};
 use crate::ABI_REVISION;
-
-/// The cartridge behind a context, whichever family it belongs to.
-enum Board {
-    Nrom(Nrom),
-    Latch(Latch),
-    AddrLatch(AddrLatch),
-}
 
 /// Opaque to C++. The layout is private so nothing on the other side can
 /// depend on it.
 pub struct MapperCtx {
-    inner: Option<Board>,
+    /// The board state machine. Rev 5 dispatches through the family table
+    /// (`crate::dispatch`), so this is one trait object rather than an enum
+    /// with a match arm per family.
+    inner: Option<Box<dyn MapperBoard>>,
     /// The shared one-byte dipswitch, when the board has one.
     ///
     /// Its address is stable for the life of the context: the read handler
     /// reads it and the savestate loader writes it directly, so it lives in
     /// its own heap cell rather than inside the context struct.
     dipswitch: Option<Dipswitch>,
+    /// The contiguous FFI cell table built at `create`, kept alive so the
+    /// `MapperInit::cells` pointer stays valid for the context lifetime.
+    cell_table: Option<Box<[MapperCell]>>,
 }
 
 impl MapperCtx {
-    fn new(board: Board) -> Self {
+    fn new(board: Box<dyn MapperBoard>) -> Self {
         Self {
             inner: Some(board),
             dipswitch: None,
+            cell_table: None,
         }
     }
 
     /// A context whose board owns a dipswitch byte.
-    fn with_dipswitch(board: Board, dipswitch: Option<Dipswitch>) -> Self {
+    fn with_dipswitch(board: Box<dyn MapperBoard>, dipswitch: Option<Dipswitch>) -> Self {
         Self {
             inner: Some(board),
             dipswitch,
+            cell_table: None,
+        }
+    }
+
+    fn with_table(
+        board: Box<dyn MapperBoard>,
+        dipswitch: Option<Dipswitch>,
+        cell_table: Option<Box<[MapperCell]>>,
+    ) -> Self {
+        Self {
+            inner: Some(board),
+            dipswitch,
+            cell_table,
         }
     }
 
@@ -103,12 +115,12 @@ impl MapperCtx {
         self.inner = None;
     }
 
-    fn board(&self) -> Result<&Board, MapperError> {
-        self.inner.as_ref().ok_or(MapperError::BadState)
+    fn board(&self) -> Result<&(dyn MapperBoard + 'static), MapperError> {
+        self.inner.as_deref().ok_or(MapperError::BadState)
     }
 
-    fn board_mut(&mut self) -> Result<&mut Board, MapperError> {
-        self.inner.as_mut().ok_or(MapperError::BadState)
+    fn board_mut(&mut self) -> Result<&mut (dyn MapperBoard + 'static), MapperError> {
+        self.inner.as_deref_mut().ok_or(MapperError::BadState)
     }
 }
 
@@ -142,6 +154,13 @@ pub struct MapperInit {
     pub _pad: u8,
     /// The board's mapper number.
     pub mapper_number: u32,
+    /// Optional per-context state cells (P1-b). Null when `cell_count == 0`.
+    /// Each entry is `{ptr, len, tag}`; C++ registers it with
+    /// `AddExState(ptr, len, 0, tag)` in array order.
+    pub cells: *const MapperCell,
+    /// Number of entries in `cells` (0..=MAX_CELLS).
+    pub cell_count: u32,
+    pub _pad2: u32,
 }
 
 impl Default for MapperInit {
@@ -158,6 +177,9 @@ impl Default for MapperInit {
             battery: 0,
             _pad: 0,
             mapper_number: 0,
+            cells: std::ptr::null(),
+            cell_count: 0,
+            _pad2: 0,
         }
     }
 }
@@ -191,80 +213,51 @@ pub unsafe extern "C" fn fceux11_mapper_create(
     let out = unsafe { &mut *out };
     *out = MapperInit::default();
 
-    // The one place the board id is looked at. 0 is NROM; anything else goes
-    // to the datalatch family, which rejects the codes it does not know.
-    let board = if spec.board == 0 {
-        match Nrom::new(spec.nrom()) {
-            Ok(nrom) => Board::Nrom(nrom),
-            Err(e) => return e.code(),
-        }
-    } else {
-        // Two families share the Latch_Init shape: the datalatch family
-        // (boards 2 / 3 / 7 / 13 and the 26 boards P3 added) and the
-        // addrlatch family (P2's A class). The datalatch family is asked
-        // first because it owns the lower board codes; a code neither family
-        // knows stays a bad spec.
-        match Latch::new(spec.latch()) {
-            Ok(latch) => Board::Latch(latch),
-            Err(e) => match AddrLatch::new(spec.addrlatch()) {
-                Ok(addrlatch) => Board::AddrLatch(addrlatch),
-                Err(_) => return e.code(),
-            },
-        }
+    // The one place the board id is looked at (rev 5: the family table in
+    // `dispatch.rs`, so adding a family does not touch this function).
+    let mut board = match create_board(&spec) {
+        Ok(board) => board,
+        Err(e) => return e.code(),
     };
+
+    // Build the per-context cell table before moving the board into the
+    // context, so the FFI array and each cell's bytes keep stable addresses.
+    let table: Box<[MapperCell]> = match board.cells_mut() {
+        Some(cells) => cells.build_ffi(),
+        None => Box::new([]),
+    };
+    let cell_ptr = if table.is_empty() {
+        std::ptr::null()
+    } else {
+        table.as_ptr()
+    };
+    let cell_count = table.len() as u32;
 
     // The context-level dipswitch seam is empty today: the addrlatch boards
     // own their cell and report it through the board-level pointer below.
     let dipswitch = crate::dipswitch::board_dipswitch(spec.board);
+    let cell_table = if table.is_empty() { None } else { Some(table) };
 
-    let ctx = Box::into_raw(Box::new(MapperCtx::with_dipswitch(board, dipswitch)));
+    let ctx = Box::into_raw(Box::new(MapperCtx::with_table(board, dipswitch, cell_table)));
     // SAFETY: `ctx` was just created from a `Box` and is uniquely owned here.
     let inner = unsafe { &mut *ctx };
-    let board = match inner.inner.as_mut() {
-        Some(b) => b,
-        None => return MapperError::BadState.code(),
+    let meta = match inner.board_mut() {
+        Ok(board) => board.meta(),
+        Err(e) => return e.code(),
     };
 
     out.ctx = ctx;
-    match board {
-        Board::Nrom(nrom) => {
-            out.wram = nrom.wram_ptr();
-            out.wram_len = NROM_WRAM_SIZE as u32;
-            out.wram_enabled = 1;
-            out.battery = u8::from(nrom.has_battery());
-            out.mapper_number = nrom.spec().mapper_number;
-        }
-        Board::Latch(latch) => {
-            out.wram = latch.wram_ptr();
-            out.wram_len = if latch.has_wram() {
-                LATCH_WRAM_SIZE as u32
-            } else {
-                0
-            };
-            out.latche_ptr = latch.latche_ptr();
-            // The datalatch family's latch is one byte; addrlatch (P2+) reports 2.
-            out.latche_len = 1;
-            // No datalatch board exposes a dipswitch; addrlatch (P3) will.
-            out.dipswitch_ptr = std::ptr::null_mut();
-            out.bus_conflict = u8::from(latch.bus_conflict());
-            out.wram_enabled = u8::from(latch.has_wram());
-            out.battery = u8::from(latch.has_battery());
-            out.mapper_number = latch.board().mapper_number();
-        }
-        Board::AddrLatch(addrlatch) => {
-            out.wram = addrlatch.wram_ptr();
-            out.wram_len = addrlatch.wram_len();
-            out.latche_ptr = addrlatch.latche_ptr();
-            // The addrlatch family latches 16 bits, so the LATC ex-state is
-            // two bytes wide.
-            out.latche_len = 2;
-            out.dipswitch_ptr = addrlatch.dipswitch_ptr();
-            out.bus_conflict = 0;
-            out.wram_enabled = u8::from(addrlatch.has_wram());
-            out.battery = u8::from(addrlatch.has_battery());
-            out.mapper_number = addrlatch.board().mapper_number();
-        }
-    }
+    out.wram = meta.wram;
+    out.wram_len = meta.wram_len;
+    out.wram_enabled = u8::from(meta.wram_enabled);
+    out.battery = u8::from(meta.battery);
+    out.mapper_number = meta.mapper_number;
+    out.latche_ptr = meta.latche_ptr;
+    out.latche_len = meta.latche_len;
+    out.dipswitch_ptr = meta.dipswitch_ptr;
+    out.bus_conflict = u8::from(meta.bus_conflict);
+    out.cells = cell_ptr;
+    out.cell_count = cell_count;
     // The shared dipswitch byte.  A board that owns a cell (the addrlatch
     // family's mapper 60) reported it above; the context slot is the generic
     // seam for the boards that do not own one.
@@ -290,22 +283,10 @@ pub unsafe extern "C" fn fceux11_mapper_begin(ctx: *mut MapperCtx, plan: *mut Pl
     let ctx = unsafe { &*ctx };
     let plan = unsafe { &mut *plan };
     match ctx.board() {
-        Ok(Board::Latch(latch)) => match latch.begin(plan) {
+        Ok(board) => match board.begin(plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
-        // NROM has no init phase: its `power` plan already contains every bus
-        // effect it ever produces.
-        Ok(Board::Nrom(_)) => {
-            plan.clear();
-            0
-        }
-        // The addrlatch family has no init-phase bus effect either: legacy
-        // `Latch_Init` has no iNES 2.0 branch.
-        Ok(Board::AddrLatch(_)) => {
-            plan.clear();
-            0
-        }
         Err(e) => e.code(),
     }
 }
@@ -323,15 +304,7 @@ pub unsafe extern "C" fn fceux11_mapper_power(ctx: *mut MapperCtx, plan: *mut Pl
     let ctx = unsafe { &mut *ctx };
     let plan = unsafe { &mut *plan };
     match ctx.board_mut() {
-        Ok(Board::Nrom(nrom)) => match nrom.power(plan) {
-            Ok(()) => 0,
-            Err(e) => e.code(),
-        },
-        Ok(Board::Latch(latch)) => match latch.power(plan) {
-            Ok(()) => 0,
-            Err(e) => e.code(),
-        },
-        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.power(plan) {
+        Ok(board) => match board.power(plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
@@ -362,16 +335,7 @@ pub unsafe extern "C" fn fceux11_mapper_write(
     let ctx = unsafe { &mut *ctx };
     let plan = unsafe { &mut *plan };
     match ctx.board_mut() {
-        // NROM has no registers, so the plan always comes back empty.
-        Ok(Board::Nrom(nrom)) => match nrom.write(addr, val, plan) {
-            Ok(()) => 0,
-            Err(e) => e.code(),
-        },
-        Ok(Board::Latch(latch)) => match latch.write(addr, val, bus_value, plan) {
-            Ok(()) => 0,
-            Err(e) => e.code(),
-        },
-        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.write(addr, val, bus_value, plan) {
+        Ok(board) => match board.write(addr, val, bus_value, plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
@@ -396,18 +360,10 @@ pub unsafe extern "C" fn fceux11_mapper_resync(ctx: *mut MapperCtx, plan: *mut P
     let ctx = unsafe { &*ctx };
     let plan = unsafe { &mut *plan };
     match ctx.board() {
-        Ok(Board::Latch(latch)) => match latch.resync(plan) {
+        Ok(board) => match board.resync(plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
-        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.resync(plan) {
-            Ok(()) => 0,
-            Err(e) => e.code(),
-        },
-        Ok(Board::Nrom(_)) => {
-            plan.clear();
-            0
-        }
         Err(e) => e.code(),
     }
 }
@@ -430,16 +386,71 @@ pub unsafe extern "C" fn fceux11_mapper_reset(ctx: *mut MapperCtx, plan: *mut Pl
     let ctx = unsafe { &mut *ctx };
     let plan = unsafe { &mut *plan };
     match ctx.board_mut() {
-        Ok(Board::Nrom(_)) | Ok(Board::Latch(_)) => {
-            plan.clear();
-            0
-        }
-        Ok(Board::AddrLatch(addrlatch)) => match addrlatch.reset(plan) {
+        Ok(board) => match board.reset(plan) {
             Ok(()) => 0,
             Err(e) => e.code(),
         },
         Err(e) => e.code(),
     }
+}
+
+/// Deliver a timer / PPU event into the mapper (MMC3 framework expansion
+/// P1-d, r3 = a).
+///
+/// `kind` is one of the kinds in `crate::events` (1 = HBlank with `a` =
+/// scanline, `b` = scanline_ref; 2 = PpuChrRead with `a` = A & 0x1FFF).
+/// An unknown kind is a hard error (BadSpec), never an ignored event.
+/// Families with no timed behaviour return 0 with an empty plan.
+///
+/// The channel is one-way: C++ forwards events and applies the returned plan;
+/// Rust can only request engine effects (including IRQ lines) through ops.
+///
+/// # Safety
+/// Same contract as [`fceux11_mapper_begin`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_event(
+    ctx: *mut MapperCtx,
+    kind: u32,
+    a: u32,
+    b: u32,
+    plan: *mut Plan,
+) -> i32 {
+    if ctx.is_null() || plan.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    if !events::is_known_event_kind(kind) {
+        return MapperError::BadSpec.code();
+    }
+    // SAFETY: null-checked above; the caller owns a live context and plan.
+    let ctx = unsafe { &mut *ctx };
+    let plan = unsafe { &mut *plan };
+    match ctx.board_mut() {
+        Ok(board) => match board.event(kind, a, b, plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        Err(e) => e.code(),
+    }
+}
+
+/// Address and byte length of a process-level cell (P1-b, Q5 = a).
+///
+/// `id` is `FCEUX11_MAPPER_PROCESS_CELL_MMC3OPTS` (1 byte, initial 0) or
+/// `FCEUX11_MAPPER_PROCESS_CELL_ISREVB` (4 bytes, initial 1). The address is
+/// process-global and stable for the life of the process; it is never freed by
+/// `fceux11_mapper_close` and is **not** registered as ex-state. Unknown ids
+/// return null and write 0 to `out_len`.
+///
+/// # Safety
+/// `out_len` may be null; when non-null it must point to a writable `u32`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_process_cell(id: u32, out_len: *mut u32) -> *mut u8 {
+    let (ptr, len) = process_cell(id);
+    if !out_len.is_null() {
+        // SAFETY: the caller guarantees `out_len` is writable.
+        unsafe { *out_len = len };
+    }
+    ptr
 }
 
 /// Write the state body: 16 bytes for NROM, 17 for the datalatch family.
@@ -464,9 +475,7 @@ pub unsafe extern "C" fn fceux11_mapper_snapshot(
     // 17 for every other latch board, 16 for NROM), so it has to be known
     // before the destination slice is built.
     let need = match ctx.board() {
-        Ok(Board::Nrom(_)) => SNAPSHOT_LEN,
-        Ok(Board::Latch(latch)) => latch.state_len(),
-        Ok(Board::AddrLatch(addrlatch)) => addrlatch.state_len(),
+        Ok(board) => board.state_len(),
         Err(_) => return 0,
     };
     if (cap as usize) < need {
@@ -476,9 +485,7 @@ pub unsafe extern "C" fn fceux11_mapper_snapshot(
     // and the caller guarantees `dst` covers it.
     let dst = unsafe { std::slice::from_raw_parts_mut(dst, cap as usize) };
     match ctx.board() {
-        Ok(Board::Nrom(nrom)) => nrom.snapshot(dst).unwrap_or(0) as u32,
-        Ok(Board::Latch(latch)) => latch.snapshot(dst).unwrap_or(0) as u32,
-        Ok(Board::AddrLatch(addrlatch)) => addrlatch.snapshot(dst).unwrap_or(0) as u32,
+        Ok(board) => board.snapshot(dst).unwrap_or(0) as u32,
         Err(_) => 0,
     }
 }
@@ -503,6 +510,8 @@ pub unsafe extern "C" fn fceux11_mapper_close(ctx: *mut MapperCtx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::boards::latch::STATE_LEN;
+    use crate::boards::nrom::Nrom;
 
     fn nrom_spec() -> MapperSpec {
         MapperSpec {
@@ -517,6 +526,14 @@ mod tests {
             _pad: 0,
             wram_size_hdr: 0,
             bat_wram_hdr: 0,
+            crc32: 0,
+            prg_kb: 0,
+            chr_kb: 0,
+            wram_kb: 0,
+            unif_chrram: 0,
+            split_prg_chip: 0,
+            split_chr_chip: 0,
+            _pad2: 0,
         }
     }
 
@@ -533,6 +550,14 @@ mod tests {
             _pad: 0,
             wram_size_hdr: 0,
             bat_wram_hdr: 0,
+            crc32: 0,
+            prg_kb: 0,
+            chr_kb: 0,
+            wram_kb: 0,
+            unif_chrram: 0,
+            split_prg_chip: 0,
+            split_chr_chip: 0,
+            _pad2: 0,
         }
     }
 
@@ -687,7 +712,7 @@ mod tests {
 
     #[test]
     fn reset_on_a_closed_context_returns_bad_state() {
-        let mut ctx = MapperCtx::new(Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()));
+        let mut ctx = MapperCtx::new(Box::new(Nrom::new(nrom_spec().nrom()).unwrap()));
         ctx.close();
         let mut plan = Plan::new();
         assert_eq!(
@@ -737,7 +762,7 @@ mod tests {
 
     #[test]
     fn close_is_idempotent_on_the_safe_wrapper() {
-        let mut ctx = MapperCtx::new(Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()));
+        let mut ctx = MapperCtx::new(Box::new(Nrom::new(nrom_spec().nrom()).unwrap()));
         ctx.close();
         assert!(ctx.board().is_err());
         ctx.close();
@@ -746,7 +771,7 @@ mod tests {
 
     #[test]
     fn a_closed_context_refuses_power() {
-        let mut ctx = MapperCtx::new(Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()));
+        let mut ctx = MapperCtx::new(Box::new(Nrom::new(nrom_spec().nrom()).unwrap()));
         ctx.close();
         let mut plan = Plan::new();
         assert_eq!(
@@ -930,7 +955,7 @@ mod tests {
     #[test]
     fn a_context_with_a_dipswitch_reports_its_address() {
         let mut ctx = MapperCtx::with_dipswitch(
-            Board::Nrom(Nrom::new(nrom_spec().nrom()).unwrap()),
+            Box::new(Nrom::new(nrom_spec().nrom()).unwrap()),
             Some(Dipswitch::new(0x11)),
         );
         let ptr = ctx.dipswitch_ptr();
@@ -959,7 +984,7 @@ mod tests {
         // padding surprise would silently misalign every field. The same
         // offsets are pinned by a C++ static_assert in
         // `src/mapper_latch_rust.cpp`.
-        assert_eq!(std::mem::size_of::<MapperInit>(), 48);
+        assert_eq!(std::mem::size_of::<MapperInit>(), 64);
         assert_eq!(std::mem::align_of::<MapperInit>(), 8);
         assert_eq!(std::mem::offset_of!(MapperInit, ctx), 0);
         assert_eq!(std::mem::offset_of!(MapperInit, wram), 8);
@@ -969,5 +994,98 @@ mod tests {
         assert_eq!(std::mem::offset_of!(MapperInit, dipswitch_ptr), 32);
         assert_eq!(std::mem::offset_of!(MapperInit, bus_conflict), 40);
         assert_eq!(std::mem::offset_of!(MapperInit, mapper_number), 44);
+        // Rev 5 (P1-b): the generic cells table.
+        assert_eq!(std::mem::offset_of!(MapperInit, cells), 48);
+        assert_eq!(std::mem::offset_of!(MapperInit, cell_count), 56);
+        assert_eq!(std::mem::offset_of!(MapperInit, _pad2), 60);
+    }
+
+    #[test]
+    fn existing_families_report_no_cells() {
+        for board in [0u32, 2, 58] {
+            let mut s = latch_spec(board);
+            if board == 0 {
+                s = nrom_spec();
+            }
+            let mut init = MapperInit::default();
+            assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+            assert!(init.cells.is_null(), "board {board} cells pointer");
+            assert_eq!(init.cell_count, 0, "board {board} cell count");
+            unsafe { fceux11_mapper_close(init.ctx) };
+        }
+    }
+
+    #[test]
+    fn event_returns_empty_plans_for_existing_families() {
+        for board in [0u32, 2, 58] {
+            let s = if board == 0 {
+                nrom_spec()
+            } else {
+                latch_spec(board)
+            };
+            let mut init = MapperInit::default();
+            assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+            for kind in [crate::events::EVENT_HBLANK, crate::events::EVENT_PPU_CHR_READ] {
+                let mut plan = Plan::new();
+                plan.len = 4;
+                assert_eq!(
+                    unsafe { fceux11_mapper_event(init.ctx, kind, 0x100, 0x200, &mut plan) },
+                    0,
+                    "board {board} accepts event kind {kind}"
+                );
+                assert_eq!(plan.len, 0, "board {board} event plan is empty");
+            }
+            let mut plan = Plan::new();
+            assert_eq!(
+                unsafe { fceux11_mapper_event(init.ctx, 99, 0, 0, &mut plan) },
+                MapperError::BadSpec.code(),
+                "an unknown event kind is a hard error"
+            );
+            assert_eq!(
+                unsafe { fceux11_mapper_event(std::ptr::null_mut(), 1, 0, 0, &mut plan) },
+                MapperError::NullPointer.code()
+            );
+            assert_eq!(
+                unsafe { fceux11_mapper_event(init.ctx, 1, 0, 0, std::ptr::null_mut()) },
+                MapperError::NullPointer.code()
+            );
+            unsafe { fceux11_mapper_close(init.ctx) };
+        }
+    }
+
+    #[test]
+    fn process_cell_abi_is_process_global_and_stable() {
+        let mut len = 0u32;
+        let opts = unsafe { fceux11_mapper_process_cell(crate::state_cells::PROCESS_CELL_MMC3OPTS, &mut len) };
+        assert!(!opts.is_null());
+        assert_eq!(len, 1);
+        let mut len = 0u32;
+        let rev = unsafe { fceux11_mapper_process_cell(crate::state_cells::PROCESS_CELL_ISREVB, &mut len) };
+        assert!(!rev.is_null());
+        assert_eq!(len, 4);
+        // Unknown id: null pointer and zero length.
+        let mut len = 7u32;
+        let bad = unsafe { fceux11_mapper_process_cell(99, &mut len) };
+        assert!(bad.is_null());
+        assert_eq!(len, 0);
+        // Null out_len is tolerated.
+        assert_eq!(
+            unsafe { fceux11_mapper_process_cell(crate::state_cells::PROCESS_CELL_MMC3OPTS, std::ptr::null_mut()) },
+            opts
+        );
+        // Create/close a context: the process-cell addresses do not change and
+        // do not depend on any context.
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        assert_eq!(
+            unsafe { fceux11_mapper_process_cell(crate::state_cells::PROCESS_CELL_MMC3OPTS, &mut len) },
+            opts
+        );
+        unsafe { fceux11_mapper_close(init.ctx) };
+        assert_eq!(
+            unsafe { fceux11_mapper_process_cell(crate::state_cells::PROCESS_CELL_ISREVB, &mut len) },
+            rev
+        );
     }
 }

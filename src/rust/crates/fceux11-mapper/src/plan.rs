@@ -15,7 +15,7 @@
 /// NROM needs 8. The bound exists so a plan is a fixed-size `#[repr(C)]`
 /// value the C++ side can hold on its stack with no allocation and no
 /// lifetime question.
-pub const MAX_PLAN_OPS: usize = 16;
+pub const MAX_PLAN_OPS: usize = 32;
 
 /// Op kinds. Values are part of the ABI (see module docs).
 #[repr(u8)]
@@ -65,6 +65,22 @@ pub enum OpKind {
     /// battery flag — the one engine call the family needs that the existing
     /// op table cannot express.
     SetChrMappingWritable = 15,
+    /// `setchr1r(aux /*chip*/, a /*addr*/, b /*bank*/)`
+    ///
+    /// MMC3 framework expansion P1-a (Q3/Q4 = a): the four mapping kinds the
+    /// MMC3 family needs that the 15-kind table could not express.
+    SetChr1r = 16,
+    /// `setchr2(a /*addr*/, b /*bank*/)`
+    SetChr2 = 17,
+    /// `setchr4r(aux /*chip*/, a /*addr*/, b /*bank*/)`
+    SetChr4r = 18,
+    /// `setprg4r(aux /*chip*/, a /*addr*/, b /*bank*/)`
+    SetPrg4r = 19,
+    /// `X6502_IRQBegin(aux)` — Rust asks the C++ executor to assert an IRQ
+    /// line; it never calls the CPU directly (r3 = a: event channel in Rust).
+    IrqBegin = 20,
+    /// `X6502_IRQEnd(aux)`
+    IrqEnd = 21,
 }
 
 /// Handler id for the shared C++ `CartBR` read handler.
@@ -111,6 +127,13 @@ pub const HANDLER_ADDRLATCH_M59_READ: u8 = 19;
 /// Handler id for mapper 212's read handler.
 pub const HANDLER_ADDRLATCH_M212_READ: u8 = 20;
 
+/// Handler id for the engine's `ANull` open-bus read handler.
+///
+/// Mapper 49 installs it with `SetReadHandler(0x6000, 0x7FFF, 0)` (legacy
+/// `fceu.cpp` turns a null function into `ANull`).  Additive: the 16+ segment
+/// keeps every earlier id frozen.
+pub const HANDLER_ANULL: u8 = 22;
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -149,7 +172,7 @@ impl PlanOp {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub len: u32,
-    pub ops: [PlanOp; 16],
+    pub ops: [PlanOp; 32],
 }
 
 /// A plan was full. Returned instead of truncating: a silently dropped op is
@@ -256,6 +279,14 @@ mod tests {
         assert_eq!(OpKind::SetChr8r as u8, 14);
         // addrlatch P1-e: the 15th kind.
         assert_eq!(OpKind::SetChrMappingWritable as u8, 15);
+        // MMC3 framework expansion P1-a: kinds 16..=21 (four mapping ops and
+        // the two IRQ-line ops). Numbering only ever grows.
+        assert_eq!(OpKind::SetChr1r as u8, 16);
+        assert_eq!(OpKind::SetChr2 as u8, 17);
+        assert_eq!(OpKind::SetChr4r as u8, 18);
+        assert_eq!(OpKind::SetPrg4r as u8, 19);
+        assert_eq!(OpKind::IrqBegin as u8, 20);
+        assert_eq!(OpKind::IrqEnd as u8, 21);
     }
 
     /// The kinds must be exactly 1..=N with no gaps and no duplicates.
@@ -281,31 +312,50 @@ mod tests {
             OpKind::CheatRam,
             OpKind::SetChr8r,
             OpKind::SetChrMappingWritable,
+            OpKind::SetChr1r,
+            OpKind::SetChr2,
+            OpKind::SetChr4r,
+            OpKind::SetPrg4r,
+            OpKind::IrqBegin,
+            OpKind::IrqEnd,
         ];
         let mut seen: Vec<u8> = all.iter().map(|k| *k as u8).collect();
         seen.sort_unstable();
-        assert_eq!(seen, (1u8..=15).collect::<Vec<u8>>());
+        assert_eq!(seen, (1u8..=21).collect::<Vec<u8>>());
     }
 
-    /// `MAX_PLAN_OPS` headroom, rechecked after 前置 A added a kind.
+    /// `MAX_PLAN_OPS` headroom (MMC3 framework expansion P1-a, Q3 = a).
     ///
-    /// The op-table size and the plan capacity are independent — adding a kind
-    /// does not make a plan longer — but the largest plan any datalatch board
-    /// emits is what the bound has to cover. P0 measured 8 for the 26 boards
-    /// still on the C++ side; mapper 29's `M29Sync` emits 4 and its power plan
-    /// adds 4, so 8 + the new kind's own op stays far below the bound.
+    /// `MAX_PLAN_OPS` went 16 -> 32 because an MMC3 board's power plan is
+    /// 22–26 ops (P0: FixPRG 4 + FixCHR 8 + mwrap <= 1 + GenMMC3Power ~9–12).
+    /// The P0 budget is "largest single plan <= MAX_PLAN_OPS - 4", i.e. at
+    /// most 28 today. This test pins both ends: a 28-op plan fits with the
+    /// four-op reserve still intact, and the 33rd push is refused (never
+    /// truncated).
     #[test]
     fn the_plan_capacity_still_has_headroom() {
+        const HEADROOM: usize = 4;
+        const BUDGET: usize = MAX_PLAN_OPS - HEADROOM;
+        assert_eq!(MAX_PLAN_OPS, 32);
+        assert_eq!(BUDGET, 28);
+        assert!(26 <= BUDGET, "the MMC3 worst case (26) must fit the budget");
+
         let mut plan = Plan::new();
-        for i in 0..8u32 {
+        for i in 0..BUDGET as u32 {
             plan.push(PlanOp::new(OpKind::SetPrg16, 0, 0x8000, i))
-                .expect("8 ops fit");
+                .expect("the headroom budget must fit");
         }
-        // One more, the largest shape any board in this family can reach.
-        plan.push(PlanOp::new(OpKind::SetChr8r, 0, 0, 1))
-            .expect("a 9th op still fits");
-        assert_eq!(plan.len as usize, 9);
-        assert!(MAX_PLAN_OPS >= 16);
+        assert_eq!(plan.len as usize, BUDGET);
+        // Fill the reserve as well; the 33rd op must still be refused.
+        for _ in 0..HEADROOM {
+            plan.push(PlanOp::new(OpKind::SetChr8r, 0, 0, 1))
+                .expect("the reserve fits");
+        }
+        assert_eq!(plan.len as usize, MAX_PLAN_OPS);
+        assert_eq!(
+            plan.push(PlanOp::new(OpKind::SetChr8, 0, 0, 0)),
+            Err(PlanFull)
+        );
     }
 
     #[test]
@@ -355,9 +405,11 @@ mod tests {
             HANDLER_ADDRLATCH_M59_READ,
             HANDLER_ADDRLATCH_M212_READ,
             HANDLER_ADDRLATCH_WRITE,
+            HANDLER_ANULL,
         ] {
             assert!(id >= 16, "new handlers must stay in the 16+ segment");
         }
+        assert_eq!(HANDLER_ANULL, 22, "ANull keeps its frozen id");
     }
 
     /// The generated header must carry the op kinds, the handler ids and the
@@ -394,6 +446,12 @@ mod tests {
                 "FCEUX11_MAPPER_OP_SET_CHR_MAPPING_WRITABLE",
                 OpKind::SetChrMappingWritable as u32,
             ),
+            ("FCEUX11_MAPPER_OP_SETCHR1R", OpKind::SetChr1r as u32),
+            ("FCEUX11_MAPPER_OP_SETCHR2", OpKind::SetChr2 as u32),
+            ("FCEUX11_MAPPER_OP_SETCHR4R", OpKind::SetChr4r as u32),
+            ("FCEUX11_MAPPER_OP_SETPRG4R", OpKind::SetPrg4r as u32),
+            ("FCEUX11_MAPPER_OP_IRQ_BEGIN", OpKind::IrqBegin as u32),
+            ("FCEUX11_MAPPER_OP_IRQ_END", OpKind::IrqEnd as u32),
             ("FCEUX11_MAPPER_HANDLER_CART_BR", HANDLER_CART_BR as u32),
             ("FCEUX11_MAPPER_HANDLER_CART_BW", HANDLER_CART_BW as u32),
             (
@@ -421,7 +479,42 @@ mod tests {
                 "FCEUX11_MAPPER_HANDLER_ADDRLATCH_WRITE",
                 HANDLER_ADDRLATCH_WRITE as u32,
             ),
+            ("FCEUX11_MAPPER_HANDLER_ANULL", HANDLER_ANULL as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
+            ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
+            ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),
+            (
+                "FCEUX11_MAPPER_EVENT_PPU_CHR_READ",
+                crate::events::EVENT_PPU_CHR_READ,
+            ),
+            (
+                "FCEUX11_MAPPER_HOOK_HB_NORMAL",
+                crate::events::HOOK_HB_NORMAL as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HOOK_HB_KICKMASTER",
+                crate::events::HOOK_HB_KICKMASTER as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HOOK_HB_PALSTARWARS",
+                crate::events::HOOK_HB_PALSTARWARS as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_PROCESS_CELL_MMC3OPTS",
+                crate::state_cells::PROCESS_CELL_MMC3OPTS,
+            ),
+            (
+                "FCEUX11_MAPPER_PROCESS_CELL_ISREVB",
+                crate::state_cells::PROCESS_CELL_ISREVB,
+            ),
+            (
+                "FCEUX11_MAPPER_PROCESS_CELL_COUNT",
+                crate::state_cells::PROCESS_CELL_COUNT,
+            ),
+            (
+                "FCEUX11_MAPPER_MAX_CELLS",
+                crate::state_cells::MAX_CELLS as u32,
+            ),
         ] {
             let expected = format!("#define {name} {value}\n");
             assert!(
@@ -468,8 +561,10 @@ mod tests {
     fn plan_array_length_matches_the_constant() {
         // The struct spells the array length as a literal (see its docs), so
         // this is the only thing keeping the two in step.
-        assert_eq!(MAX_PLAN_OPS, 16);
+        assert_eq!(MAX_PLAN_OPS, 32);
         assert_eq!(Plan::new().ops.len(), MAX_PLAN_OPS);
+        assert_eq!(std::mem::size_of::<Plan>(), 4 + 32 * 12);
+        assert_eq!(std::mem::size_of::<Plan>(), 388);
         assert_eq!(
             std::mem::size_of::<Plan>(),
             4 + MAX_PLAN_OPS * std::mem::size_of::<PlanOp>()

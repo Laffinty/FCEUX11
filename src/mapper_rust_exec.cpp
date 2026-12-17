@@ -27,6 +27,7 @@
 #include <cstdlib>   // std::getenv, for the test probe
 
 #include "boards/mapinc_bus.h"   // setprg*/setchr*/setmirror, CartBR/CartBW, FCEU_CheatAddRAM
+#include "x6502.h"                // X6502_IRQBegin / X6502_IRQEnd (op kinds 20 / 21)
 
 namespace fceu11 {
 namespace mapper_exec {
@@ -53,6 +54,17 @@ static_assert(FCEUX11_MAPPER_OP_CHEAT_RAM == 13, "op kind 13 must stay CHEAT_RAM
 static_assert(FCEUX11_MAPPER_OP_SETCHR8R == 14, "op kind 14 must stay SETCHR8R");
 static_assert(FCEUX11_MAPPER_OP_SET_CHR_MAPPING_WRITABLE == 15,
               "op kind 15 must stay SET_CHR_MAPPING_WRITABLE");
+// MMC3 framework expansion P1-a: four mapping kinds and the two IRQ-line
+// ops. The numbering is additive (no existing kind is renumbered).
+static_assert(FCEUX11_MAPPER_OP_SETCHR1R == 16, "op kind 16 must stay SETCHR1R");
+static_assert(FCEUX11_MAPPER_OP_SETCHR2 == 17, "op kind 17 must stay SETCHR2");
+static_assert(FCEUX11_MAPPER_OP_SETCHR4R == 18, "op kind 18 must stay SETCHR4R");
+static_assert(FCEUX11_MAPPER_OP_SETPRG4R == 19, "op kind 19 must stay SETPRG4R");
+static_assert(FCEUX11_MAPPER_OP_IRQ_BEGIN == 20, "op kind 20 must stay IRQ_BEGIN");
+static_assert(FCEUX11_MAPPER_OP_IRQ_END == 21, "op kind 21 must stay IRQ_END");
+static_assert(FCEUX11_MAPPER_HANDLER_ANULL == 22, "handler id 22 must stay ANull");
+static_assert(FCEUX11_MAPPER_MAX_PLAN_OPS == 32,
+              "P1-a Q3=a: MAX_PLAN_OPS must be 32 (16 -> 32)");
 static_assert(FCEUX11_MAPPER_HANDLER_CART_BR == 0, "handler id 0 must stay CartBR");
 static_assert(FCEUX11_MAPPER_HANDLER_CART_BW == 0, "handler id 0 must stay CartBW");
 static_assert(FCEUX11_MAPPER_HANDLER_LATCH_WRITE == 1,
@@ -79,6 +91,9 @@ constexpr size_t kPlanOpsInHeader =
     (sizeof(Plan) - sizeof(uint32_t)) / sizeof(PlanOp);
 static_assert(kPlanOpsInHeader == FCEUX11_MAPPER_MAX_PLAN_OPS,
               "the generated Plan does not hold FCEUX11_MAPPER_MAX_PLAN_OPS ops");
+static_assert(sizeof(Plan) == 4 + FCEUX11_MAPPER_MAX_PLAN_OPS * sizeof(PlanOp),
+              "Plan is fixed-size and stack-held: 4 + MAX_PLAN_OPS * 12");
+static_assert(sizeof(Plan) == 388, "rev-5 Plan size must be 388 bytes");
 
 // The one init-failure flag every Rust board path reports through. See the
 // header for why it is cleared at loader entry rather than per board init.
@@ -167,6 +182,14 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
             FCEU_PrintError("%s: SETNTAMEM is not implemented", env.tag);
             return false;
         case FCEUX11_MAPPER_OP_INSTALL_READ: {
+            // Handler id 22 is the engine's open-bus reader (legacy
+            // `SetReadHandler(range, nullptr)` resolves to `ANull`). It is an
+            // engine handler like id 0 — no family table entry is needed.
+            if (op.aux == FCEUX11_MAPPER_HANDLER_ANULL) {
+                SetReadHandler(static_cast<int32>(op.a), static_cast<int32>(op.b),
+                               nullptr);
+                return true;
+            }
             const readfunc fn = (op.aux == FCEUX11_MAPPER_HANDLER_CART_BR)
                                     ? engine_read_handler()
                                     : find_read(env, op.aux);
@@ -208,6 +231,26 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
                                 op.a,
                                 static_cast<int>(op.b));
             return true;
+        // ---- MMC3 framework expansion P1-a: mapping kinds 16..=19 --------
+        case FCEUX11_MAPPER_OP_SETCHR1R:  // aux = chip, a = addr, b = bank
+            setchr1r(static_cast<int>(op.aux), op.a, op.b);
+            return true;
+        case FCEUX11_MAPPER_OP_SETCHR2:  // a = addr, b = bank
+            setchr2(op.a, op.b);
+            return true;
+        case FCEUX11_MAPPER_OP_SETCHR4R:  // aux = chip, a = addr, b = bank
+            setchr4r(static_cast<int>(op.aux), op.a, op.b);
+            return true;
+        case FCEUX11_MAPPER_OP_SETPRG4R:  // aux = chip, a = addr, b = bank
+            setprg4r(static_cast<int>(op.aux), op.a, op.b);
+            return true;
+        // ---- P1-d: IRQ lines are requested by Rust, applied here ----------
+        case FCEUX11_MAPPER_OP_IRQ_BEGIN:  // aux = IRQ source mask
+            X6502_IRQBegin(static_cast<int>(op.aux));
+            return true;
+        case FCEUX11_MAPPER_OP_IRQ_END:  // aux = IRQ source mask
+            X6502_IRQEnd(static_cast<int>(op.aux));
+            return true;
         default:
             FCEU_PrintError("%s: unknown plan op kind %u", env.tag,
                             static_cast<unsigned>(op.kind));
@@ -220,7 +263,8 @@ void apply_plan(const Plan& plan, const Env& env) noexcept {
     if (env.last_plan_errors) *env.last_plan_errors = 0;
 
     // `len` is bounded by the Rust side: `Plan::push` refuses to overflow
-    // rather than truncating, so it can never exceed the 16 slots of `ops`.
+    // rather than truncating, so it can never exceed the slots of `ops`
+    // (FCEUX11_MAPPER_MAX_PLAN_OPS, 32 since rev 5).
     const uint32_t n = plan.len;
     for (uint32_t i = 0; i < n; ++i) {
         if (!apply_op(plan.ops[i], env)) {
