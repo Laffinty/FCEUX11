@@ -108,6 +108,21 @@ impl MapperSpec {
         }
     }
 
+    /// The MMC3 state machine's view of this spec (P2 pilot boards).
+    pub const fn mmc3(self) -> crate::boards::mmc3::Mmc3Spec {
+        crate::boards::mmc3::Mmc3Spec {
+            board: self.board,
+            mapper_number: self.mapper_number,
+            mirror: self.mirror,
+            battery: self.battery,
+            crc32: self.crc32,
+            wram_size_hdr: self.wram_size_hdr,
+            bat_wram_hdr: self.bat_wram_hdr,
+            wram_kb: self.wram_kb,
+            unif_chrram: self.unif_chrram,
+        }
+    }
+
     /// The datalatch state machine's view of this spec.
     pub const fn latch(self) -> crate::boards::latch::LatchSpec {
         crate::boards::latch::LatchSpec {

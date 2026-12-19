@@ -1,6 +1,6 @@
 # FCEUX11 — MMC3 家族 Rust 迁移与 mapper 框架扩容 · 构建计划
 
-> **STATUS：立项（2026-12-17，r1）→ r2（Q1）→ r3（Q2）→ r4（2026-12-17，业主授权逐项裁决 Q3–Q7）→ r5（2026-12-17，P0 清点与基线完成，见 §十一 附录 B）→ r6（2026-12-17，P1 框架扩容落地——ABI rev 4 → 5，见 §十二 附录 C）** —— **P1 已写实现代码（仅框架，未迁任何 MMC3 板）；⚠️ P1 出口第 3 条（legacy vs Rust 性能 A/B）无迁板对象，顺延 P2 首板，待业主确认；版本号未动；未 push / 未 tag / 未发版。**
+> **STATUS：立项（2026-12-17，r1）→ r2（Q1）→ r3（Q2）→ r4（2026-12-17，业主授权逐项裁决 Q3–Q7）→ r5（2026-12-17，P0 清点与基线完成，见 §十一 附录 B）→ r6（2026-12-17，P1 框架扩容落地——ABI rev 4 → 5，见 §十二 附录 C）→ r7（2026-12-18，P2 试点三板落地——mapper 4 / 165 / 134，见 §十三 附录 D）** —— **P2 已完成；P1 顺延的 legacy vs Rust A/B、hook 变体选择变异腿、G12 ②③ 已在 P2 补齐；版本号未动；未 push / 未 tag / 未发版。**
 >
 > **r2 裁决**：**Q1 = B（两段式）** —— 本计划迁 `mmc3.cpp` 内 **41 个 Init**；外部 26 个板文件**另立计划**。
 > ⚠️ **r2 同时更正 r1 的一处设计错误**：r1 写的「C++ 薄访问外壳（只做寄存器读写与计划转发、不含映射决策）」**在技术上不成立** ——
@@ -231,7 +231,7 @@ IRQ 断言/撤销 `X6502_IRQBegin` / `X6502_IRQEnd(FCEU_IQEXT)`（`:269,227,833`
 
 ### 2.3 计划容量与 op 表治理
 
-- **容量（r4 = a 已裁决）**：`MAX_PLAN_OPS` 16 → **32**（`Plan` = 4 + 32 × 12 = 388 字节，仍可栈上持有、无分配、无生命周期问题）。生成头常量、执行器 `static_assert`、Rust 布局锁三处同步。**否决 b（拆多段）**：会破坏「执行器遇错即停、绝不部分施加」的语义并引入多 plan 生命周期；**否决 c（组合原语）**：会把 bank → 页指针的掩码数学搬进 Rust，违反「掩码数学只有一份 C++ 实现」的不变式。**余量锁口径**（建议，待 P0 实测校准）：实测单 plan 最大 op 数 ≤ `MAX_PLAN_OPS − 4`（当前估算最坏 26 ≤ 28）。
+- **容量（r4 = a 已裁决）**：`MAX_PLAN_OPS` 16 → **32**（`Plan` = 4 + 32 × 12 = 388 字节，仍可栈上持有、无分配、无生命周期问题）。生成头常量、执行器 `static_assert`、Rust 布局锁三处同步。**否决 b（拆多段）**：会破坏「执行器遇错即停、绝不部分施加」的语义并引入多 plan 生命周期；**否决 c（组合原语）**：会把 bank → 页指针的掩码数学搬进 Rust，违反「掩码数学只有一份 C++ 实现」的不变式。**余量锁口径**（建议，待 P0 实测校准）：实测单 plan 最大 op 数 ≤ `MAX_PLAN_OPS − 4`（当前估算最坏 26 ≤ 28）。**r7 实测更正（P2）**：真实最坏 **30**（mapper 165 power：5 通用 + 4 WRAM + 4 FixPRG + 8 次 cwrap × 2 CHR op + 1 mwrap），仍 ≤ 32；预留口径由 −4 修正为 **−2（30 ≤ 30）**，`MAX_PLAN_OPS` 维持 **32**（Q3=a 不变），Rust 余量锁同步更新。
 - **新 op kind（只增不改号）**：
 
 | 编号 | 名称 | 语义 | 服务于 |
@@ -340,7 +340,7 @@ IRQ 断言/撤销 `X6502_IRQBegin` / `X6502_IRQEnd(FCEU_IQEXT)`（`:269,227,833`
 | `MapperInit` | 48 字节（ctx / wram / wram_len / latche_len / latche_ptr / dipswitch_ptr / bus_conflict / wram_enabled / battery / mapper_number） | **64 字节**：`cells`@48 + `cell_count`@56 + `_pad2`@60（`latche_ptr` / `dipswitch_ptr` 保留为特例）；`MapperCell` 24 字节 `{ptr, len, _pad, tag}`，上限 `FCEUX11_MAPPER_MAX_CELLS = 24` |
 | 符号 | 9 个（probe / create / begin / power / write / resync / reset / snapshot / close） | **11 个**：增 `fceux11_mapper_event`（**r3 = a 必需**）+ `fceux11_mapper_process_cell`（进程级 cell 访问）；`ABI_REVISION` 4 → 5 |
 | op kind | 1–15（9 与 10 被执行器拒绝） | **16–21 已实装**（4 映射 + IrqBegin/IrqEnd）；22 / 23（`SetupPrgMapping` / `SetupChrMapping`）按 R6 未加；9 / 10 **继续拒绝**（D2）；当前连续无洞锁为 `1..=21` |
-| handler id | 0 / 1 / 16–21 | **增 22（`ANull`）已实装**（执行器特判 `SetReadHandler(a,b,nullptr)`） |
+| handler id | 0 / 1 / 16–21 | **增 22（`ANull`）已实装**（执行器特判 `SetReadHandler(a,b,nullptr)`）；**P2 增 23–26**（MMC3 CMD / IRQ / KT008 / M134 写 handler） |
 | `MAX_PLAN_OPS` | 16 | **32**（`Plan` = 4 + 32×12 = 388 字节） |
 | 分派 | `enum Board` + 逐臂 match | **`MapperBoard` trait + `Family` 表**（`nrom` / `datalatch` / `addrlatch` 三行，首命中，未知 → `BadSpec`） |
 
@@ -382,6 +382,8 @@ IRQ 断言/撤销 `X6502_IRQBegin` / `X6502_IRQEnd(FCEU_IQEXT)`（`:269,227,833`
 - **一个未注册号**（134 或 196）：验证单一拓扑 + A1 名单同步 + 16 字节默认状态体。
 
 **出口**：三板指纹全绿 · 12 条 blargg 冻结失败逐字不变 · 25 个金标零漂移 · `mapper_load_test` A1/A2/A5 绿。
+
+**r7 状态（2026-12-18）**：P2 试点三板已落地并全部门禁通过（附录 D）：mapper 4 / 165 金标状态体逐字匹配 `mmc3.bin` / `mapper165.bin`；134 已注册并加载（16B 默认体）；`ctest -LE perf` 69/69；A1 名单 48→47；A2/A5 观测点随 Rust 路径同步；legacy vs Rust A/B 补做（优化后 full_frame +0.23%、hq +0.57%，预算 ≤+2% 内）；P1 顺延的 hook 变体选择变异腿与 G12 ②③ 已闭合。
 
 ### P3 · 族内扩面（`mmc3.cpp` 剩余 38 个 Init）
 
@@ -503,6 +505,7 @@ IRQ 断言/撤销 `X6502_IRQBegin` / `X6502_IRQEnd(FCEU_IQEXT)`（`:269,227,833`
 | **r4** | 2026-12-17 | **业主授权逐项裁决 Q3–Q7（含附带 D1 / D2），全部按推荐项通过**：**Q3 = a**（`MAX_PLAN_OPS` 16 → 32；否决 b 拆多段 / c 组合原语）· **Q4 = a**（通用 N 格 cells，上限 24，`latche` / `dipswitch` 特例保留；否决 b 固定槽 / c 收敛既有两格）· **Q5 = a**（逐字复刻，**实现形态 = 进程级共享 cell**：`mmc3opts` / `isRevB` 由 Rust 拥有且 legacy 侧访问同一地址，否则双路径行为不一致；两者都不在 `MMC3_StateRegs` 里 ⇒ 不注册 ex-state）· **Q6 = b**（只做 A/B 量化 + advisory，建议预算 ≤ +2% 待实测校准，**不新增硬门禁**）· **Q7 = b**（不动版本号、不 push / 不 tag / 不发版；提示：若日后发版建议 minor 2.2.0）· **D1 = b**（掩码改写留 C++ Init，不新增 `SetBankMask`）· **D2 = 继续拒绝并登记**（kind 9 / 10 不需要：现有 `SetMirror` 的 op.a 原值直传足以表达 `setmirror(MI_0 + n)`）。连带改写：§2.3 容量与遗留项、§2.4 状态单元（含进程级 cell）、§2.5 掩码、§2.9 全表、§四 P1-b / P1 出口 / P6、§五 性能行、§六 G12、§七 R4 + **R11 更正**（`kt_extra` 属 ex-state 而非进程级）+ 新增 **R13**（进程内历史依赖 / 测试顺序敏感）、§八 登记项 2 / 6 / 11。**至此 Q1–Q7 全部已裁决**；**未写任何实现代码；版本号未动；未 push / 未 tag / 未发版。** |
 | **r5** | 2026-12-17 | **P0 清点与基线完成**（§十一 附录 B）：逐条复核 §一 读数（含 Init 41 vs 42 定位、§1.9 八条偏差核定、§A.5 十项未确认项逐条确认）· 41 Init 逐板维度表 · op 需求表 + 手抄 op 级期望表 · 基线冻结（构建 EXIT=0 + license check · `ctest -LE perf` 67/67 · CI 两条 cargo 全绿 · `mapper_byte_diff` 175 案 169/6/0 · 25 金标 SHA256 · `bench_full_frame` 46.105 ms）。**未写任何实现代码；`git diff` 仅 `docs/plans/`；版本号未动；未 push / 未 tag / 未发版。** |
 | **r6** | 2026-12-17 | **P1 框架扩容落地（ABI rev 4 → 5，未迁任何板）**（§十二 附录 C）：**P1-a** `MAX_PLAN_OPS` 16→32 · op kind 16–21（4 映射 + IrqBegin/IrqEnd）· handler id 22 `ANull` · D2 kind 9/10 维持拒绝 · 执行器 static_asserts + `Plan` 388B；**P1-b** `MapperCell`(24B) / `MapperInit` cells 表（64B，偏移 48/56）· `StateCells` 上限 24、地址稳定、tag 保序 · 进程级 cell（`mmc3opts` 1B/初值 0、`isRevB` 4B/初值 1）经 ABI 暴露且不入 ex-state · `register_cells` 助手；**P1-c** `MapperSpec` 52B 增 crc32 / prg_kb / chr_kb / wram_kb / unif_chrram / split_prg_chip / split_chr_chip（掩码改写 D1=b 留 C++ Init）；**P1-d** `fceux11_mapper_event`（kind 1 HBlank / 2 PpuChrRead；未知 kind 硬错）· `HookHolder` · hook 变体 id 常量 · 单向性守卫；**P1-e** 表驱动 `MapperBoard` trait + `Family` 表 · 共享桥模板 `mapper_rust_bridge.{h,cpp}`（三桥重写、四文件 ABI 调用点）· addrlatch 重复开关改为同一 `kReads` 表派生查询（`addr_latch_read_handler` 保留因两测试调用，P0「零调用方」修正为 src-only）。门禁：构建 EXIT=0 · license 678/58 OK · `ctest -LE perf` **68/68**（新增 `mapper_p1_framework_test` 58/0，原 67 项零回归：64/615/47/219、byte_diff 175 = 169/6/0）· CI 两条 cargo EXIT=0（mapper 152/0）· `bench_full_frame` **44.120 ms**（P0 46.105 ms）· **16 条变异腿红→还原绿全闭合**。⚠️ **P1 出口第 3 条（legacy vs Rust 性能 A/B）无迁板对象**：本轮只入档框架开销读数（46.105 → 44.120 ms）；A/B、「hook 变体选择」变异腿、G12 的 ② legacy 侧同址访问 / ③ 二次装载用例均**顺延 P2 首板**（待业主确认）。**未动版本号；未 push / 未 tag / 未发版。** |
+| **r7** | 2026-12-18 | **P2 试点三板落地（mapper 4 / 165 / 134；其余 38 Init 仍走 legacy）**（§十三 附录 D）：新增 Rust `boards/mmc3/`（状态机 / cells / IRQ / 事件 / 快照 / 单测）· 新 handler id 23–26 · C++ `mapper_mmc3_rust.{h,cpp}`（蹦床、三板注册、写/事件转发、hook 持有、WRAM/CHRR/EXPR 注册）· `mmc3.cpp` 进程级 cell 同址别名（G12 ②）并删除三块已迁板的 legacy 代码/`Mmc3Cart`/`Mapper165Cart` · 134 注册（A1 名单 48→47，16B 默认状态体）· `mapper_load_test` A2/A5 观测点同步 · 新增 `mapper_mmc3_p2_test`（40/0）。读数：构建 EXIT=0 · license 680/58 OK · `ctest -LE perf` **69/69**（新测试 +1）· golden 64/615/47/219 不变 · byte_diff 175=169/6/0 · cargo mapper **166/0** · CI 两条 cargo EXIT=0 · **legacy vs Rust A/B：优化后 full_frame +0.23%、hq +0.57%**（均由 +3.35% 经热路径优化压至预算内）· P2 变异腿 3 条红→还原绿 + P1 顺延 hook 变体腿闭合。**版本号未动；未 push / 未 tag / 未发版。** |
 
 ---
 
@@ -1255,15 +1258,84 @@ power op 期望（顺序）：（若 `UNIFchrrama`）`SetChr8(0)` → `InstallWr
 4. **事件行为尚无真实板消费**：event 锁只验证「三族空 plan + 未知 kind 硬错 + IRQ op 施加到 CPU 线」；HBlank/PpuChrRead 的板级语义在 P2/P3 落地并配指纹。
 5. **blargg / F11QA 运行时**：同 P0，本机无 ROM/镜像快照，未复跑（冻结 JSON/baseline 未改）。
 6. **P0 记录订正**：`addr_latch_read_handler` 在 `src` 内零调用方，但两处测试调用（C.2 P1-e）；已保留为单一 `kReads` 表派生查询。
-7. **性能 A/B（= P1 出口第 3 条，未完全达成）**：本机单次 `bench_full_frame` 读数 46.105 → 44.120 ms（advisory，框架开销无回归）；但 Q6 / §五 要求的是 **legacy vs Rust** A/B，P1 不迁板 ⇒ **没有对照对象**，顺延 P2 首板（**待业主确认**）。
-8. **§2.8「hook 变体选择」变异腿未闭合**：P1 只有常量与生成头锁，选择逻辑随 P2 的 board profile 落地后补腿。
-9. **G12 只完成 ①**：进程级 cell 的地址稳定 / 跨 ctx 存活 / 不入 ex-state 已锁（C.4 R5 + C++ 锁）；② legacy 侧同名静态量改访同一地址、③ 同进程二次装载用例属于迁板后工作（顺延 P2 / P4）。
+7. **性能 A/B（= P1 出口第 3 条，未完全达成）**：本机单次 `bench_full_frame` 读数 46.105 → 44.120 ms（advisory，框架开销无回归）；但 Q6 / §五 要求的是 **legacy vs Rust** A/B，P1 不迁板 ⇒ **没有对照对象**，顺延 P2 首板（**待业主确认**）。**（r7 补记：P2 已完成 legacy vs Rust A/B，见附录 D.3）**
+8. **§2.8「hook 变体选择」变异腿未闭合**：P1 只有常量与生成头锁，选择逻辑随 P2 的 board profile 落地后补腿。**（r7 已闭合：P2-M1，见附录 D.4）**
+9. **G12 只完成 ①**：进程级 cell 的地址稳定 / 跨 ctx 存活 / 不入 ex-state 已锁（C.4 R5 + C++ 锁）；② legacy 侧同名静态量改访同一地址、③ 同进程二次装载用例属于迁板后工作（顺延 P2 / P4）。**（r7 已闭合 ②③：legacy 同址别名 + P2 测试的 mapper 4→134 二次装载用例，见附录 D.2/D.3）**
 
 ### C.6 出口自检
 
 - P1-a..e 全部落地并各有锁项（C.2 / C.3 / C.4）；原 67 项 ctest + 三族金标/指纹/byte-diff 读数**逐字不变**。
 - 变异腿 16 条（R1–R9 + CM1–CM7）全部实测红、还原后绿；「hook 变体选择」与 op kind 22 / 23 无实现对象，顺延 P2。
 - **出口判定**：① 三族行为 / 指纹 / 门禁读数逐字不变 ✅；② 变异腿按能力闭合 ✅（已具备对象的能力全部闭合）；③ **性能 A/B ⚠️ 未完全达成**（无 legacy vs Rust 对照对象，仅框架开销读数入档；顺延 P2 首板，待业主确认）。
+## 十三、附录 D · P2 执行记录（2026-12-18 实测）
+
+> **P2 = 试点 3 板（mapper 4 / 165 / 134）迁到 Rust 后端；`mmc3.cpp` 内其余 38 个 Init 与 legacy 内核保持原样（P3/P4 继续）。**
+> 版本号未动；未 push / 未 tag / 未发版（改动在工作树，待业主裁决提交）。
+
+### D.1 改动面
+
+| 面 | 文件 | 内容 |
+|---|---|---|
+| Rust MMC3 | `crates/fceux11-mapper/src/boards/mmc3/mod.rs`（新） | 三块板 profile/状态机：wraps（GENPWRAP/GENCWRAP/GENMWRAP + M134PW/M134CW + M165CWM）· FixPRG/FixCHR · CMD/IRQ/KT008/M134 写 · IRQ 时钟与三种 hook 变体 · M165 PPU 事件 · power/reset/resync · 17B/16B 快照 · cells 顺序 · 单测 |
+| Rust 框架 | `plan.rs` · `core/mod.rs` · `dispatch.rs` · `lib.rs` | handler id **23–26**（MMC3 CMD/IRQ/KT008/M134 写）· `MapperSpec::mmc3()` 投影 · `Family` 表 **mmc3** 行（owns 4/165/134）· G2 名单加桥 · P2 源码守卫（G3/G9/G12）· 余量锁改 30/32 |
+| C++ 桥 | `src/mapper_mmc3_rust.{h,cpp}`（新） | `Mmc3RustInit(info, board)` + 3 个 Init 蹦床（`Mapper4_Init` / `Mapper165_Init` / `Mapper134_Init`）· `Mmc3RustCart`（on_power/on_reset/on_close/save_mapper_state）· 4 个写 handler 转发器 · 单一 `GameHBIRQHook` + 165 `PPU_hook` 转发 + `HookHolder` 生命周期 · WRAM/CHRR/EXPR 注册（顺序 WRAM→KTEX/REGS…→CHRR→EXPR）· 掩码改写留 Init（D1=b）· power 后 `FCEU_MemoryRand`（读共享 `mmc3opts` 条件）· 注册表 4/165/134 条目 · 热路径 scratch `Plan` + 空事件跳过 apply_plan |
+| legacy 收缩 | `src/boards/mmc3.cpp` · `mmc3.h` · `mmc3_variants_carts.h` · `mmc3_cart.h` · `cart_class.cpp` | 删除三块已迁板的 legacy Init/helper/Cart 子类与注册（4 / 165 / 134）· `mmc3opts` 改为 `extern uint8&` 引用 Rust 进程 cell；`isRevB` 改为引用进程 cell（经桥包装 `Mmc3ProcessCellOpts/IsRevB`，保持 G2：ABI 调用留在桥）· `mmc3_cart.h` 清空为占位（`Mmc3Cart` 类删除） |
+| 测试 | `tests/f11qa/boards/mapper_mmc3_p2_test.cpp`（新，40 断言）· `mapper_load_test.cpp` · `tests/CMakeLists.txt` | 新 ctest 项；A1 名单 48→47；A2 控制改记录 plain-MMC3 handler 指针、165 探针改引擎可见 `VPageR==chr_ptr[0x10]`；A5 观测改 `mapper4_wram_visible()`（PRG chip 0x10 8 KiB + $6000 窗口 handler） |
+| 构建 | `src/CMakeLists.txt` · `tests/CMakeLists.txt` | 新桥入 SRC_CORE；新 ctest 目标 |
+
+### D.2 三板落地细节
+
+- **mapper 4**：power = GenMMC3Power plan（23 op）+ M4Power 末尾 `A000B=(mirror^1)&1` / `SetMirror(mirror)`；Low-G-Man CRC32（0x93991433 / 0xaf65aa84）→ `ws=0`（无 WRAM，无 CheatRam / WRAM 窗口 op）；快照 17B 与 golden `mmc3.bin` 逐字节一致。HBlank 钩子经 Rust `ClockMMC3Counter` 走 `IrqBegin/IrqEnd` op 驱动 CPU IRQ 线。
+- **mapper 165**：Init 分配 4 KiB CHRRAM（cells 中的 `CHRR`，桥按 tag 取出做 `SetupCartCHRMapping(0x10, …, 4096, 1)`），cells 顺序 KTEX,REGS,CMD,A000,A001,IRQR,IRQC,IRQL,IRQA,CHRR,EXPR；M165Power 先置 `EXPREGS[0]=0xFD` 再 GenMMC3Power，使 reset 的 FixCHR（cwrap=M165CWM）产生 16 个 CHR op（**power plan 共 30 op**）；16B 快照与 golden `mapper165.bin` 一致；PPU_hook 事件 0x1FD0/0x1FE0 → EXPREGS FD/FE → SetChr4r(0x10,…)/SetChr4。
+- **mapper 134**：从 unregistered 移入注册表（单一拓扑；A1 名单 48→47）；power 用 M134PW/M134CW（EXPREGS[0]=0）并在末尾装 `$6001` 写 handler；reset 清 EXPREGS[0] 后 MMC3RegReset；16B MapperStrategyA 默认体（首 4B=134 LE）。快照/写入逻辑与 4/165 共用同一状态机。
+- **G12 ②**：`mmc3.cpp` 的 `mmc3opts`（引用）与 `isRevB`（引用）指向 Rust 进程 cell；legacy 板（如 mapper 12 的 `isRevB=0` / `GenMMC3_Init` 的 `mmc3opts|=1`）与 Rust 板读写同一地址。**G12 ③**：同进程 mapper 4 → mapper 134 二次装载复刻 legacy 泄漏（`mmc3opts` bit1 残留 ⇒ 134 装上 $6000 CartBR/CartBW 窗口）；清 0 后 134 不装该窗口。
+- **热路径优化（Q6 预算）**：初测 legacy→Rust `bench_full_frame` 为 **+3.35%**（超建议 ≤+2%）⇒ ① 桥内复用静态 `Plan g_plan{}` 代替每次栈上 388B memset；② Rust MMC3 的 power/write/event/reset/resync 入口只置 `plan.len=0`（不再清零 32 个 op；消费方只看 len/ops[..len]）；③ 事件返回空 plan 时桥直接返回，不调 `apply_plan`。复测降至 **+0.23%**（full_frame）/ **+0.57%**（hq）。
+
+### D.3 门禁与读数（P2 后实测）
+
+| 门禁 | 读数 | 对比 P1 |
+|---|---|---|
+| 构建（全量 Release） | **EXIT=0**（最终全量构建） | ✓ |
+| 许可证头 | **EXIT=0**（scanned 680 / whitelisted 58 / OK） | ✓（+2 新 C++ 文件） |
+| `ctest -LE perf` | **69 / 69 passed**（新增 `mapper_mmc3_p2_test`；187.65 s） | 68 → 69 |
+| `mapper_mmc3_p2_test` | **40 / 0** | 新增 |
+| `mapper_load_test` | 通过（10/10 主表；A1/A2/A5 全绿；165 探针 `VPageR[0..3] == CHR chip 0x10 buffer: 1`） | ✓ 名单同步 |
+| `mapper0 / latch / addrlatch golden` | **64 / 615 / 47 / 219**（逐字不变） | 逐字不变 |
+| `mapper_byte_diff` | **175 案：169 pass / 6 skip / 0 fail**（含 mmc3 与 mapper165 金标体） | 逐字不变 |
+| `cargo test -p fceux11-mapper` | **166 passed / 0 failed**（P1 152 → +14） | +14 |
+| CI cargo 第一条（依赖 crate `--all-targets`） | **EXIT=0**（mapper 166/0；gba-core 249/2 ignored；…） | 全绿 |
+| CI cargo 第二条（根 crate `--no-default-features --features gba`） | **EXIT=0**（303 passed / 0 failed / 20 ignored） | 全绿 |
+| 性能 A/B（advisory；`bench_tolerance_test --only=…`，legacy = c0dc9b7 旧可执行文件保留副本） | **`bench_full_frame`**：legacy 45.179 ms（5 轮均值）→ Rust **45.282 ms**（**+0.23%**）；**`bench_full_frame_hq`**：legacy 55.766 ms（3 轮均值）→ Rust **56.084 ms**（**+0.57%**） | P1 空；P2 补做，**预算 ≤+2% 内** |
+
+说明：12 条 blargg MMC3 冻结失败与 4 条 kgmqa 的**冻结 JSON/基线未改动**；本机无 blargg ROM / 镜像快照，运行时未复跑（同 P0/P1，诚实登记）。25 个 MMC3 金标零漂移由 `mapper_byte_diff` 逐字通过覆盖。
+
+### D.4 变异腿（P2 能力 + P1 顺延）
+
+| 腿 | 变异 | 红（门禁） | 还原 |
+|---|---|---|---|
+| **P2-M1** hook 变体选择（P1 顺延） | `hook_variant_for_crc`: 去掉 0x5104833e→KickMaster | cargo test **2 failed**（`hook_variant_selection_is_frozen` / `hblank_clock_and_hook_variants`） | 166/0 |
+| **P2-M2** Low-G-Man | `low_g_man ? 0 : …` 改为 `8` | cargo test **1 failed**（`mapper4_low_g_man_disables_wram`） | 166/0 |
+| **P2-M3** 165 FD 种子 | `set_expr0(0xFD)` 改 `0xFE` | cargo test **1 failed**（`mapper165_power_plan_is_thirty_ops_and_matches_golden_body`） | 166/0 |
+
+（P1 的 16 条变异腿记录仍在附录 C.4；其中「hook 变体选择」由 P2-M1 闭合。）
+
+### D.5 登记 / 偏差
+
+1. **容量预留口径更正**：P2 实测最坏单 plan **30 op**（165 power），> 原 P1 「−4 预留」28；`MAX_PLAN_OPS=32` 保持（余 2），§2.3 与 Rust 余量锁改为 30/32 口径。
+2. **A1 名单 48→47**：mapper 134 注册后从 `kUnregisteredBoardPowerMappers` 移除。
+3. **A2/A5 观测点迁移**：A2 generic control 改记录 plain MMC3 实际 handler 指针（mapper 4 已 Rust）；165 探针由 legacy `EXPREGS[0]` 改为引擎可见的 CHR chip 0x10 映射；A5 由 legacy `WRAMSIZE` 改为 `mapper4_wram_visible()`（chip 0x10 8 KiB + $6000 handler）。语义不变（锁契约不依赖 legacy 静态量）。
+4. **G2 口径保持**：`mmc3.cpp` 不直接调 ABI；进程 cell 访问经桥包装 `Mmc3ProcessCellOpts/IsRevB`（桥是唯一 ABI 调用点）。
+5. **删除已迁板 legacy**：`mmc3.cpp` 中 M4Power/M165*/M134*/三 Init 与 Mmc3Cart/Mapper165Cart 定义移除；`mmc3_cart.h` 置空占位；`cart_class.cpp` 对它的包含移除。
+6. **未迁部分**：`mmc3.cpp` 其余 38 个 Init 仍走 legacy 内核（P3/P4）；共享 `WRAM`/`CHRRAM`/`EXPREGS` 等 legacy 静态量仍服务这些板（Rust 侧板用自有 cells）。
+7. **运行时未复跑项**：blargg 12 + kgmqa 4 因本机无 ROM/镜像快照未跑（冻结记录未变）；P2 测试/金标/byte-diff 覆盖本地全部可跑面。
+8. **性能读数定位**：advisory 单机读数；legacy 对照为 P2 前（c0dc9b7）保留的 `legacy_bench_tolerance_test.exe`；两次均在同一 60 帧 `fixtures/mapper_mmc3.nes` 基准上。
+
+### D.6 出口自检
+
+- P2 出口四项全部达成：三板（4/165 金标体 + 134 注册/加载）全绿 · 12 条冻结 blargg 记录不变 · 25 金标零漂移（byte_diff 169/6/0）· `mapper_load_test` A1/A2/A5 绿。
+- P1 顺延项全部补齐：legacy vs Rust A/B（+0.23% / +0.57%，预算内）· hook 变体选择变异腿 · G12 ②③。
+- 版本号未动；未 push / 未 tag / 未发版；P2 改动停留在工作树等待提交裁决。
+
 - 版本号未动；未 push / 未 tag / 未发版；P1 改动停留在工作树等待提交裁决。
 
 

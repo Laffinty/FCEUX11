@@ -1,0 +1,71 @@
+/* FCE Ultra - NES/Famicom Emulator
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+// mapper_mmc3_rust.h — MMC3 family on the Rust backend (P2 pilot boards).
+//
+// Plan: docs/plans/FCEUX11-mmc3族-Rust迁移与框架扩容-构建计划-2026-12-17.md
+// (§四 P2). The migrated boards are 4, 165 and 134; the remaining 38 Init
+// bodies in mmc3.cpp stay on the legacy kernel until P3/P4.
+//
+// Everything that decides mapping state lives in Rust
+// (src/rust/crates/fceux11-mapper/src/boards/mmc3/). This bridge only does
+// engine wiring: the Init trampolines, the write-handler forwarders, the
+// event forwarding hooks, the WRAM/CHRR engine registration and the ex-state
+// cells. ABI calls all go through src/mapper_rust_bridge.{h,cpp}.
+
+#ifndef FCEUX11_MAPPER_MMC3_RUST_H
+#define FCEUX11_MAPPER_MMC3_RUST_H
+
+#include <cstdint>
+#include <vector>
+
+#include "cart_class.h"   // fceu11::Bus, fceu11::Mapper
+
+struct CartInfo;
+
+namespace fceu11 {
+
+// Shared entry point for every migrated MMC3 board.
+void Mmc3RustInit(CartInfo* info, uint32_t board);
+
+// Process-level cell accessors for the legacy G12 ② aliases in boards/mmc3.cpp.
+// These thin bridges are the only place the ABI's fceux11_mapper_process_cell is
+// called for this family (G2: ABI calls stay in the bridge).
+uint8_t* Mmc3ProcessCellOpts() noexcept;
+uint8_t* Mmc3ProcessCellIsRevB() noexcept;
+
+// Phase thunks (installed on CartInfo; the loader replaces them with the
+// Cart forwarders, whose virtual calls land in Mmc3RustCart).
+void Mmc3RustPower(void);
+void Mmc3RustReset(void);
+void Mmc3RustClose(void);
+void Mmc3RustStateRestore(int version);
+
+// One Cart class serves every migrated MMC3 board: the board identity lives
+// in the Rust context, not in the C++ subclass.
+class Mmc3RustCart : public Mapper {
+public:
+    explicit Mmc3RustCart(Bus& bus) noexcept : Mapper(bus) {}
+
+    void on_power() noexcept override;
+    void on_reset() noexcept override;
+    void on_close() noexcept override;
+    std::vector<uint8_t> save_mapper_state() const noexcept override;
+};
+
+}  // namespace fceu11
+
+#endif  // FCEUX11_MAPPER_MMC3_RUST_H

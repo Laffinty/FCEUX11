@@ -288,6 +288,16 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p1_framework_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # MMC3 P2 pilot boards (4 / 165 / 134) — golden bodies, event channels,
+    # topology registration and G12 process-cell sharing / second-load leak.
+    fceux11_add_test_executable(fceux11_mapper_mmc3_p2_test
+        f11qa/boards/mapper_mmc3_p2_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_mmc3_p2_test
+             COMMAND fceux11_mapper_mmc3_p2_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # addrlatch P2 — the A class (58 / 59 / 60 / 61 / 92) on the Rust backend.
     # The 16-byte state body is compared byte for byte against the goldens
     # captured from the legacy implementation, and the LATC / DIPSW savestate

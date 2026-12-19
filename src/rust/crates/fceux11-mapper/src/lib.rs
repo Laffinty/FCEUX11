@@ -174,6 +174,7 @@ mod tests {
                 "src/mapper0_rust.cpp".to_string(),
                 "src/mapper_addrlatch_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
+                "src/mapper_mmc3_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
             ],
             "the mapper C ABI must be called from exactly the bridge files"
@@ -271,6 +272,73 @@ mod tests {
         );
     }
 
+    fn read_code_lines(rel: &str) -> String {
+        let root = repo_root();
+        let text = std::fs::read_to_string(root.join(rel)).unwrap();
+        text.lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// MMC3 P2: the pilot boards' legacy definitions moved to the bridge and
+    /// no migrated board keeps a C++ sync / power / Cart subclass (G3 shape).
+    #[test]
+    fn p2_migrated_mmc3_legacy_pieces_are_gone() {
+        let legacy = read_code_lines("src/boards/mmc3.cpp");
+        for needle in [
+            "void Mapper4_Init(CartInfo *info)",
+            "void Mapper165_Init(CartInfo *info)",
+            "void Mapper134_Init(CartInfo *info)",
+            "static void M4Power(",
+            "static void M165Power(",
+            "static void M134Power(",
+            "void Mmc3Cart::",
+            "Mapper165Cart::on_power",
+        ] {
+            assert!(
+                !legacy.contains(needle),
+                "src/boards/mmc3.cpp still defines migrated legacy piece: {needle}"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_mmc3_rust.cpp");
+        for needle in [
+            "void Mapper4_Init(CartInfo* info)",
+            "void Mapper165_Init(CartInfo* info)",
+            "void Mapper134_Init(CartInfo* info)",
+            "MapperEntry{4,",
+            "MapperEntry{165,",
+            "MapperEntry{134,",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "src/mapper_mmc3_rust.cpp is missing: {needle}"
+            );
+        }
+        let cart_h = read_code_lines("src/boards/mmc3_cart.h");
+        assert!(!cart_h.contains("class Mmc3Cart"), "Mmc3Cart class must be gone");
+        let variants = read_code_lines("src/boards/mmc3_variants_carts.h");
+        assert!(
+            !variants.contains("Mapper165Cart"),
+            "Mapper165Cart class must be gone"
+        );
+    }
+
+    /// G12 ②: the legacy mmc3.cpp statics alias the Rust process cells.
+    #[test]
+    fn p2_process_cells_are_aliased_in_legacy_mmc3() {
+        let legacy = read_code_lines("src/boards/mmc3.cpp");
+        assert!(legacy.contains("Mmc3ProcessCellOpts()"));
+        assert!(legacy.contains("Mmc3ProcessCellIsRevB()"));
+        assert!(!legacy.contains("uint8 mmc3opts = 0;"));
+        assert!(!legacy.contains("static int isRevB = 1;"));
+        let header = read_code_lines("src/boards/mmc3.h");
+        assert!(header.contains("extern uint8& mmc3opts;"));
+        let bridge = read_code_lines("src/mapper_mmc3_rust.cpp");
+        assert!(bridge.contains("FCEUX11_MAPPER_PROCESS_CELL_MMC3OPTS"));
+        assert!(bridge.contains("FCEUX11_MAPPER_PROCESS_CELL_ISREVB"));
+    }
+
     /// P1-e: all three family bridges include the shared bridge template.
     #[test]
     fn the_three_bridges_use_the_shared_template() {
@@ -279,6 +347,7 @@ mod tests {
             "src/mapper0_rust.cpp",
             "src/mapper_latch_rust.cpp",
             "src/mapper_addrlatch_rust.cpp",
+            "src/mapper_mmc3_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(

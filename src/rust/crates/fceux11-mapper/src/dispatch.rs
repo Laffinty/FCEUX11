@@ -13,6 +13,7 @@
 
 use crate::boards::addrlatch::AddrLatch;
 use crate::boards::latch::Latch;
+use crate::boards::mmc3::Mmc3;
 use crate::boards::nrom::Nrom;
 use crate::core::{MapperError, MapperSpec};
 use crate::plan::Plan;
@@ -239,6 +240,60 @@ impl MapperBoard for AddrLatch {
     }
 }
 
+impl MapperBoard for Mmc3 {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        self.power_into(plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        self.write_into(addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        self.resync_into(plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        self.reset_into(plan)
+    }
+
+    fn event(&mut self, kind: u32, a: u32, b: u32, plan: &mut Plan) -> Result<(), MapperError> {
+        self.event_into(kind, a, b, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        Mmc3::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        self.snapshot_into(dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: self.wram_ptr(),
+            wram_len: self.wram_len(),
+            wram_enabled: self.wram_enabled(),
+            battery: self.has_battery(),
+            mapper_number: self.mapper_number(),
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(self.state_cells_mut())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -267,6 +322,10 @@ fn create_addrlatch(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperErr
     Ok(Box::new(AddrLatch::new(spec.addrlatch())?))
 }
 
+fn create_mmc3(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(Mmc3::new(spec.mmc3())?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -283,6 +342,11 @@ pub const FAMILIES: &[Family] = &[
         name: "addrlatch",
         owns: addrlatch_owns,
         create: create_addrlatch,
+    },
+    Family {
+        name: "mmc3",
+        owns: crate::boards::mmc3::owns_board,
+        create: create_mmc3,
     },
 ];
 
@@ -325,15 +389,19 @@ mod tests {
     }
 
     #[test]
-    fn the_table_registers_three_families_in_order() {
+    fn the_table_registers_four_families_in_order() {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
-        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch"]);
+        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3"]);
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
         assert!((FAMILIES[1].owns)(2));
         assert!(!(FAMILIES[1].owns)(0));
         assert!((FAMILIES[2].owns)(58));
         assert!(!(FAMILIES[2].owns)(2));
+        assert!((FAMILIES[3].owns)(4));
+        assert!((FAMILIES[3].owns)(165));
+        assert!((FAMILIES[3].owns)(134));
+        assert!(!(FAMILIES[3].owns)(58));
     }
 
     #[test]

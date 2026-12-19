@@ -304,6 +304,11 @@ fn merge_headers(
     // MMC3 framework expansion P1-a / P1-d: ANull read handler (mapper 49),
     // plan capacity (Q3 = a) and ABI revision.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_ANULL 22\n");
+    // P2 MMC3 bridge handlers (frozen ids, 16+ segment).
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_CMD_WRITE 23\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_IRQ_WRITE 24\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_KT008_WRITE 25\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M134_WRITE 26\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 5\n");
     // P1-d events and hook variant ids.

@@ -24,6 +24,11 @@
 use core::cell::UnsafeCell;
 use core::ffi::c_char;
 
+/// Serialises the tests that touch the process-level cells (they are process
+/// wide by design, so parallel tests would race on the initial values).
+#[cfg(test)]
+pub(crate) static PROCESS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Maximum number of per-context cells (Q4 = a; calibrated against the 41
 /// MMC3 Initi in P0: the widest board has 15+ labels, with the table capped
 /// well below the plan's 24 limit).
@@ -300,6 +305,9 @@ mod tests {
 
     #[test]
     fn process_cells_keep_initial_values_and_survive() {
+        let _lock = PROCESS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let (mmc3opts, _) = process_cell(PROCESS_CELL_MMC3OPTS);
         let (isrevb, _) = process_cell(PROCESS_CELL_ISREVB);
         // SAFETY: single-threaded test; save and restore so the test leaves

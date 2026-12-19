@@ -29,6 +29,7 @@
 #include "../unif.h"
 #include "mmc3.h"
 #include "../ines.h"     // Mapper191_Init / Mapper199_Init declarations
+#include "mapper_mmc3_rust.h"   // G12 ② process-cell accessors (bridge wraps the ABI)
 
 #include <cstdarg>
 #include <cstdio>
@@ -77,7 +78,8 @@ uint32 CHRRAMSIZE;
 FCEUX11_MAPPER_HOT uint8 DRegBuf[8];
 FCEUX11_MAPPER_HOT uint8 EXPREGS[8];	/* For bootleg games, mostly. */
 uint8 A000B, A001B;
-uint8 mmc3opts = 0;
+// G12 ②: the legacy static is now an alias of the Rust-owned process cell.
+uint8& mmc3opts = *fceu11::Mmc3ProcessCellOpts();
 
 #undef IRQCount
 #undef IRQLatch
@@ -98,7 +100,9 @@ static SFORMAT MMC3_StateRegs[] =
 	{ 0 }
 };
 
-static int isRevB = 1;
+// G12 ②: same address as the Rust-owned process-level isRevB cell.
+static int& isRevB = *reinterpret_cast<int*>(
+	fceu11::Mmc3ProcessCellIsRevB());
 
 void (*pwrap)(uint32 A, uint8 V);
 void (*cwrap)(uint32 A, uint8 V);
@@ -405,50 +409,6 @@ void GenMMC3_Init(CartInfo *info, int prg, int chr, int wram, int battery) {
 // ----------------------------------------------------------------------
 // -------------------------- MMC3 Based Code ---------------------------
 // ----------------------------------------------------------------------
-
-// ---------------------------- Mapper 4 --------------------------------
-
-static int hackm4 = 0;	/* For Karnov, maybe others.  BLAH.  Stupid iNES format.*/
-
-static void M4Power(void) {
-	GenMMC3Power();
-	A000B = (hackm4 ^ 1) & 1;
-	setmirror(hackm4);
-}
-
-// v2.0.5 r14: the A5 NES 2.0 PRG-RAM sizing branch was REVERTED (the full
-// analysis is in docs/history/plans/FCEUX11-v2.0.5_构建计划.md, A5 / 9.25).
-//
-// Upstream FCEUX 2.8.0 (src/boards/mmc3.cpp:363-375) forwards the header's
-// declared PRG-RAM size straight into the MMC3 WRAM size:
-//
-//     if (info->ines2) ws = (info->wram_size + info->battery_wram_size) / 1024;
-//
-// But MMC3 has exactly ONE 8 KiB PRG RAM chip at $6000-$7FFF (NESdev "MMC3":
-// "PRG RAM: Up to 8 KB"), so a declared size can only mean "present" (8 KiB)
-// or "absent" (0) -- it can never be 1 KiB, 32 KiB, ...  Forwarding it raw
-// makes every mapper 4 cartridge whose header declares 0 lose its WRAM
-// entirely, which removes $6000-$7FFF from that cartridge.  All six mapper 4
-// + NES 2.0 fixtures in this repo declare 0 (the chip is optional, so dump
-// tools leave it at 0), and tepples' mmc3bigchrram -- which uses $6000 as its
-// test-result channel -- then fails: F11QA kgmqa-075 went PASS -> FAIL and
-// the R4 gate flagged it as pass_to_fail (invariant #2).
-//
-// The iNES 1.0 path keeps the historical 8 KiB default and the CRC32
-// Low-G-Man workaround (ws = 0) exactly as it was before A5; the plan's A5
-// reverse guard ("do not touch the non-NES 2.0 ws = 8", "keep the Low-G-Man
-// CRC32 branch") is therefore still satisfied.
-void Mapper4_Init(CartInfo *info) {
-	int ws = 8;
-
-	if ((info->CRC32 == 0x93991433 || info->CRC32 == 0xaf65aa84)) {
-		FCEU_printf("Low-G-Man can not work normally in the iNES format.\nThis game has been recognized by its CRC32 value, and the appropriate changes will be made so it will run.\nIf you wish to hack this game, you should use the UNIF format for your hack.\n\n");
-		ws = 0;
-	}
-	GenMMC3_Init(info, 512, 256, ws, info->battery);
-	info->Power = M4Power;
-	hackm4 = info->mirror;
-}
 
 // ---------------------------- Mapper 12 -------------------------------
 
@@ -942,100 +902,6 @@ void Mapper119_Init(CartInfo *info) {
 	CHRRAM = CHRRAM_owner.get();
 	SetupCartCHRMapping(0x10, CHRRAM, CHRRAMSIZE, 1);
 	AddExState(CHRRAM, CHRRAMSIZE, 0, "CHRR");
-}
-
-// ---------------------------- Mapper 134 ------------------------------
-
-static void M134PW(uint32 A, uint8 V) {
-	setprg8(A, (V & 0x1F) | ((EXPREGS[0] & 2) << 4));
-}
-
-static void M134CW(uint32 A, uint8 V) {
-	setchr1(A, (V & 0xFF) | ((EXPREGS[0] & 0x20) << 3));
-}
-
-static DECLFW(M134Write) {
-	EXPREGS[0] = V;
-	FixMMC3CHR(MMC3_cmd);
-	FixMMC3PRG(MMC3_cmd);
-}
-
-static void M134Power(void) {
-	EXPREGS[0] = 0;
-	GenMMC3Power();
-	SetWriteHandler(0x6001, 0x6001, M134Write);
-}
-
-static void M134Reset(void) {
-	EXPREGS[0] = 0;
-	MMC3RegReset();
-}
-
-void Mapper134_Init(CartInfo *info) {
-	GenMMC3_Init(info, 256, 256, 0, 0);
-	pwrap = M134PW;
-	cwrap = M134CW;
-	info->Power = M134Power;
-	info->Reset = M134Reset;
-	AddExState(EXPREGS, 4, 0, "EXPR");
-}
-
-// ---------------------------- Mapper 165 ------------------------------
-
-static void M165CW(uint32 A, uint8 V) {
-	if (V == 0)
-		setchr4r(0x10, A, 0);
-	else
-		setchr4(A, V >> 2);
-}
-
-static void M165PPUFD(void) {
-	if (EXPREGS[0] == 0xFD) {
-		M165CW(0x0000, DRegBuf[0]);
-		M165CW(0x1000, DRegBuf[2]);
-	}
-}
-
-static void M165PPUFE(void) {
-	if (EXPREGS[0] == 0xFE) {
-		M165CW(0x0000, DRegBuf[1]);
-		M165CW(0x1000, DRegBuf[4]);
-	}
-}
-
-static void M165CWM(uint32 A, uint8 V) {
-	if (((MMC3_cmd & 0x7) == 0) || ((MMC3_cmd & 0x7) == 2))
-		M165PPUFD();
-	if (((MMC3_cmd & 0x7) == 1) || ((MMC3_cmd & 0x7) == 4))
-		M165PPUFE();
-}
-
-static void M165PPU(uint32 A) {
-	if ((A & 0x1FF0) == 0x1FD0) {
-		EXPREGS[0] = 0xFD;
-		M165PPUFD();
-	} else if ((A & 0x1FF0) == 0x1FE0) {
-		EXPREGS[0] = 0xFE;
-		M165PPUFE();
-	}
-}
-
-void M165Power(void) {
-	EXPREGS[0] = 0xFD;
-	GenMMC3Power();
-}
-
-void Mapper165_Init(CartInfo *info) {
-	GenMMC3_Init(info, 512, 128, 8, info->battery);
-	cwrap = M165CWM;
-	PPU_hook = M165PPU;
-	info->Power = M165Power;
-	CHRRAMSIZE = 4096;
-	CHRRAM_owner = FCEU_gmalloc_unique(CHRRAMSIZE);  // v0.3.6: RAII-wrapped
-	CHRRAM = CHRRAM_owner.get();
-	SetupCartCHRMapping(0x10, CHRRAM, CHRRAMSIZE, 1);
-	AddExState(CHRRAM, CHRRAMSIZE, 0, "CHRR");
-	AddExState(EXPREGS, 4, 0, "EXPR");
 }
 
 // ---------------------------- Mapper 191 ------------------------------
@@ -1547,21 +1413,6 @@ void Mapper406_Init(CartInfo *info) {
 	info->Power = M406_Power;
 }
 
-// ---------------------------------------------------------------------------
-// v1.7 Phase F: Mmc3Cart subclass (Strategy A).
-//
-// Definitions live in mmc3.cpp because they need access to the static
-// M4Power(), MMC3RegReset(), and the Mapper4_Init body. The cart subclass
-// only owns the *call sequence* (Power -> cart_obj->on_power -> M4Power ->
-// GenMMC3Power + Karnov mirror hack; Reset -> cart_obj->on_reset ->
-// MMC3RegReset), not the cart wiring logic itself.
-//
-// MMC3 has no expansion audio, so install_expansion_audio inherits the
-// default no-op. Other MMC3 variants (Mapper 12, 37, 44, ...) are not
-// covered here — v1.8 Masonry will register additional cart subclasses.
-// ---------------------------------------------------------------------------
-
-#include "boards/mmc3_cart.h"
 #include "boards/mmc3_variants_carts.h"
 #include "boards/registry.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.4
@@ -1585,56 +1436,6 @@ extern void M195Power(void);
 extern void UNLSL12Power(void);
 
 namespace fceu11 {
-
-void Mmc3Cart::on_power() noexcept {
-	// v1.15 B.1: Direct call to M4Power — no legacy function pointer
-	// indirection. Mapper4_Init was already called during iNES_Init
-	// (registers SFORMAT, allocates WRAM/CHRRAM, sets up bank masks).
-	// on_power() only needs to fire the bank-sync + read/write handlers.
-	M4Power();
-}
-
-void Mmc3Cart::on_reset() noexcept {
-	// GenMMC3_Init sets info->Reset = MMC3RegReset. The v1.7 factory block
-	// overwrites info->Reset with CartInfo_ResetForward so ResetNES routes
-	// through cart_obj->on_reset. We call MMC3RegReset() directly to
-	// restore the eight bank registers, IRQ counter/latch/cmd, and the
-	// PRG/CHR mirroring derived from MMC3_cmd.
-	MMC3RegReset();
-}
-
-void Mmc3Cart::on_close() noexcept {
-	// GenMMC3_Init registers GameHBIRQHook = MMC3_hb (or one of the
-	// *_KickMasterHack / *_PALStarWarsHack variants). Drop the hook here
-	// so a subsequent load of a non-MMC3 ROM does not receive stale IRQ
-	// callbacks pointing at the now-freed mapper state. fceu.cpp's
-	// ResetGameLoaded() also nulls this on next load, but doing it in the
-	// cart subclass matches the Vrc6Cart pattern and provides immediate
-	// cleanup.
-	GameHBIRQHook = nullptr;
-}
-
-// v1.8 Masonry §6.1: Mmc3Cart::save_mapper_state() — capture MMC3 register
-// file + IRQ state for byte-diff regression.  The state lives in mmc3.cpp's
-// file-scope globals (MMC3_cmd, DRegBuf, A000B/A001B, IRQCount/Latch/a/
-// Reload) so the override is placed in the same TU.  Layout mirrors the
-// MMC3_StateRegs[] SFORMAT declaration (line 51) so the order matches the
-// on-disk savestate encoding (v1.7 wire format + v1.8 mapper_byte_diff).
-std::vector<uint8_t> Mmc3Cart::save_mapper_state() const noexcept {
-	std::vector<uint8_t> out;
-	out.reserve(17);
-	pack_u8_array(out, DRegBuf, 8);  // bank registers 0-7
-	pack_u8(out, MMC3_cmd);
-	pack_u8(out, A000B);
-	pack_u8(out, A001B);
-	pack_u8(out, IRQReload);
-	pack_u8(out, IRQCount);
-	pack_u8(out, IRQLatch);
-	pack_u8(out, IRQa);
-	pack_u8(out, mmc3opts);
-	pack_u8(out, kt_extra);
-	return out;  // 17 bytes
-}
 
 // Mapper 199 (Waixing DBZ variant) has a power function of its own:
 // M199Power() seeds the DBZ expanded registers (EXPREGS) and installs the
@@ -1690,7 +1491,6 @@ void Mapper52Cart::on_power() noexcept  { M52Power(); }
 void Mapper114Cart::on_power() noexcept { M114Power(); }
 void Mapper115Cart::on_power() noexcept { M115Power(); }
 void Mapper116Cart::on_power() noexcept { UNLSL12Power(); }
-void Mapper165Cart::on_power() noexcept { M165Power(); }
 void Mapper195Cart::on_power() noexcept { M195Power(); }
 void Mapper205Cart::on_power() noexcept { M205Power(); }
 void Mapper245Cart::on_power() noexcept { M245Power(); }
@@ -1736,14 +1536,6 @@ void Mapper205Cart::on_reset() noexcept { M205Reset(); }
 namespace {
 
 // v1.8 Masonry §2: MapperEntryRegister for MMC3 (mapper 4).
-static MapperEntryRegister kMmc3Register{
-    MapperEntry{
-        /*mapper_number=*/4,
-        /*name=*/"MMC3",
-        /*legacy_init=*/&Mapper4_Init,
-        /*factory=*/[](Bus& bus) { return std::make_unique<Mmc3Cart>(bus); }
-    }
-};
 
 // v1.8 Masonry Phase D.3 §1.4: 24 MMC3 variants dispatched via
 // Mmc3BaseCart.  Each Init name matches the existing ines.cpp entry.
@@ -1798,10 +1590,6 @@ static MapperEntryRegister kMapper118Register{
 static MapperEntryRegister kMapper119Register{
     MapperEntry{119, "MMC3 BMC Pirate 119", &Mapper119_Init,
         [](Bus& bus) { return std::make_unique<Mapper119Cart>(bus); }}
-};
-static MapperEntryRegister kMapper165Register{
-    MapperEntry{165, "MMC3 BMC Pirate 165", &Mapper165_Init,
-        [](Bus& bus) { return std::make_unique<Mapper165Cart>(bus); }}
 };
 static MapperEntryRegister kMapper192Register{
     MapperEntry{192, "MMC3 BMC Pirate 192", &Mapper192_Init,

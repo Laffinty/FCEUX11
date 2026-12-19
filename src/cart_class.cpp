@@ -25,7 +25,6 @@
 #include "cart.h"             // currCartInfo, CartInfo::SaveGame_t
 #include "boards/vrc6_cart.h" // v1.7 Phase E: Vrc6Cart PoC subclass (24/26)
 #include "boards/mmc1_cart.h" // v1.7 Phase F: Mmc1Cart PoC subclass
-#include "boards/mmc3_cart.h" // v1.7 Phase F: Mmc3Cart PoC subclass
 #include "rust/fceux11_rust.h" // FceuSaveGameEntry, battery Rust functions
 #include "boards/registry.h"   // v1.8 Masonry §2: MapperEntry static registry
 

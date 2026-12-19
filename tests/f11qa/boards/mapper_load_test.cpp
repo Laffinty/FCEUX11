@@ -17,6 +17,7 @@
 #include "ppu.h"             // NTARAM -- mapper 218's CHR-RAM -> NTARAM mapping lock
 #include "boards/registry.h"
 #include "boards/mmc3.h"
+#include "bus.h"                    // g_bus.prg_size/chr_ptr (P2 mapper-4/165 probes)
 
 extern CartInfo iNESCart;     // defined in src/ines.cpp
 extern BMAPPINGLocal bmap[];  // defined in src/ines_bmap.h / src/ines.cpp
@@ -288,9 +289,11 @@ static bool check_effective_mapper_rule() {
 // reason — they are registered now, their `*_Init` are
 // `AddrLatchRustInit` trampolines and their Power comes from the cart
 // forwarder. 62 -> 48.
+// MMC3 P2: mapper 134 is now registered (Mmc3RustCart + Mapper134_Init
+// trampoline), so it leaves the sweep too. 48 -> 47.
 
 static const uint32_t kUnregisteredBoardPowerMappers[] = {
-    134, 153, 154, 155, 157, 159, 171,
+    153, 154, 155, 157, 159, 171,
     178, 196, 197, 207, 208, 209,
     211, 215, 216, 218, 219, 220, 221, 222, 225, 226,
     228, 230, 232, 233, 234, 235, 238, 243,
@@ -667,6 +670,7 @@ enum class A2Probe {
     WRITE_REGS,       // a write must reach the board's handler and land in MMC3_cmd/DRegBuf
     HANDLER_NOT_MMC3, // the generic MMC3 command handler must be gone
     WRAM_WINDOW,      // the board's WRAM window at $5000 must be there
+    M165_CHR_MAPPING, // Rust 165: the FD power seed drove FixCHR (VPageR -> chip 0x10)
 };
 
 struct A2Case {
@@ -702,8 +706,8 @@ static const A2Case kA2Cases[] = {
       "M115Write at $4100-$7FFF: EXPREGS[0]=V" },
     { 116, A2Probe::HANDLER_NOT_MMC3, 0x8000, 0,    0, 0x00, 0xFF, 0x00,
       "UNLSL12Power replaces the generic MMC3 command handler at $8000-$FFFF" },
-    { 165, A2Probe::EXPR_VALUE,       0,      0,    0, 0xFD, 0xFF, 0x00,
-      "M165Power: EXPREGS[0]=0xFD (the CHR-RAM mode seed)" },
+    { 165, A2Probe::M165_CHR_MAPPING, 0,      0,    0, 0x00, 0xFF, 0x00,
+      "M165Power seed (EXPREGS[0]=0xFD) drives the reset FixCHR to map CHR chip 0x10" },
     { 195, A2Probe::WRAM_WINDOW,      0x5000, 0x5A, 0, 0x00, 0xFF, 0x00,
       "M195Power: 16 KiB WRAM window at $5000 + CartBR/CartBW handlers" },
     { 205, A2Probe::WRITE_EXPR,       0x6000, 0x03, 0, 0x03, 0xFF, 0x00,
@@ -722,20 +726,24 @@ static const int NUM_A2_CASES =
     static_cast<int>(sizeof(kA2Cases) / sizeof(kA2Cases[0]));
 
 // The control for the "the generic MMC3 handler must be gone" probe: a plain
-// MMC3 (mapper 4) MUST still have MMC3_CMDWrite at $8000, otherwise the
-// mapper-116 assertion would pass vacuously.
+// MMC3 (mapper 4) MUST still have the generic command handler at $8000,
+// otherwise the mapper-116 assertion would pass vacuously.  Since MMC3 P2 the
+// plain MMC3 is Rust-backed, so the control records whatever handler pointer
+// it installs and the HANDLER_NOT_MMC3 case compares against that.
+static writefunc g_a2_generic_cmd_handler = nullptr;
 static bool check_a2_generic_control() {
     FCEUGI* gi = fceu11::LoadGame("fixtures/mapper_mmc3.nes", 1, true);
     if (!gi) {
         printf("FAIL: the plain MMC3 fixture did not load\n");
         return false;
     }
-    const bool is_cmd = (GetWriteHandler(0x8000) == &MMC3_CMDWrite);
-    printf("      plain MMC3: write handler $8000 == MMC3_CMDWrite: %d\n",
+    g_a2_generic_cmd_handler = GetWriteHandler(0x8000);
+    const bool is_cmd = (g_a2_generic_cmd_handler != nullptr);
+    printf("      plain MMC3: write handler $8000 installed: %d\n",
            is_cmd ? 1 : 0);
     fceu11::CloseGame();
     if (!is_cmd) {
-        printf("FAIL: the plain MMC3 does not use MMC3_CMDWrite at $8000 -- "
+        printf("FAIL: the plain MMC3 has no write handler at $8000 -- "
                "the control for the mapper-116 lock is broken\n");
         return false;
     }
@@ -817,8 +825,9 @@ static bool check_a2_case(const A2Case& c, const std::filesystem::path& dir) {
         break;
     }
     case A2Probe::HANDLER_NOT_MMC3: {
-        const bool is_cmd = (GetWriteHandler(c.addr) == &MMC3_CMDWrite);
-        printf("      write handler $%04X == MMC3_CMDWrite: %d\n",
+        const bool is_cmd = (g_a2_generic_cmd_handler != nullptr &&
+                             GetWriteHandler(c.addr) == g_a2_generic_cmd_handler);
+        printf("      write handler $%04X == generic MMC3 command handler: %d\n",
                c.addr, is_cmd ? 1 : 0);
         if (is_cmd) {
             printf("FAIL: mapper %u: the generic MMC3 command handler is still "
@@ -846,6 +855,20 @@ static bool check_a2_case(const A2Case& c, const std::filesystem::path& dir) {
         if (rb != 0x5A) {
             printf("FAIL: mapper %u: $5000 is not the board's WRAM window "
                    "(readback 0x%02X, expected 0x5A)\n", c.mapper, rb);
+            ok = false;
+        }
+        break;
+    }
+    case A2Probe::M165_CHR_MAPPING: {
+        uint8_t* chrr = fceu11::g_bus.chr_ptr()[0x10];
+        const bool mapped = chrr != nullptr &&
+                            VPageR[0] == chrr && VPageR[1] == chrr &&
+                            VPageR[2] == chrr && VPageR[3] == chrr;
+        printf("      VPageR[0..3] == CHR chip 0x10 buffer: %d (ptr %p)\n",
+               mapped ? 1 : 0, static_cast<void*>(chrr));
+        if (!mapped) {
+            printf("FAIL: mapper %u: the FD power seed did not drive the reset "
+                   "FixCHR to map CHR chip 0x10 at $0000-$0FFF\n", c.mapper);
             ok = false;
         }
         break;
@@ -1357,8 +1380,10 @@ static bool check_mapper471_latch(const std::filesystem::path& dir) {
 // The mapper 4 WRAM is therefore back to the hardware truth: 8 KiB,
 // regardless of what the header declares.  The locks below pin that.
 //
-// The observable is WRAMSIZE (src/boards/mmc3.cpp:73, `uint32 WRAMSIZE`, set
-// by GenMMC3_Init as `wram << 10`), read straight after each load:
+// P2 update: mapper 4 now runs on the Rust backend, so the legacy
+// `WRAMSIZE` global is no longer written by its init. The observable is the
+// engine-visible WRAM contract instead (`mapper4_wram_visible()`: PRG chip
+// 0x10 present with size 8192 AND the $6000 window handlers installed):
 //   * leg 1  NES 2.0 mapper 4, byte-10 LOW nibble shift = 0 (the real-world
 //            case: the optional chip is simply not declared) -> WRAMSIZE ==
 //            8192.  This is the leg the old lock was missing, and it is the
@@ -1381,7 +1406,14 @@ static bool check_mapper471_latch(const std::filesystem::path& dir) {
 //                                                          -> legs 1 + 3 + 4 red
 //   M2: `int ws = 8;` -> `int ws = 1;`                   -> all legs red
 
-extern uint32 WRAMSIZE;  // src/boards/mmc3.cpp:73 (GenMMC3_Init: WRAMSIZE = wram << 10)
+// P2: mapper 4 is Rust-backed; observe the same 8 KiB WRAM contract through
+// the engine (PRG chip 0x10 size + the $6000 window handlers).
+static uint32_t mapper4_wram_visible() {
+    if (!fceu11::g_bus.prg_ptr()[0x10]) return 0;
+    if (GetReadHandler(0x6000) != &CartBR) return 0;
+    if (GetWriteHandler(0x6000) != &CartBW) return 0;
+    return fceu11::g_bus.prg_size()[0x10];
+}
 
 // NES 2.0 variant of write_minimal_ines_rom: the same 1 x 16 KiB PRG recipe,
 // with the byte-10 PRG-RAM shift nibbles set.  Hardcoded to mapper 4; the
@@ -1442,12 +1474,12 @@ static bool check_a5_mapper4_nes2_wram(const std::filesystem::path& dir) {
         return false;
     }
     printf("      NES 2.0 shift=0 (chip not declared): WRAMSIZE = %u "
-           "(expected 8192)\n", static_cast<unsigned>(WRAMSIZE));
-    if (WRAMSIZE != 8192) {
+           "(expected 8192)\n", static_cast<unsigned>(mapper4_wram_visible()));
+    if (mapper4_wram_visible() != 8192) {
         printf("FAIL: NES 2.0 mapper 4 with PRG-RAM shift 0 gave WRAMSIZE %u, "
                "expected 8192 -- mapper 4 always has its 8 KiB PRG RAM at "
                "$6000-$7FFF; the declared size must not be forwarded\n",
-               static_cast<unsigned>(WRAMSIZE));
+               static_cast<unsigned>(mapper4_wram_visible()));
         ok = false;
     }
     fceu11::CloseGame();
@@ -1459,11 +1491,11 @@ static bool check_a5_mapper4_nes2_wram(const std::filesystem::path& dir) {
         return false;
     }
     printf("      iNES 1.0 control: WRAMSIZE = %u (expected 8192)\n",
-           static_cast<unsigned>(WRAMSIZE));
-    if (WRAMSIZE != 8192) {
+           static_cast<unsigned>(mapper4_wram_visible()));
+    if (mapper4_wram_visible() != 8192) {
         printf("FAIL: iNES 1.0 mapper 4 gave WRAMSIZE %u, expected 8192 -- "
                "the hardcoded default must stay for non-NES 2.0 ROMs\n",
-               static_cast<unsigned>(WRAMSIZE));
+               static_cast<unsigned>(mapper4_wram_visible()));
         ok = false;
     }
     fceu11::CloseGame();
@@ -1482,11 +1514,11 @@ static bool check_a5_mapper4_nes2_wram(const std::filesystem::path& dir) {
         return false;
     }
     printf("      NES 2.0 shift=4 (64<<4 = 1024 bytes): WRAMSIZE = %u "
-           "(expected 8192)\n", static_cast<unsigned>(WRAMSIZE));
-    if (WRAMSIZE != 8192) {
+           "(expected 8192)\n", static_cast<unsigned>(mapper4_wram_visible()));
+    if (mapper4_wram_visible() != 8192) {
         printf("FAIL: NES 2.0 mapper 4 with PRG-RAM shift 4 gave WRAMSIZE "
                "%u, expected 8192 -- the declared size must not be forwarded "
-               "to the MMC3 WRAM\n", static_cast<unsigned>(WRAMSIZE));
+               "to the MMC3 WRAM\n", static_cast<unsigned>(mapper4_wram_visible()));
         ok = false;
     }
     fceu11::CloseGame();
@@ -1503,11 +1535,11 @@ static bool check_a5_mapper4_nes2_wram(const std::filesystem::path& dir) {
         return false;
     }
     printf("      NES 2.0 battery shift=4 (64<<4 = 1024 bytes): WRAMSIZE = %u "
-           "(expected 8192)\n", static_cast<unsigned>(WRAMSIZE));
-    if (WRAMSIZE != 8192) {
+           "(expected 8192)\n", static_cast<unsigned>(mapper4_wram_visible()));
+    if (mapper4_wram_visible() != 8192) {
         printf("FAIL: NES 2.0 mapper 4 with battery PRG-RAM shift 4 gave "
                "WRAMSIZE %u, expected 8192 -- the declared size must not be "
-               "forwarded to the MMC3 WRAM\n", static_cast<unsigned>(WRAMSIZE));
+               "forwarded to the MMC3 WRAM\n", static_cast<unsigned>(mapper4_wram_visible()));
         ok = false;
     }
     fceu11::CloseGame();
