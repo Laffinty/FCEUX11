@@ -298,6 +298,16 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_mmc3_p2_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # MMC3 P3/P4 — all 41 Init boards on Rust: registration, 25 golden bodies,
+    # custom read handlers, dual-path alternation and UNIF-only sentinels.
+    fceux11_add_test_executable(fceux11_mapper_mmc3_p3_test
+        f11qa/boards/mapper_mmc3_p3_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_mmc3_p3_test
+             COMMAND fceux11_mapper_mmc3_p3_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # addrlatch P2 — the A class (58 / 59 / 60 / 61 / 92) on the Rust backend.
     # The 16-byte state body is compared byte for byte against the goldens
     # captured from the legacy implementation, and the LATC / DIPSW savestate

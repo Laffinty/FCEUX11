@@ -14,25 +14,30 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
-// mapper_mmc3_rust.cpp — MMC3 pilot boards (4 / 165 / 134) on the Rust backend.
+// mapper_mmc3_rust.cpp — all 41 MMC3-family Init boards on the Rust backend.
 //
 // Engine-wiring only (see mapper_mmc3_rust.h). Board-specific pieces kept
 // here because they are engine APIs Rust cannot call:
-//   * the bank-mask rewrite from GenMMC3_Init:369-371 (D1=b: stays in C++ Init);
+//   * the bank-mask rewrite from GenMMC3_Init (D1=b: stays in C++ Init);
 //   * SetupCartPRGMapping / SetupCartCHRMapping / addSaveGameBuf / AddExState;
-//   * the single HBlank forwarding hook + the 165 PpuChrRead forwarding hook;
-//   * the FCEU_MemoryRand fill after power (legacy GenMMC3Power:348-353).
+//   * the single HBlank forwarding hook + the PPU CHR-read forwarding hook
+//     (165 / 118 / TLSROM);
+//   * the FCEU_MemoryRand fill after power (legacy GenMMC3Power tail);
+//   * the C++ read handlers (M12Read / M45Read / M115Read / MR254WRAM /
+//     MAWRAMMMC6) which read Rust-owned cell bytes through the cell pointers
+//     handed over by MapperInit (never in the reverse direction).
 //
 // Parity notes:
-//   * `mmc3opts` and `isRevB` are process-level legacy statics; since P2 the
-//     legacy definitions in boards/mmc3.cpp alias the Rust process cells
-//     through fceux11_mapper_process_cell (G12 ②). This bridge reads the same
+//   * mmc3opts and isRevB are process-level legacy statics; the legacy
+//     definitions in boards/mmc3.cpp alias the Rust process cells through
+//     fceux11_mapper_process_cell (G12 ②). This bridge reads the same
 //     mmc3opts address for the post-power MemoryRand condition.
 //   * The context is released at the next init of this bridge, not at Close —
 //     the same lifetime as legacy (the cart forwarder's on_close only drops
 //     the hooks; FCEU_CheatAddRAM holds raw WRAM pointers).
 //   * The "WRAM" chunk is registered before the generic cells (KTEX, REGS...,
-//     CHRR, EXPR), matching GenMMC3_Init + Mapper165_Init's AddExState order.
+//     CHRR, EXPR, CMDI, PPUC), matching GenMMC3_Init + each board Init's
+//     AddExState order.
 
 #include "mapper_mmc3_rust.h"
 #include "mapper_rust_bridge.h"
@@ -44,20 +49,97 @@
 
 #include "boards/mapinc_bus.h"     // cart.h, fceu.h, state.h, cheat.h, PRGmask8/CHRmask*
 #include "boards/_cart_helpers.h"  // release_mapper_resources
-#include "boards/registry.h"       // MapperEntryRegister
+#include "boards/registry.h"       // MapperEntryRegister / UnifMapperEntryRegister
+#include "bus.h"                   // fceu11::g_bus.prg_size()/chr_size()
 #include "cpu.h"                   // fceu11::cpu_instance().scanline()
-#include "ines.h"                  // Mapper4_Init / Mapper134_Init / Mapper165_Init
+#include "ines.h"                  // iNES Init prototypes
+#include "unif.h"                  // UNIF-only Init prototypes
 #include "rust/fceux11_rust.h"
 
 extern uint8* UNIFchrrama;
 
 namespace {
 
+// UNIF-only sentinel ids (keep in sync with boards/mmc3/mod.rs).
+constexpr uint32_t kSentinelMalisb = 306;
+constexpr uint32_t kSentinelTbrom = 307;
+constexpr uint32_t kSentinelTerom = 308;
+constexpr uint32_t kSentinelTfrom = 309;
+constexpr uint32_t kSentinelTgrom = 310;
+constexpr uint32_t kSentinelTkrom = 311;
+constexpr uint32_t kSentinelTlrom = 312;
+constexpr uint32_t kSentinelTsrom = 313;
+constexpr uint32_t kSentinelTlsrom = 314;
+constexpr uint32_t kSentinelTqrom = 315;
+constexpr uint32_t kSentinelHkrom = 316;
+
+struct BoardProfile {
+    uint32_t code;
+    uint16_t prg_kb;
+    uint16_t chr_kb;
+    uint16_t wram_kb;
+    bool battery_from_info;
+    const char* label;
+};
+
+constexpr BoardProfile kProfiles[] = {
+    {4, 512, 256, 8, true, "mapper 4"},
+    {12, 512, 256, 8, true, "mapper 12"},
+    {37, 512, 256, 8, true, "mapper 37"},
+    {44, 512, 256, 8, true, "mapper 44"},
+    {45, 512, 256, 8, true, "mapper 45"},
+    {47, 512, 256, 8, false, "mapper 47"},
+    {49, 512, 256, 0, false, "mapper 49"},
+    {52, 256, 256, 8, true, "mapper 52"},
+    {74, 512, 256, 8, true, "mapper 74"},
+    {76, 128, 128, 0, false, "mapper 76"},
+    {114, 256, 256, 0, false, "mapper 114"},
+    {115, 128, 512, 0, false, "mapper 115"},
+    {118, 512, 256, 8, true, "mapper 118 (TKSROM)"},
+    {119, 512, 64, 0, false, "mapper 119"},
+    {134, 256, 256, 0, false, "mapper 134"},
+    {165, 512, 128, 8, true, "mapper 165"},
+    {191, 256, 256, 8, true, "mapper 191"},
+    {192, 512, 256, 8, true, "mapper 192"},
+    {194, 512, 256, 8, true, "mapper 194"},
+    {195, 512, 256, 16, true, "mapper 195"},
+    {196, 128, 128, 0, false, "mapper 196"},
+    {197, 128, 512, 8, false, "mapper 197"},
+    {198, 1024, 0, 16, true, "mapper 198"},
+    {205, 256, 128, 0, false, "mapper 205"},
+    {245, 512, 256, 8, true, "mapper 245"},
+    {249, 512, 256, 8, true, "mapper 249"},
+    {250, 512, 256, 8, true, "mapper 250"},
+    {254, 128, 128, 8, true, "mapper 254"},
+    {361, 128, 128, 8, false, "GN-45 (361)"},
+    {366, 128, 128, 8, false, "GN-45 (366)"},
+    {406, 512, 256, 0, false, "mapper 406"},
+    {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
+    {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
+    {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
+    {kSentinelTfrom, 512, 64, 0, false, "UNIF TFROM"},
+    {kSentinelTgrom, 512, 0, 0, false, "UNIF TGROM"},
+    {kSentinelTkrom, 512, 256, 8, true, "UNIF TKROM"},
+    {kSentinelTlrom, 512, 256, 0, false, "UNIF TLROM"},
+    {kSentinelTsrom, 512, 256, 8, false, "UNIF TSROM"},
+    {kSentinelTlsrom, 512, 256, 8, false, "UNIF TLSROM"},
+    {kSentinelTqrom, 512, 64, 0, false, "UNIF TQROM"},
+    {kSentinelHkrom, 512, 512, 1, true, "UNIF HKROM"},
+};
+
+const BoardProfile* find_profile(uint32_t board) noexcept {
+    for (const BoardProfile& p : kProfiles) {
+        if (p.code == board) return &p;
+    }
+    return nullptr;
+}
+
 fceu11::mapper_bridge::BridgeState g_state;
 fceu11::mapper_bridge::HookHolder g_hooks;
 uint8_t* g_chrr = nullptr;
+uint8_t* g_expr = nullptr;   // Rust-owned EXPREGS cell backing buffer (capacity 8)
 uint32_t g_chrr_len = 0;
-// Reused across calls: every Rust entry point resets `len` at its start.
+// Reused across calls: every Rust entry point resets len at its start.
 // Single-threaded emulator path, like the legacy mapper statics.
 Plan g_plan{};
 
@@ -74,45 +156,24 @@ uint8_t* find_cell(const MapperInit& init, const char* tag, uint32_t* out_len) {
     return nullptr;
 }
 
-// Engine handler ids 23..26 map to thin forwarders; Rust decides the effect.
-void Mmc3RustCmdWrite(uint32 A, uint8 V);
-void Mmc3RustIrqWrite(uint32 A, uint8 V);
-void Mmc3RustKt008Write(uint32 A, uint8 V);
-void Mmc3RustM134Write(uint32 A, uint8 V);
-
-const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
-    {FCEUX11_MAPPER_HANDLER_MMC3_CMD_WRITE, Mmc3RustCmdWrite},
-    {FCEUX11_MAPPER_HANDLER_MMC3_IRQ_WRITE, Mmc3RustIrqWrite},
-    {FCEUX11_MAPPER_HANDLER_MMC3_KT008_WRITE, Mmc3RustKt008Write},
-    {FCEUX11_MAPPER_HANDLER_MMC3_M134_WRITE, Mmc3RustM134Write},
-};
-
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
-                                  const char* tag) noexcept {
-    return fceu11::mapper_bridge::make_env(s, tag, nullptr, 0, kWrites,
-                                           sizeof(kWrites) / sizeof(kWrites[0]));
-}
+                                  const char* tag) noexcept;
 
-void forward_write(uint32 A, uint8 V) {
+void forward_write(uint32 A, uint8 V, uint8 handler_id) {
     if (!g_state.ctx) {
-        FCEU_PrintError("mapper mmc3 rust: write without a context");
+        FCEU_PrintError("mapper mmc3 rust: write without a context (handler %u)", static_cast<unsigned>(handler_id));
         fceu11::mapper_exec::set_init_failed();
         return;
     }
     const int rc = fceux11_mapper_write(g_state.ctx, A, V, 0, &g_plan);
     if (rc != 0) {
-        FCEU_PrintError("mapper mmc3 rust: write failed (%d)", rc);
+        FCEU_PrintError("mapper mmc3 rust: write failed (%d, handler %u)", rc, static_cast<unsigned>(handler_id));
         fceu11::mapper_exec::set_init_failed();
         return;
     }
     if (g_plan.len == 0) return;
     fceu11::mapper_exec::apply_plan(g_plan, make_env(g_state, "mapper mmc3 rust"));
 }
-
-void Mmc3RustCmdWrite(uint32 A, uint8 V) { forward_write(A, V); }
-void Mmc3RustIrqWrite(uint32 A, uint8 V) { forward_write(A, V); }
-void Mmc3RustKt008Write(uint32 A, uint8 V) { forward_write(A, V); }
-void Mmc3RustM134Write(uint32 A, uint8 V) { forward_write(A, V); }
 
 void forward_event(uint32 kind, uint32 a, uint32 b) {
     if (!g_state.ctx) return;
@@ -124,6 +185,110 @@ void forward_event(uint32 kind, uint32 a, uint32 b) {
     }
     if (g_plan.len == 0) return;
     fceu11::mapper_exec::apply_plan(g_plan, make_env(g_state, "mapper mmc3 rust"));
+}
+
+// One distinct C++ thunk per legacy write handler id: Rust decides the
+// effect, but handler identity stays observable (GetWriteHandler checks).
+void Mmc3RustCmdWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_CMD_WRITE); }
+void Mmc3RustIrqWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_IRQ_WRITE); }
+void Mmc3RustKt008Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_KT008_WRITE); }
+void Mmc3RustM134Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M134_WRITE); }
+void Mmc3RustM12Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M12_WRITE); }
+void Mmc3RustM37Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M37_WRITE); }
+void Mmc3RustM44Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M44_WRITE); }
+void Mmc3RustM45Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M45_WRITE); }
+void Mmc3RustM47Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M47_WRITE); }
+void Mmc3RustM49Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M49_WRITE); }
+void Mmc3RustM52Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M52_WRITE); }
+void Mmc3RustM114Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M114_WRITE); }
+void Mmc3RustM114ExWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M114_EX_WRITE); }
+void Mmc3RustM115Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M115_WRITE); }
+void Mmc3RustM196Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M196_WRITE); }
+void Mmc3RustM196WriteLo(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M196_WRITE_LO); }
+void Mmc3RustUnlMaliSbWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_UNLMALISB_WRITE); }
+void Mmc3RustM205Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M205_WRITE); }
+void Mmc3RustGn45Write0(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_GN45_WRITE0); }
+void Mmc3RustGn45Write1(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_GN45_WRITE1); }
+void Mmc3RustM249Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M249_WRITE); }
+void Mmc3RustM250Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M250_WRITE); }
+void Mmc3RustM250IrqWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M250_IRQ_WRITE); }
+void Mmc3RustM254Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M254_WRITE); }
+void Mmc3RustM406CmdWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M406_CMD_WRITE); }
+void Mmc3RustM406IrqWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M406_IRQ_WRITE); }
+void Mmc3RustMmc6Write(uint32 A, uint8 V) {
+    if (g_state.wram) g_state.wram[A & 0x3FFu] = V;
+}
+
+// C++ read handlers: thin observers of the Rust-owned state cell bytes.
+// This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
+uint8_t Mmc3RustM12Read(uint32 A) {
+    (void)A;
+    return g_expr ? g_expr[2] : 0;
+}
+uint8_t Mmc3RustM115Read(uint32 A) {
+    (void)A;
+    return g_expr ? g_expr[2] : 0;
+}
+uint8_t Mmc3RustM45Read(uint32 A) {
+    if (!g_expr) return g_cpu.native_layout().DB;
+    const uint32_t addr = 1u << ((g_expr[5] & 7u) + 4u);
+    const uint32_t db = g_cpu.native_layout().DB;
+    return (A & (addr | (addr - 1u))) ? static_cast<uint8_t>(db | 1u)
+                                      : static_cast<uint8_t>(db);
+}
+uint8_t Mmc3RustM254WramRead(uint32 A) {
+    if (!g_state.wram || !g_expr) return 0;
+    const uint32_t off = (A - 0x6000u) & 0x1FFFu;
+    const uint8_t v = g_state.wram[off];
+    return g_expr[0] ? v : static_cast<uint8_t>(v ^ g_expr[1]);
+}
+uint8_t Mmc3RustMmc6Read(uint32 A) {
+    if (!g_state.wram) return 0;
+    return g_state.wram[A & 0x3FFu];
+}
+const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
+    {FCEUX11_MAPPER_HANDLER_MMC3_M12_READ, Mmc3RustM12Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M45_READ, Mmc3RustM45Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M115_READ, Mmc3RustM115Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M254_WRAM_READ, Mmc3RustM254WramRead},
+    {FCEUX11_MAPPER_HANDLER_MMC3_MMC6_READ, Mmc3RustMmc6Read},
+};
+
+const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
+    {FCEUX11_MAPPER_HANDLER_MMC3_CMD_WRITE, Mmc3RustCmdWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_IRQ_WRITE, Mmc3RustIrqWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_KT008_WRITE, Mmc3RustKt008Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M134_WRITE, Mmc3RustM134Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M12_WRITE, Mmc3RustM12Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M37_WRITE, Mmc3RustM37Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M44_WRITE, Mmc3RustM44Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M45_WRITE, Mmc3RustM45Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M47_WRITE, Mmc3RustM47Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M49_WRITE, Mmc3RustM49Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M52_WRITE, Mmc3RustM52Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M114_WRITE, Mmc3RustM114Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M114_EX_WRITE, Mmc3RustM114ExWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M115_WRITE, Mmc3RustM115Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M196_WRITE, Mmc3RustM196Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M196_WRITE_LO, Mmc3RustM196WriteLo},
+    {FCEUX11_MAPPER_HANDLER_MMC3_UNLMALISB_WRITE, Mmc3RustUnlMaliSbWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M205_WRITE, Mmc3RustM205Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_GN45_WRITE0, Mmc3RustGn45Write0},
+    {FCEUX11_MAPPER_HANDLER_MMC3_GN45_WRITE1, Mmc3RustGn45Write1},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M249_WRITE, Mmc3RustM249Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M250_WRITE, Mmc3RustM250Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M250_IRQ_WRITE, Mmc3RustM250IrqWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M254_WRITE, Mmc3RustM254Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M406_CMD_WRITE, Mmc3RustM406CmdWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M406_IRQ_WRITE, Mmc3RustM406IrqWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_MMC6_WRITE, Mmc3RustMmc6Write},
+};
+
+fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
+                                  const char* tag) noexcept {
+    return fceu11::mapper_bridge::make_env(
+        s, tag, kReads, sizeof(kReads) / sizeof(kReads[0]), kWrites,
+        sizeof(kWrites) / sizeof(kWrites[0]));
 }
 
 void Mmc3RustHBlank(void) {
@@ -180,33 +345,29 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     mapper_bridge::release(g_state);
     g_chrr = nullptr;
     g_chrr_len = 0;
+    g_expr = nullptr;
     g_hooks.release();
+
+    const BoardProfile* prof = find_profile(board);
+    if (!prof) {
+        FCEU_PrintError("mapper mmc3 rust: unknown board %u",
+                        static_cast<unsigned>(board));
+        mapper_exec::set_init_failed();
+        return;
+    }
 
     MapperSpec spec = mapper_bridge::make_spec(board, info);
     spec.crc32 = info ? info->CRC32 : 0;
     spec.unif_chrram = UNIFchrrama ? 1 : 0;
-    switch (board) {
-        case 4:
-            spec.prg_kb = 512;
-            spec.chr_kb = 256;
-            spec.wram_kb = 8;
-            break;
-        case 165:
-            spec.prg_kb = 512;
-            spec.chr_kb = 128;
-            spec.wram_kb = 8;
-            break;
-        case 134:
-            spec.prg_kb = 256;
-            spec.chr_kb = 256;
-            spec.wram_kb = 0;
-            break;
-        default:
-            break;
-    }
+    spec.prg_kb = prof->prg_kb;
+    spec.chr_kb = prof->chr_kb;
+    spec.wram_kb = prof->wram_kb;
+    spec.battery = (prof->battery_from_info && info && info->battery) ? 1 : 0;
+    spec.split_prg_chip = (fceu11::g_bus.prg_size()[1] != 0) ? 1 : 0;
+    spec.split_chr_chip = (fceu11::g_bus.chr_size()[1] != 0) ? 1 : 0;
 
     // D1=b: the bank-mask rewrite stays in C++ Init, exactly as
-    // GenMMC3_Init:369-371 (uint32 arithmetic, including any wrap).
+    // GenMMC3_Init (uint32 arithmetic, including any wrap).
     PRGmask8[0] &= (spec.prg_kb >> 13) - 1;
     CHRmask1[0] &= (spec.chr_kb >> 10) - 1;
     CHRmask2[0] &= (spec.chr_kb >> 11) - 1;
@@ -218,31 +379,33 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     }
 
     // Engine registration in legacy order:
-    // WRAM chunk -> battery buffer -> (cells: KTEX, REGS.., CHRR, EXPR) ->
-    // CHR mapping setup -> hooks.
+    // WRAM chunk -> battery buffer -> (cells: KTEX, REGS.., CHRR/EXPR/CMDI/
+    // PPUC) -> CHR mapping setup -> hooks.
     if (init.wram_len > 0 && init.wram) {
         SetupCartPRGMapping(0x10, init.wram, init.wram_len, 1);
         AddExState(init.wram, init.wram_len, 0, "WRAM");
     }
-    if (init.battery) {
+    if (init.battery && info) {
         info->addSaveGameBuf(init.wram, init.wram_len);
     }
     g_chrr = find_cell(init, "CHRR", &g_chrr_len);
     if (g_chrr) {
         SetupCartCHRMapping(0x10, g_chrr, g_chrr_len, 1);
     }
+    g_expr = find_cell(init, "EXPR", nullptr);
     mapper_bridge::register_cells(init);
 
-    // Hook slots (P2: every MMC3 board gets the scanline hook; only 165 uses
-    // the PPU CHR-read hook).
     g_hooks.install_hb(&Mmc3RustHBlank);
-    if (board == 165) {
+    // PPU_hook boards: M165 (M165PPU), M118/TKSROM and UNIF TLSROM (TKSPPU).
+    if (board == 165 || board == 118 || board == kSentinelTlsrom) {
         g_hooks.install_ppu(&Mmc3RustPpuChrRead);
     }
 
-    info->Power = Mmc3RustPower;
-    info->Reset = Mmc3RustReset;
-    info->Close = Mmc3RustClose;
+    if (info) {
+        info->Power = Mmc3RustPower;
+        info->Reset = Mmc3RustReset;
+        info->Close = Mmc3RustClose;
+    }
     GameStateRestore = Mmc3RustStateRestore;
 }
 
@@ -285,24 +448,115 @@ std::vector<uint8_t> Mmc3RustCart::save_mapper_state() const noexcept {
 
 namespace {
 
-static MapperEntryRegister kMapper4RustRegister{
-    MapperEntry{4, "MMC3", &Mapper4_Init,
-        [](Bus& bus) { return std::make_unique<Mmc3RustCart>(bus); }}
-};
-static MapperEntryRegister kMapper165RustRegister{
-    MapperEntry{165, "MMC3 BMC Pirate 165", &Mapper165_Init,
-        [](Bus& bus) { return std::make_unique<Mmc3RustCart>(bus); }}
-};
-static MapperEntryRegister kMapper134RustRegister{
-    MapperEntry{134, "MMC3 BMC Pirate 134", &Mapper134_Init,
-        [](Bus& bus) { return std::make_unique<Mmc3RustCart>(bus); }}
-};
+// The 31 iNES-numbered MMC3 entries (P2 pilot boards + P3). 116/199 stay
+// legacy in boards/mmc3.cpp and are NOT registered here.
+#define MMC3_RUST_ENTRY(var, num, name, init)                              \
+    static MapperEntryRegister var{                                        \
+        MapperEntry{num, name, &init,                                      \
+            [](Bus& bus) { return std::make_unique<Mmc3RustCart>(bus); }}};
+
+MMC3_RUST_ENTRY(kMapper4RustRegister, 4, "MMC3", Mapper4_Init)
+MMC3_RUST_ENTRY(kMapper12RustRegister, 12, "REX DBZ 5", Mapper12_Init)
+MMC3_RUST_ENTRY(kMapper37RustRegister, 37, "PAL-ZZ SMB/TETRIS", Mapper37_Init)
+MMC3_RUST_ENTRY(kMapper44RustRegister, 44, "MMC3 BMC Pirate", Mapper44_Init)
+MMC3_RUST_ENTRY(kMapper45RustRegister, 45, "MMC3 BMC Pirate 45", Mapper45_Init)
+MMC3_RUST_ENTRY(kMapper47RustRegister, 47, "MMC3 BMC Pirate 47", Mapper47_Init)
+MMC3_RUST_ENTRY(kMapper49RustRegister, 49, "MMC3 BMC Pirate 49", Mapper49_Init)
+MMC3_RUST_ENTRY(kMapper52RustRegister, 52, "MMC3 BMC Pirate 52", Mapper52_Init)
+MMC3_RUST_ENTRY(kMapper74RustRegister, 74, "MMC3 BMC Pirate 74", Mapper74_Init)
+MMC3_RUST_ENTRY(kMapper76RustRegister, 76, "NAMCOT 108 Rev. A", Mapper76_Init)
+MMC3_RUST_ENTRY(kMapper114RustRegister, 114, "MMC3 BMC Pirate 114", Mapper114_Init)
+MMC3_RUST_ENTRY(kMapper115RustRegister, 115, "MMC3 BMC Pirate 115", Mapper115_Init)
+MMC3_RUST_ENTRY(kMapper118RustRegister, 118, "TSKROM", TKSROM_Init)
+MMC3_RUST_ENTRY(kMapper119RustRegister, 119, "MMC3 BMC Pirate 119", Mapper119_Init)
+MMC3_RUST_ENTRY(kMapper134RustRegister, 134, "MMC3 BMC Pirate 134", Mapper134_Init)
+MMC3_RUST_ENTRY(kMapper165RustRegister, 165, "MMC3 BMC Pirate 165", Mapper165_Init)
+MMC3_RUST_ENTRY(kMapper191RustRegister, 191, "TW MMC3+VRAM Rev. A", Mapper191_Init)
+MMC3_RUST_ENTRY(kMapper192RustRegister, 192, "MMC3 BMC Pirate 192", Mapper192_Init)
+MMC3_RUST_ENTRY(kMapper194RustRegister, 194, "MMC3 BMC Pirate 194", Mapper194_Init)
+MMC3_RUST_ENTRY(kMapper195RustRegister, 195, "MMC3 BMC Pirate 195", Mapper195_Init)
+MMC3_RUST_ENTRY(kMapper196RustRegister, 196, "MMC3 BMC Pirate 196", Mapper196_Init)
+MMC3_RUST_ENTRY(kMapper197RustRegister, 197, "MMC3 BMC Pirate 197", Mapper197_Init)
+MMC3_RUST_ENTRY(kMapper198RustRegister, 198, "MMC3 BMC Pirate 198", Mapper198_Init)
+MMC3_RUST_ENTRY(kMapper205RustRegister, 205, "MMC3 BMC Pirate 205", Mapper205_Init)
+MMC3_RUST_ENTRY(kMapper245RustRegister, 245, "MMC3 BMC Pirate 245", Mapper245_Init)
+MMC3_RUST_ENTRY(kMapper249RustRegister, 249, "MMC3 BMC Pirate 249", Mapper249_Init)
+MMC3_RUST_ENTRY(kMapper250RustRegister, 250, "MMC3 BMC Pirate 250", Mapper250_Init)
+MMC3_RUST_ENTRY(kMapper254RustRegister, 254, "MMC3 BMC Pirate 254", Mapper254_Init)
+MMC3_RUST_ENTRY(kMapper361RustRegister, 361, "OK-411", GN45_Init)
+MMC3_RUST_ENTRY(kMapper366RustRegister, 366, "GN-45", GN45_Init)
+MMC3_RUST_ENTRY(kMapper406RustRegister, 406, "MMC3 BMC Pirate 406", Mapper406_Init)
+
+#undef MMC3_RUST_ENTRY
+
+// UNIF-only boards (no iNES mapper number): separate registration list, so
+// find_mapper(sentinel) stays null while the UNIF loader resolves them via
+// find_mapper_by_init.
+#define MMC3_UNIF_ENTRY(var, num, name, init)                              \
+    static UnifMapperEntryRegister var{                                    \
+        MapperEntry{num, name, &init,                                      \
+            [](Bus& bus) { return std::make_unique<Mmc3RustCart>(bus); }}};
+
+MMC3_UNIF_ENTRY(kUnifMaliSbRegister, kSentinelMalisb, "MALISB", UNLMaliSB_Init)
+MMC3_UNIF_ENTRY(kUnifTbromRegister, kSentinelTbrom, "TBROM", TBROM_Init)
+MMC3_UNIF_ENTRY(kUnifTeromRegister, kSentinelTerom, "TEROM", TEROM_Init)
+MMC3_UNIF_ENTRY(kUnifTfromRegister, kSentinelTfrom, "TFROM", TFROM_Init)
+MMC3_UNIF_ENTRY(kUnifTgromRegister, kSentinelTgrom, "TGROM", TGROM_Init)
+MMC3_UNIF_ENTRY(kUnifTkromRegister, kSentinelTkrom, "TKROM", TKROM_Init)
+MMC3_UNIF_ENTRY(kUnifTlromRegister, kSentinelTlrom, "TLROM", TLROM_Init)
+MMC3_UNIF_ENTRY(kUnifTsromRegister, kSentinelTsrom, "TSROM", TSROM_Init)
+MMC3_UNIF_ENTRY(kUnifTlsromRegister, kSentinelTlsrom, "TLSROM", TLSROM_Init)
+MMC3_UNIF_ENTRY(kUnifTqromRegister, kSentinelTqrom, "TQROM", TQROM_Init)
+MMC3_UNIF_ENTRY(kUnifHkromRegister, kSentinelHkrom, "HKROM", HKROM_Init)
+
+#undef MMC3_UNIF_ENTRY
 
 }  // namespace
 
 }  // namespace fceu11
 
-// Board Init trampolines (declared in ines.h as `void MapperN_Init(CartInfo*)`).
+// Board Init trampolines (declared in ines.h / unif.h).
 void Mapper4_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 4); }
-void Mapper165_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 165); }
+void Mapper12_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 12); }
+void Mapper37_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 37); }
+void Mapper44_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 44); }
+void Mapper45_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 45); }
+void Mapper47_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 47); }
+void Mapper49_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 49); }
+void Mapper52_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 52); }
+void Mapper74_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 74); }
+void Mapper76_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 76); }
+void Mapper114_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 114); }
+void Mapper115_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 115); }
+void Mapper119_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 119); }
 void Mapper134_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 134); }
+void Mapper165_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 165); }
+void Mapper191_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 191); }
+void Mapper192_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 192); }
+void Mapper194_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 194); }
+void Mapper195_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 195); }
+void Mapper196_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 196); }
+void Mapper197_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 197); }
+void Mapper198_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 198); }
+void Mapper205_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 205); }
+void Mapper245_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 245); }
+void Mapper249_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 249); }
+void Mapper250_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 250); }
+void Mapper254_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 254); }
+void Mapper406_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 406); }
+void GN45_Init(CartInfo* info) {
+    const uint32_t board = (info && info->mapper_number == 366) ? 366u : 361u;
+    fceu11::Mmc3RustInit(info, board);
+}
+void UNLMaliSB_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelMalisb); }
+void TBROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTbrom); }
+void TEROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTerom); }
+void TFROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTfrom); }
+void TGROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTgrom); }
+void TKROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTkrom); }
+void TLROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTlrom); }
+void TSROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTsrom); }
+void TLSROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTlsrom); }
+void TQROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelTqrom); }
+void HKROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, kSentinelHkrom); }
+void TKSROM_Init(CartInfo* info) { fceu11::Mmc3RustInit(info, 118); }

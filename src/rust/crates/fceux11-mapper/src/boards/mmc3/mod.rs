@@ -1,62 +1,217 @@
-//! MMC3 family state machine — P2 pilot boards (4 / 165 / 134).
+//! MMC3 family state machine — all 41 Init boards (P2 pilot boards + P3/P4).
 //!
-//! MMC3 framework expansion plan §四 P2: board 4 (17-byte register body,
-//! CRC32 hook variant, Low-G-Man ws=0), board 165 (PPU_chr_read event hook and
-//! CHR-RAM) and one previously-unregistered number — 134 — whose 16-byte
-//! MapperStrategyA body and registration prove the single-topology path.
-//!
-//! Everything that decides mapping state lives here: the register file, the
-//! wrap functions (pwrap / cwrap / mwrap), the IRQ counter, the power/reset
-//! bodies and the PPU hook logic. The C++ bridge (src/mapper_mmc3_rust.cpp)
-//! only forwards writes/events and applies the returned plan ops.
+//! Plan: docs/plans/FCEUX11-mmc3族-Rust迁移与框架扩容-构建计划-2026-12-17.md
+//! (§四 P2/P3/P4). Everything that decides mapping state lives here: the
+//! 9-byte register core (DRegBuf / MMC3_cmd / A000B / A001B / IRQ state /
+//! kt_extra), the per-board EXPREGS / TKSMIR / cmdin extensions, the wrap
+//! functions (pwrap / cwrap / mwrap), the IRQ counter, every board write
+//! handler and event hook, and the power / reset / resync bodies. The C++
+//! bridge (src/mapper_mmc3_rust.cpp) only forwards writes/events, holds the
+//! engine hooks, registers cells and applies the returned plan ops.
 //!
 //! State storage (P1-b cells):
 //!   KTEX (1) · REGS (8) · CMD (1) · A000 (1) · A001 (1) · IRQR (1) ·
-//!   IRQC (1) · IRQL (1) · IRQA (1) · [165: CHRR (4096), EXPR (4)] ·
-//!   [134: EXPR (4)]
-//! Each cell owns its heap buffer; the raw pointers kept here stay valid for
-//! the life of the context (StateCells keeps the Box<[u8]> allocations alive
-//! and moving StateCells moves only its Vec descriptor).
+//!   IRQC (1) · IRQL (1) · IRQA (1) + per-board extras (CHRR / EXPR / CMDI /
+//!   PPUC). The generic cells are always the first nine entries, in that
+//!   order, matching GenMMC3_Init's AddExState order (WRAM is registered by
+//!   the bridge before the cells table).
 //!
-//! Process-level leakage (Q5 = a): `mmc3opts` (1 byte, bit0 = WRAM, bit1 =
-//! battery) and `isRevB` (int, default 1) live in the process-global cells
-//! from state_cells.rs. They are OR-ed at init and never cleared, exactly
-//! like the legacy statics; legacy C++ aliases the same addresses.
+//! EXPREGS is legacy's 8-byte global register file, but the boards only
+//! register part of it as the "EXPR" savestate chunk:
+//!   * M12 saves 2 bytes but uses index 2 (language bit);
+//!   * M45 saves 5 bytes but uses index 5 (multi-cart lock counter);
+//!   * GN45 saves 1 byte but uses index 2 (write-mode latch);
+//!   * M196 registers no EXPR at all while still using indices 0..1.
+//! The EXPR cell is therefore allocated with capacity 8 and an exposed length
+//! equal to the legacy AddExState length (StateCells::add_view): the savestate
+//! length matches legacy byte-for-byte while both Rust and the C++ read
+//! handlers address the full 8-byte backing store. Boards with no EXPR cell
+//! keep the same 8-byte store in a local boxed buffer.
+//!
+//! Process-level leakage (Q5 = a): mmc3opts (1 byte, bit0 = WRAM, bit1 =
+//! battery) and isRevB (int, default 1; mapper 12 and 114 Init set it to 0)
+//! live in the process-global cells from state_cells.rs. They are OR-ed at
+//! init and never cleared, exactly like the legacy statics; legacy C++ aliases
+//! the same addresses.
 
-use crate::core::{MapperError, MapperSpec};
+use core::cell::UnsafeCell;
+
+use crate::core::MapperError;
 use crate::events::{
     EVENT_HBLANK, EVENT_PPU_CHR_READ, HOOK_HB_KICKMASTER, HOOK_HB_NORMAL, HOOK_HB_PALSTARWARS,
 };
 use crate::plan::{
-    OpKind, Plan, PlanOp, HANDLER_CART_BR, HANDLER_CART_BW, HANDLER_MMC3_CMD_WRITE,
-    HANDLER_MMC3_IRQ_WRITE, HANDLER_MMC3_KT008_WRITE, HANDLER_MMC3_M134_WRITE,
+    OpKind, Plan, PlanOp, HANDLER_ANULL, HANDLER_CART_BR, HANDLER_CART_BW,
+    HANDLER_MMC3_CMD_WRITE, HANDLER_MMC3_GN45_WRITE0, HANDLER_MMC3_GN45_WRITE1,
+    HANDLER_MMC3_IRQ_WRITE, HANDLER_MMC3_KT008_WRITE, HANDLER_MMC3_M114_EX_WRITE,
+    HANDLER_MMC3_M114_WRITE, HANDLER_MMC3_M115_READ, HANDLER_MMC3_M115_WRITE,
+    HANDLER_MMC3_M12_READ, HANDLER_MMC3_M12_WRITE, HANDLER_MMC3_M134_WRITE,
+    HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
+    HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
+    HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
+    HANDLER_MMC3_M406_CMD_WRITE, HANDLER_MMC3_M406_IRQ_WRITE, HANDLER_MMC3_M44_WRITE,
+    HANDLER_MMC3_M45_READ, HANDLER_MMC3_M45_WRITE, HANDLER_MMC3_M47_WRITE,
+    HANDLER_MMC3_M49_WRITE, HANDLER_MMC3_M52_WRITE, HANDLER_MMC3_MMC6_READ,
+    HANDLER_MMC3_MMC6_WRITE, HANDLER_MMC3_UNLMALISB_WRITE,
 };
 use crate::state::encode_snapshot;
 use crate::state_cells::{isrevb_ptr, mmc3opts_ptr, StateCells};
 
-/// The pilot board identity.
+/// UNIF-only MMC3 boards have no iNES mapper number. They are registered
+/// through UnifMapperEntryRegister under sentinel ids 306..=316 (300/301 were
+/// the datalatch UNIF-only pair, 302..=305 the addrlatch four).
+pub const BOARD_UNL_MALISB: u32 = 306;
+pub const BOARD_TBROM: u32 = 307;
+pub const BOARD_TEROM: u32 = 308;
+pub const BOARD_TFROM: u32 = 309;
+pub const BOARD_TGROM: u32 = 310;
+pub const BOARD_TKROM: u32 = 311;
+pub const BOARD_TLROM: u32 = 312;
+pub const BOARD_TSROM: u32 = 313;
+pub const BOARD_TLSROM: u32 = 314;
+pub const BOARD_TQROM: u32 = 315;
+pub const BOARD_HKROM: u32 = 316;
+
+/// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Board {
     M4,
-    M165,
+    M12,
+    M37,
+    M44,
+    M45,
+    M47,
+    M49,
+    M52,
+    M76,
+    M74,
+    M114,
+    M115,
+    M118,
+    M119,
     M134,
+    M165,
+    M191,
+    M192,
+    M194,
+    M195,
+    M196,
+    UnlMaliSb,
+    M197,
+    M198,
+    M205,
+    Gn45_361,
+    Gn45_366,
+    M245,
+    M249,
+    M250,
+    M254,
+    M406,
+    Tbrom,
+    Terom,
+    Tfrom,
+    Tgrom,
+    Tkrom,
+    Tlrom,
+    Tsrom,
+    Tlsrom,
+    Tqrom,
+    Hkrom,
 }
 
 impl Board {
     pub fn from_code(code: u32) -> Option<Self> {
-        match code {
-            4 => Some(Board::M4),
-            165 => Some(Board::M165),
-            134 => Some(Board::M134),
-            _ => None,
-        }
+        Some(match code {
+            4 => Board::M4,
+            12 => Board::M12,
+            37 => Board::M37,
+            44 => Board::M44,
+            45 => Board::M45,
+            47 => Board::M47,
+            49 => Board::M49,
+            52 => Board::M52,
+            76 => Board::M76,
+            74 => Board::M74,
+            114 => Board::M114,
+            115 => Board::M115,
+            118 => Board::M118,
+            119 => Board::M119,
+            134 => Board::M134,
+            165 => Board::M165,
+            191 => Board::M191,
+            192 => Board::M192,
+            194 => Board::M194,
+            195 => Board::M195,
+            196 => Board::M196,
+            BOARD_UNL_MALISB => Board::UnlMaliSb,
+            197 => Board::M197,
+            198 => Board::M198,
+            205 => Board::M205,
+            361 => Board::Gn45_361,
+            366 => Board::Gn45_366,
+            245 => Board::M245,
+            249 => Board::M249,
+            250 => Board::M250,
+            254 => Board::M254,
+            406 => Board::M406,
+            BOARD_TBROM => Board::Tbrom,
+            BOARD_TEROM => Board::Terom,
+            BOARD_TFROM => Board::Tfrom,
+            BOARD_TGROM => Board::Tgrom,
+            BOARD_TKROM => Board::Tkrom,
+            BOARD_TLROM => Board::Tlrom,
+            BOARD_TSROM => Board::Tsrom,
+            BOARD_TLSROM => Board::Tlsrom,
+            BOARD_TQROM => Board::Tqrom,
+            BOARD_HKROM => Board::Hkrom,
+            _ => return None,
+        })
     }
 
     pub const fn code(self) -> u32 {
         match self {
             Board::M4 => 4,
-            Board::M165 => 165,
+            Board::M12 => 12,
+            Board::M37 => 37,
+            Board::M44 => 44,
+            Board::M45 => 45,
+            Board::M47 => 47,
+            Board::M49 => 49,
+            Board::M52 => 52,
+            Board::M76 => 76,
+            Board::M74 => 74,
+            Board::M114 => 114,
+            Board::M115 => 115,
+            Board::M118 => 118,
+            Board::M119 => 119,
             Board::M134 => 134,
+            Board::M165 => 165,
+            Board::M191 => 191,
+            Board::M192 => 192,
+            Board::M194 => 194,
+            Board::M195 => 195,
+            Board::M196 => 196,
+            Board::UnlMaliSb => BOARD_UNL_MALISB,
+            Board::M197 => 197,
+            Board::M198 => 198,
+            Board::M205 => 205,
+            Board::Gn45_361 => 361,
+            Board::Gn45_366 => 366,
+            Board::M245 => 245,
+            Board::M249 => 249,
+            Board::M250 => 250,
+            Board::M254 => 254,
+            Board::M406 => 406,
+            Board::Tbrom => BOARD_TBROM,
+            Board::Terom => BOARD_TEROM,
+            Board::Tfrom => BOARD_TFROM,
+            Board::Tgrom => BOARD_TGROM,
+            Board::Tkrom => BOARD_TKROM,
+            Board::Tlrom => BOARD_TLROM,
+            Board::Tsrom => BOARD_TSROM,
+            Board::Tlsrom => BOARD_TLSROM,
+            Board::Tqrom => BOARD_TQROM,
+            Board::Hkrom => BOARD_HKROM,
         }
     }
 
@@ -66,12 +221,28 @@ impl Board {
             _ => 16,
         }
     }
+
+    const fn is_tks(self) -> bool {
+        matches!(self, Board::M118 | Board::Tlsrom)
+    }
 }
 
 /// Whether the ABI spec's board is one of this module's boards.
 pub fn owns_board(board: u32) -> bool {
     Board::from_code(board).is_some()
 }
+
+/// The list of all owned board codes (used by unit tests / the P3 guard).
+pub const ALL_BOARD_CODES: &[u32] = &[
+    4, 12, 37, 44, 45, 47, 49, 52, 76, 74, 114, 115, 118, 119, 134, 165, 191, 192, 194, 195,
+    196, BOARD_UNL_MALISB, 197, 198, 205, 361, 366, 245, 249, 250, 254, 406, BOARD_TBROM,
+    BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
+    BOARD_TQROM, BOARD_HKROM,
+];
+
+/// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
+/// for external board h2288.cpp; this is the family-private copy).
+const M114_PERM: [u8; 8] = [0, 3, 1, 5, 6, 7, 2, 4];
 
 /// Family view of the ABI spec.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -85,6 +256,8 @@ pub struct Mmc3Spec {
     pub bat_wram_hdr: i32,
     pub wram_kb: u32,
     pub unif_chrram: u8,
+    pub split_prg_chip: u8,
+    pub split_chr_chip: u8,
 }
 
 /// CRC32 -> GameHBIRQHook variant (legacy GenMMC3_Init:394-401).
@@ -102,9 +275,13 @@ const LOW_G_MAN_CRC_B: u32 = 0xaf65aa84;
 const HBLANK_EXTRA_SCANLINE_KICKMASTER: u32 = 238;
 const HBLANK_EXTRA_SCANLINE_PALSTARWARS: u32 = 240;
 
-/// MMC3 state machine for the P2 pilot boards.
+/// MI_0 = MirrorMode::Mode0 = 2 (cart.h:158); setmirror(MI_0 + n).
+const MI_0: u32 = 2;
+
+/// MMC3 state machine for every migrated board.
 pub struct Mmc3 {
     board: Board,
+    board_code: u32,
     spec: Mmc3Spec,
     cells: StateCells,
     // Pointers into the StateCells buffers (stable for the context lifetime).
@@ -117,8 +294,17 @@ pub struct Mmc3 {
     irqc: *mut u8,
     irql: *mut u8,
     irqa: *mut u8,
+    /// Full 8-byte EXPREGS backing store: either the EXPR cell's backing
+    /// buffer (capacity 8, exposed length = legacy AddExState length) or a
+    /// local boxed buffer for boards that register no EXPR chunk.
     expr: *mut u8,
+    expr_len: usize,
+    _expr_local: Box<[u8]>,
+    cmdin: *mut u8,
     chrr: *mut u8,
+    ppuc: *mut u8,
+    /// Legacy's runtime-only TKSMIR[8] (never saved in a savestate).
+    tksmir: UnsafeCell<[u8; 8]>,
     wram: Option<Box<[u8]>>,
     wram_len: u32,
     battery: bool,
@@ -127,8 +313,9 @@ pub struct Mmc3 {
 
 #[inline]
 fn rd(p: *mut u8) -> u8 {
-    // SAFETY: every pointer passed here came from a StateCells buffer that is
-    // owned by the same Mmc3 and never freed before it.
+    // SAFETY: every pointer passed here came from a StateCells buffer (or
+    // the boxed local EXPREGS buffer) owned by the same Mmc3 and never freed
+    // before it; cell buffers never move once allocated.
     unsafe { *p }
 }
 
@@ -147,6 +334,12 @@ fn add_cell(cells: &mut StateCells, tag: &'static [u8], len: usize) -> Result<*m
     cells.add(tag, len).map_err(|_| MapperError::BadSpec)
 }
 
+fn add_expr_cell(cells: &mut StateCells, len: usize) -> Result<*mut u8, MapperError> {
+    cells
+        .add_view(b"EXPR\0", len, 8)
+        .map_err(|_| MapperError::BadSpec)
+}
+
 impl Mmc3 {
     pub fn new(spec: Mmc3Spec) -> Result<Self, MapperError> {
         let board = Board::from_code(spec.board).ok_or(MapperError::BadSpec)?;
@@ -154,16 +347,17 @@ impl Mmc3 {
     }
 
     fn with_profile(board: Board, spec: Mmc3Spec) -> Result<Self, MapperError> {
-        // Mapper4_Init:444-447: Low-G-Man gets ws = 0 (no WRAM), overriding
-        // the nominal 8 KiB.
+        // Mapper4_Init: Low-G-Man gets ws = 0 (no WRAM), overriding the
+        // nominal 8 KiB.
         let low_g_man = board == Board::M4
             && (spec.crc32 == LOW_G_MAN_CRC_A || spec.crc32 == LOW_G_MAN_CRC_B);
         let wram_kb = if low_g_man { 0 } else { spec.wram_kb };
-        // GenMMC3_Init's battery argument is info->battery for boards 4/165 and
-        // hardcoded 0 for board 134 (Mapper134_Init:975).
-        let battery = matches!(board, Board::M4 | Board::M165) && spec.battery != 0;
+        // The C++ bridge passes the *effective* GenMMC3_Init battery argument
+        // (info->battery for boards whose Init forwards it, 0 otherwise).
+        let battery = spec.battery != 0;
 
-        // GenMMC3_Init:374/382: the process-level flags are only ever OR-ed.
+        // GenMMC3_Init: the process-level flags are only ever OR-ed; mapper 12
+        // and 114 additionally force isRevB = 0 in their Init.
         // SAFETY: single-threaded emulator path; process cells are the Q5=a
         // shared addresses.
         unsafe {
@@ -173,6 +367,9 @@ impl Mmc3 {
             }
             if battery {
                 *opts |= 2;
+            }
+            if matches!(board, Board::M12 | Board::M114) {
+                *(isrevb_ptr() as *mut i32) = 0;
             }
         }
 
@@ -186,16 +383,112 @@ impl Mmc3 {
         let irqc = add_cell(&mut cells, b"IRQC\0", 1)?;
         let irql = add_cell(&mut cells, b"IRQL\0", 1)?;
         let irqa = add_cell(&mut cells, b"IRQA\0", 1)?;
-        // Mapper165_Init:1037-1038 registers CHRR then EXPREGS.
-        let chrr = if board == Board::M165 {
-            add_cell(&mut cells, b"CHRR\0", 4096)?
+
+        let mut expr: *mut u8 = core::ptr::null_mut();
+        let mut expr_len = 0usize;
+        let mut cmdin: *mut u8 = core::ptr::null_mut();
+        let mut chrr: *mut u8 = core::ptr::null_mut();
+        let mut ppuc: *mut u8 = core::ptr::null_mut();
+
+        // Board extras, in legacy AddExState order.
+        match board {
+            Board::M12 => {
+                expr = add_expr_cell(&mut cells, 2)?;
+                expr_len = 2;
+            }
+            Board::M37 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::M44 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::M45 => {
+                expr = add_expr_cell(&mut cells, 5)?;
+                expr_len = 5;
+            }
+            Board::M47 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::M49 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::M52 => {
+                expr = add_expr_cell(&mut cells, 2)?;
+                expr_len = 2;
+            }
+            Board::M74 => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 2048)?;
+            }
+            Board::M114 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+                cmdin = add_cell(&mut cells, b"CMDI\0", 1)?;
+            }
+            Board::M115 => {
+                expr = add_expr_cell(&mut cells, 3)?;
+                expr_len = 3;
+            }
+            Board::M118 | Board::Tlsrom => {
+                ppuc = add_cell(&mut cells, b"PPUC\0", 1)?;
+            }
+            Board::M119 | Board::Tqrom => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
+            }
+            Board::M134 => {
+                expr = add_expr_cell(&mut cells, 4)?;
+                expr_len = 4;
+            }
+            Board::M165 => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 4096)?;
+                expr = add_expr_cell(&mut cells, 4)?;
+                expr_len = 4;
+            }
+            Board::M191 => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 2048)?;
+            }
+            Board::M192 => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 4096)?;
+            }
+            Board::M194 => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 2048)?;
+            }
+            Board::M195 => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 4096)?;
+            }
+            Board::M205 => {
+                expr = add_expr_cell(&mut cells, 2)?;
+                expr_len = 2;
+            }
+            Board::Gn45_361 | Board::Gn45_366 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::M245 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::M249 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::M254 => {
+                expr = add_expr_cell(&mut cells, 2)?;
+                expr_len = 2;
+            }
+            _ => {}
+        }
+
+        let expr_local: Box<[u8]> = if expr.is_null() {
+            // M196 uses EXPREGS[0..1] without registering an EXPR chunk.
+            let b = vec![0u8; 8].into_boxed_slice();
+            expr = b.as_ptr() as *mut u8;
+            b
         } else {
-            std::ptr::null_mut()
-        };
-        let expr = if board == Board::M4 {
-            std::ptr::null_mut()
-        } else {
-            add_cell(&mut cells, b"EXPR\0", 4)?
+            Vec::new().into_boxed_slice()
         };
 
         let wram_len = wram_kb * 1024;
@@ -207,6 +500,7 @@ impl Mmc3 {
 
         Ok(Self {
             board,
+            board_code: spec.board,
             spec,
             cells,
             ktex,
@@ -219,7 +513,12 @@ impl Mmc3 {
             irql,
             irqa,
             expr,
+            expr_len,
+            _expr_local: expr_local,
+            cmdin,
             chrr,
+            ppuc,
+            tksmir: UnsafeCell::new([0u8; 8]),
             wram,
             wram_len,
             battery,
@@ -284,16 +583,63 @@ impl Mmc3 {
     fn set_irqa(&self, v: u8) {
         wr(self.irqa, v);
     }
+
+    fn expr_at(&self, i: usize) -> u8 {
+        // SAFETY: the backing store is 8 bytes (EXPR cell capacity 8, or the
+        // local boxed buffer); i is masked to 0..7.
+        unsafe { *self.expr.add(i & 7) }
+    }
+    fn set_expr_at(&self, i: usize, v: u8) {
+        // SAFETY: same as expr_at().
+        unsafe { *self.expr.add(i & 7) = v }
+    }
     fn expr0(&self) -> u8 {
-        if self.expr.is_null() {
-            0
-        } else {
-            rd(self.expr)
-        }
+        self.expr_at(0)
     }
     fn set_expr0(&self, v: u8) {
-        if !self.expr.is_null() {
-            wr(self.expr, v);
+        self.set_expr_at(0, v);
+    }
+
+    fn cmdin(&self) -> u8 {
+        if self.cmdin.is_null() {
+            0
+        } else {
+            rd(self.cmdin)
+        }
+    }
+    fn set_cmdin(&self, v: u8) {
+        if !self.cmdin.is_null() {
+            wr(self.cmdin, v);
+        }
+    }
+
+    fn ppuchrbus(&self) -> u8 {
+        if self.ppuc.is_null() {
+            0
+        } else {
+            rd(self.ppuc)
+        }
+    }
+    fn set_ppuchrbus(&self, v: u8) {
+        if !self.ppuc.is_null() {
+            wr(self.ppuc, v);
+        }
+    }
+
+    fn tksmir_get(&self, i: usize) -> u8 {
+        // SAFETY: single-threaded emulator path; [u8; 8] with masked index.
+        unsafe { (*self.tksmir.get())[i & 7] }
+    }
+    fn tksmir_set(&self, i: usize, v: u8) {
+        // SAFETY: same as tksmir_get().
+        unsafe { (*self.tksmir.get())[i & 7] = v }
+    }
+
+    fn wram_write(&mut self, off: usize, v: u8) {
+        if let Some(w) = self.wram.as_mut() {
+            if off < w.len() {
+                w[off] = v;
+            }
         }
     }
 
@@ -318,7 +664,7 @@ impl Mmc3 {
     pub fn wram_ptr(&mut self) -> *mut u8 {
         match self.wram.as_mut() {
             Some(b) => b.as_mut_ptr(),
-            None => std::ptr::null_mut(),
+            None => core::ptr::null_mut(),
         }
     }
 
@@ -335,9 +681,10 @@ impl Mmc3 {
     }
 
     pub fn mapper_number(&self) -> u32 {
-        // MapperStrategyA body / MapperInit read the Cart mapper number, which
-        // for these iNES boards is the board code (loader: set_mapper_number(MapperNo)).
-        self.board.code()
+        // MapperStrategyA body / MapperInit read the Cart mapper number; the
+        // MMC3 bridge reports the board's own number (the UNIF sentinel for
+        // UNIF-only boards).
+        self.board_code
     }
 
     pub fn state_cells_mut(&mut self) -> &mut StateCells {
@@ -356,6 +703,10 @@ impl Mmc3 {
         self.expr
     }
 
+    pub fn expr_len(&self) -> usize {
+        self.expr_len
+    }
+
     pub fn board(&self) -> Board {
         self.board
     }
@@ -363,13 +714,135 @@ impl Mmc3 {
     // ---- wrap functions ----------------------------------------------------
 
     fn pwrap(&self, plan: &mut Plan, a: u32, v: u8) -> Result<(), MapperError> {
-        let bank = match self.board {
-            Board::M134 => {
-                ((v & 0x1F) as u32) | (((self.expr0() & 2) as u32) << 4)
+        let bank: u32 = match self.board {
+            Board::M134 => ((v & 0x1F) as u32) | (((self.expr0() & 2) as u32) << 4),
+            Board::M37 => {
+                let e0 = self.expr0();
+                let mut vv = if e0 != 2 { v & 0x07 } else { v & 0x0F } as u32;
+                vv |= (e0 as u32) << 3;
+                vv
             }
+            Board::M44 => {
+                let e0 = self.expr0() as u32;
+                let mut nv = v as u32;
+                if e0 >= 6 {
+                    nv &= 0x1F;
+                } else {
+                    nv &= 0x0F;
+                }
+                nv |= e0 << 4;
+                nv
+            }
+            Board::M45 => {
+                let e1 = self.expr_at(1) as u32;
+                let e2 = self.expr_at(2) as u32;
+                let e3 = self.expr_at(3) as u32;
+                let mut mv = (v as u32) & ((e3 & 0x3F) ^ 0x3F);
+                mv |= e1;
+                if self.spec.unif_chrram != 0 {
+                    mv |= (e2 & 0x40) << 2;
+                }
+                mv
+            }
+            Board::M47 => {
+                let e0 = self.expr0();
+                ((v & 0x0F) as u32) | ((e0 as u32) << 4)
+            }
+            Board::M49 => {
+                let e0 = self.expr0() as u32;
+                if (e0 & 1) != 0 {
+                    ((v & 0x0F) as u32) | ((e0 & 0xC0) >> 2)
+                } else {
+                    return emit(plan, OpKind::SetPrg32, 0, 0x8000, (e0 >> 4) & 3);
+                }
+            }
+            Board::M52 => {
+                let e0 = self.expr0() as u32;
+                let mask = 0x1Fu32 ^ ((e0 & 8) << 1);
+                let bank = ((e0 & 6) | (((e0 >> 3) & e0) & 1)) << 4;
+                bank | ((v as u32) & mask)
+            }
+            Board::M114 => {
+                let e0 = self.expr0();
+                if (e0 & 0x80) != 0 {
+                    let bank = (e0 & 0x0F) as u32;
+                    emit(plan, OpKind::SetPrg16, 0, 0x8000, bank)?;
+                    return emit(plan, OpKind::SetPrg16, 0, 0xC000, bank);
+                }
+                (v & 0x3F) as u32
+            }
+            Board::M115 => {
+                let e0 = self.expr0();
+                if (e0 & 0x80) != 0 {
+                    let low = (e0 & 0x0F) as u32;
+                    if (e0 & 0x20) != 0 {
+                        return emit(plan, OpKind::SetPrg32, 0, 0x8000, low >> 1);
+                    }
+                    emit(plan, OpKind::SetPrg16, 0, 0x8000, low)?;
+                    return emit(plan, OpKind::SetPrg16, 0, 0xC000, low);
+                }
+                v as u32
+            }
+            Board::M196 => {
+                if self.expr0() != 0 {
+                    return emit(plan, OpKind::SetPrg32, 0, 0x8000, self.expr_at(1) as u32);
+                }
+                v as u32
+            }
+            Board::UnlMaliSb => {
+                ((v & 3) as u32) | (((v & 8) >> 1) as u32) | (((v & 4) << 1) as u32)
+            }
+            Board::M198 => {
+                if v >= 0x50 {
+                    (v & 0x4F) as u32
+                } else {
+                    v as u32
+                }
+            }
+            Board::M205 => {
+                let e0 = self.expr0();
+                let bank = if (e0 & 0x02) != 0 { v & 0x0F } else { v & 0x1F };
+                if self.spec.split_prg_chip != 0 {
+                    let chip = if (e0 & 3) != 0 { e0.wrapping_sub(1) } else { 0 };
+                    emit(plan, OpKind::SetPrg8r, chip, a, bank as u32)?;
+                    return Ok(());
+                }
+                ((e0 as u32) << 4) | bank as u32
+            }
+            Board::Gn45_361 | Board::Gn45_366 => {
+                ((v & 0x0F) as u32) | (self.expr0() as u32)
+            }
+            Board::M245 => ((v & 0x3F) as u32) | (((self.expr0() & 2) as u32) << 5),
+            Board::M249 => self.m249_prg_bank(v),
             _ => ((v & 0x7F) as u32) | (((self.kt_extra() & 4) as u32) << 4),
         };
         emit(plan, OpKind::SetPrg8, 0, a, bank)
+    }
+
+    fn m249_prg_bank(&self, v: u8) -> u32 {
+        if (self.expr0() & 0x02) != 0 {
+            let vv = v as u32;
+            if v < 0x20 {
+                (vv & 1) | ((vv >> 3) & 2) | ((vv >> 1) & 4) | ((vv << 2) & 8)
+                    | ((vv << 2) & 0x10)
+            } else {
+                let w = (v - 0x20) as u32;
+                (w & 3) | ((w >> 1) & 4) | ((w >> 4) & 8) | ((w >> 2) & 0x10)
+                    | ((w << 3) & 0x20) | ((w << 2) & 0xC0)
+            }
+        } else {
+            v as u32
+        }
+    }
+
+    fn m249_chr_bank(&self, v: u8) -> u32 {
+        if (self.expr0() & 0x02) != 0 {
+            let vv = v as u32;
+            (vv & 3) | ((vv >> 1) & 4) | ((vv >> 4) & 8) | ((vv >> 2) & 0x10)
+                | ((vv << 3) & 0x20) | ((vv << 2) & 0xC0)
+        } else {
+            v as u32
+        }
     }
 
     fn cwrap(&self, plan: &mut Plan, a: u32, v: u8) -> Result<(), MapperError> {
@@ -391,41 +864,145 @@ impl Mmc3 {
                 }
                 Ok(())
             }
+            Board::M12 => {
+                let hi = ((a & 0x1000) >> 12) as usize;
+                let bank = ((self.expr_at(hi) as u32) << 8) + v as u32;
+                emit(plan, OpKind::SetChr1, 0, a, bank)
+            }
+            Board::M37 => {
+                let e0 = self.expr0() as u32;
+                let nv = ((v & 0x7F) as u32) | (e0 << 6);
+                emit(plan, OpKind::SetChr1, 0, a, nv)
+            }
+            Board::M44 => {
+                let e0 = self.expr0();
+                let mut nv = v as u32;
+                if e0 < 6 {
+                    nv &= 0x7F;
+                }
+                nv |= (e0 as u32) << 7;
+                emit(plan, OpKind::SetChr1, 0, a, nv)
+            }
+            Board::M45 => {
+                if self.spec.unif_chrram != 0 {
+                    return emit(plan, OpKind::SetChr1, 0, a, v as u32);
+                }
+                let e0 = self.expr0() as u32;
+                let e2 = self.expr_at(2) as u32;
+                let mut nv = v as u32;
+                if (e2 & 8) != 0 {
+                    nv &= (1u32 << ((e2 & 7) + 1)) - 1;
+                } else if e2 != 0 {
+                    nv = 0;
+                }
+                nv |= e0 | ((e2 & 0xF0) << 4);
+                emit(plan, OpKind::SetChr1, 0, a, nv)
+            }
+            Board::M47 => {
+                let e0 = self.expr0() as u32;
+                let nv = ((v & 0x7F) as u32) | (e0 << 7);
+                emit(plan, OpKind::SetChr1, 0, a, nv)
+            }
+            Board::M49 => {
+                let e0 = self.expr0() as u32;
+                let nv = ((v & 0x7F) as u32) | ((e0 & 0xC0) << 1);
+                emit(plan, OpKind::SetChr1, 0, a, nv)
+            }
+            Board::M52 => {
+                let e0 = self.expr0() as u32;
+                let mask = 0xFFu32 ^ ((e0 & 0x40) << 1);
+                let bank = (((e0 >> 4) & 2) | (e0 & 4) | (((e0 >> 6) & (e0 >> 4)) & 1)) << 7;
+                emit(plan, OpKind::SetChr1, 0, a, bank | ((v as u32) & mask))
+            }
+            Board::M74 => {
+                let chip = if v == 8 || v == 9 { 0x10 } else { 0 };
+                emit(plan, OpKind::SetChr1r, chip, a, v as u32)
+            }
+            Board::M76 => {
+                if a >= 0x1000 {
+                    emit(plan, OpKind::SetChr2, 0, (a & 0xC00) << 1, v as u32)
+                } else {
+                    Ok(())
+                }
+            }
+            Board::M115 => {
+                let bank = (v as u32) | (((self.expr_at(1) & 1) as u32) << 8);
+                emit(plan, OpKind::SetChr1, 0, a, bank)
+            }
+            Board::M119 | Board::Tqrom => {
+                let chip = (v & 0x40) >> 2;
+                emit(plan, OpKind::SetChr1r, chip, a, (v & 0x3F) as u32)
+            }
+            Board::M191 => {
+                let chip = (v & 0x80) >> 3;
+                emit(plan, OpKind::SetChr1r, chip, a, v as u32)
+            }
+            Board::M192 => {
+                let chip = if (8..=0x0B).contains(&v) { 0x10 } else { 0 };
+                emit(plan, OpKind::SetChr1r, chip, a, v as u32)
+            }
+            Board::M194 => {
+                let chip = if v <= 1 { 0x10 } else { 0 };
+                emit(plan, OpKind::SetChr1r, chip, a, v as u32)
+            }
+            Board::M195 => {
+                let chip = if v <= 3 { 0x10 } else { 0 };
+                emit(plan, OpKind::SetChr1r, chip, a, v as u32)
+            }
+            Board::M197 => {
+                if a == 0x0000 {
+                    emit(plan, OpKind::SetChr4, 0, 0x0000, (v >> 1) as u32)
+                } else if a == 0x1000 {
+                    emit(plan, OpKind::SetChr2, 0, 0x1000, v as u32)
+                } else if a == 0x1400 {
+                    emit(plan, OpKind::SetChr2, 0, 0x1800, v as u32)
+                } else {
+                    Ok(())
+                }
+            }
+            Board::M205 => {
+                let e0 = self.expr0();
+                let bank = if (e0 & 0x02) != 0 { v & 0x7F } else { v & 0xFF };
+                if self.spec.split_chr_chip != 0 {
+                    let chip = if (e0 & 3) != 0 { e0.wrapping_sub(1) } else { 0 };
+                    return emit(plan, OpKind::SetChr1r, chip, a, bank as u32);
+                }
+                emit(plan, OpKind::SetChr1, 0, a, ((e0 as u32) << 7) | bank as u32)
+            }
+            Board::Gn45_361 | Board::Gn45_366 => {
+                let bank = ((v & 0x7F) as u32) | ((self.expr0() as u32) << 3);
+                emit(plan, OpKind::SetChr1, 0, a, bank)
+            }
+            Board::M245 => {
+                if self.spec.unif_chrram == 0 {
+                    emit(plan, OpKind::SetChr1, 0, a, (v & 7) as u32)?;
+                }
+                self.set_expr_at(0, v);
+                self.fix_prg(plan, self.cmd() as i32)
+            }
+            Board::M249 => emit(plan, OpKind::SetChr1, 0, a, self.m249_chr_bank(v)),
+            Board::M118 | Board::Tlsrom => self.tks_wrap(plan, a, v),
+            _ => emit(plan, OpKind::SetChr1, 0, a, v as u32),
         }
+    }
+
+    fn tks_wrap(&self, plan: &mut Plan, a: u32, v: u8) -> Result<(), MapperError> {
+        let idx = (a >> 10) as usize;
+        self.tksmir_set(idx, v >> 7);
+        emit(plan, OpKind::SetChr1, 0, a, (v & 0x7F) as u32)?;
+        if self.ppuchrbus() == (a >> 10) as u8 {
+            emit(plan, OpKind::SetMirror, 0, MI_0 + (v >> 7) as u32, 0)?;
+        }
+        Ok(())
     }
 
     fn mwrap(&self, plan: &mut Plan, v: u8) -> Result<(), MapperError> {
-        // All three pilot boards use GENMWRAP.
         self.set_a000(v);
-        emit(plan, OpKind::SetMirror, 0, ((v & 1) ^ 1) as u32, 0)
-    }
-
-    fn fix_prg(&self, plan: &mut Plan, v: i32) -> Result<(), MapperError> {
-        if (v & 0x40) != 0 {
-            self.pwrap(plan, 0xC000, self.dreg(6))?;
-            self.pwrap(plan, 0x8000, (!1i32) as u8)?;
-        } else {
-            self.pwrap(plan, 0x8000, self.dreg(6))?;
-            self.pwrap(plan, 0xC000, (!1i32) as u8)?;
+        if self.board.is_tks() {
+            // GENNOMWRAP: state only, no mirror write.
+            return Ok(());
         }
-        self.pwrap(plan, 0xA000, self.dreg(7))?;
-        self.pwrap(plan, 0xE000, (!0i32) as u8)?;
-        Ok(())
-    }
-
-    fn fix_chr(&self, plan: &mut Plan, v: i32) -> Result<(), MapperError> {
-        let cbase = ((v & 0x80) as u32) << 5;
-        self.cwrap(plan, cbase ^ 0x000, self.dreg(0) & !1u8)?;
-        self.cwrap(plan, cbase ^ 0x400, self.dreg(0) | 1)?;
-        self.cwrap(plan, cbase ^ 0x800, self.dreg(1) & !1u8)?;
-        self.cwrap(plan, cbase ^ 0xC00, self.dreg(1) | 1)?;
-        self.cwrap(plan, cbase ^ 0x1000, self.dreg(2))?;
-        self.cwrap(plan, cbase ^ 0x1400, self.dreg(3))?;
-        self.cwrap(plan, cbase ^ 0x1800, self.dreg(4))?;
-        self.cwrap(plan, cbase ^ 0x1C00, self.dreg(5))?;
-        let a000 = self.a000();
-        self.mwrap(plan, a000)?;
-        Ok(())
+        emit(plan, OpKind::SetMirror, 0, ((v & 1) ^ 1) as u32, 0)
     }
 
     fn m165_cw(&self, plan: &mut Plan, a: u32, v: u8) -> Result<(), MapperError> {
@@ -449,6 +1026,71 @@ impl Mmc3 {
             self.m165_cw(plan, 0x0000, self.dreg(1))?;
             self.m165_cw(plan, 0x1000, self.dreg(4))?;
         }
+        Ok(())
+    }
+
+    fn fix_prg(&self, plan: &mut Plan, v: i32) -> Result<(), MapperError> {
+        if (v & 0x40) != 0 {
+            self.pwrap(plan, 0xC000, self.dreg(6))?;
+            self.pwrap(plan, 0x8000, (!1i32) as u8)?;
+        } else {
+            self.pwrap(plan, 0x8000, self.dreg(6))?;
+            self.pwrap(plan, 0xC000, (!1i32) as u8)?;
+        }
+        self.pwrap(plan, 0xA000, self.dreg(7))?;
+        self.pwrap(plan, 0xE000, (!0i32) as u8)?;
+        Ok(())
+    }
+
+    fn chr_fix_values(&self) -> [u8; 8] {
+        [
+            self.dreg(0) & !1u8,
+            self.dreg(0) | 1,
+            self.dreg(1) & !1u8,
+            self.dreg(1) | 1,
+            self.dreg(2),
+            self.dreg(3),
+            self.dreg(4),
+            self.dreg(5),
+        ]
+    }
+
+    const CHR_FIX_OFFSETS: [u32; 8] = [
+        0x0000, 0x0400, 0x0800, 0x0C00, 0x1000, 0x1400, 0x1800, 0x1C00,
+    ];
+
+    fn fix_chr(&self, plan: &mut Plan, v: i32) -> Result<(), MapperError> {
+        let cbase = ((v & 0x80) as u32) << 5;
+        let vals = self.chr_fix_values();
+
+        if self.board == Board::M245 {
+            // Legacy M245CW sets EXPREGS[0]=V and calls FixMMC3PRG(cmd) on
+            // every cwrap call. All eight calls rewrite the same four PRG
+            // windows; only the last (EXPREGS[0]=DRegBuf[5]) survives. Emit
+            // the eight CHR ops and one final fix_prg to stay inside the
+            // 32-op plan (the intermediate mapping writes are unobservable).
+            for (i, val) in vals.iter().enumerate() {
+                if self.spec.unif_chrram == 0 {
+                    emit(
+                        plan,
+                        OpKind::SetChr1,
+                        0,
+                        cbase ^ Self::CHR_FIX_OFFSETS[i],
+                        (*val & 7) as u32,
+                    )?;
+                }
+                self.set_expr_at(0, *val);
+            }
+            self.fix_prg(plan, self.cmd() as i32)?;
+            let a000 = self.a000();
+            return self.mwrap(plan, a000);
+        }
+
+        for (i, val) in vals.iter().enumerate() {
+            self.cwrap(plan, cbase ^ Self::CHR_FIX_OFFSETS[i], *val)?;
+        }
+        let a000 = self.a000();
+        self.mwrap(plan, a000)?;
         Ok(())
     }
 
@@ -501,44 +1143,60 @@ impl Mmc3 {
         if (self.mmc3_options() & 1) != 0 {
             let wram_size = self.wram_len;
             if wram_size == 1024 {
-                // The 1 KiB WRAM window (MAWRAMMMC6/MBWRAMMMC6) is the P3
-                // HKROM/TKROM-era branch; none of the P2 pilot boards allocate
-                // 1 KiB and legacy's handlers read the legacy WRAM global.
-                return Err(MapperError::BadSpec);
+                // HKROM / MMC6 1 KiB WRAM window at $7000-$7FFF.
+                emit(plan, OpKind::CheatRam, 0, 1, 0x7000)?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_MMC6_READ,
+                    0x7000,
+                    0x7FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_MMC6_WRITE,
+                    0x7000,
+                    0x7FFF,
+                )?;
+            } else {
+                if wram_size > 0 {
+                    emit(plan, OpKind::CheatRam, 0, wram_size >> 10, 0x6000)?;
+                }
+                let end = 0x6000u32.wrapping_add(wram_size.wrapping_sub(1) & 0x1fff);
+                emit(plan, OpKind::InstallWrite, HANDLER_CART_BW, 0x6000, end)?;
+                emit(plan, OpKind::InstallRead, HANDLER_CART_BR, 0x6000, end)?;
+                emit(plan, OpKind::SetPrg8r, 0x10, 0x6000, 0)?;
             }
-            if wram_size > 0 {
-                emit(plan, OpKind::CheatRam, 0, wram_size >> 10, 0x6000)?;
-            }
-            let end = 0x6000u32.wrapping_add(wram_size.wrapping_sub(1) & 0x1fff);
-            emit(plan, OpKind::InstallWrite, HANDLER_CART_BW, 0x6000, end)?;
-            emit(plan, OpKind::InstallRead, HANDLER_CART_BR, 0x6000, end)?;
-            emit(plan, OpKind::SetPrg8r, 0x10, 0x6000, 0)?;
         }
         self.mmc3_reg_reset(plan)?;
         Ok(())
     }
 
-    /// Power phase (M4Power / M165Power / M134Power).
+    fn m195_power_extra(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        emit(plan, OpKind::SetPrg4r, 0x10, 0x5000, 2)?;
+        emit(plan, OpKind::InstallWrite, HANDLER_CART_BW, 0x5000, 0x5FFF)?;
+        emit(plan, OpKind::InstallRead, HANDLER_CART_BR, 0x5000, 0x5FFF)?;
+        Ok(())
+    }
+
+    /// Power phase for every board.
     pub fn power_into(&self, plan: &mut Plan) -> Result<(), MapperError> {
         plan.len = 0;
         match self.board {
             Board::M4 => {
                 self.gen_power(plan)?;
-                // M4Power:413-417: Karnov/Kick Master mirror hack.
                 let hack_m4 = self.spec.mirror as i32;
                 self.set_a000(((hack_m4 ^ 1) & 1) as u8);
                 emit(plan, OpKind::SetMirror, 0, self.spec.mirror, 0)?;
             }
             Board::M165 => {
-                // M165Power:1023-1026: seed before GenMMC3Power so the reset's
-                // FixMMC3CHR sees the FD mode.
                 self.set_expr0(0xFD);
                 self.gen_power(plan)?;
             }
             Board::M134 => {
                 self.set_expr0(0);
                 self.gen_power(plan)?;
-                // M134Power:966 installs the $6001 handler after GenMMC3Power.
                 emit(
                     plan,
                     OpKind::InstallWrite,
@@ -547,17 +1205,337 @@ impl Mmc3 {
                     0x6001,
                 )?;
             }
+            Board::M12 => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.set_expr_at(2, 1);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M12_WRITE,
+                    0x4100,
+                    0x5FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_M12_READ,
+                    0x4100,
+                    0x5FFF,
+                )?;
+            }
+            Board::M37 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M37_WRITE,
+                    0x6000,
+                    0x7FFF,
+                )?;
+            }
+            Board::M44 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M44_WRITE,
+                    0xA000,
+                    0xBFFF,
+                )?;
+            }
+            Board::M45 => {
+                self.gen_power(plan)?;
+                for i in 0..6 {
+                    self.set_expr_at(i, 0);
+                }
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M45_WRITE,
+                    0x6000,
+                    0x7FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_M45_READ,
+                    0x5000,
+                    0x5FFF,
+                )?;
+            }
+            Board::M47 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M47_WRITE,
+                    0x6000,
+                    0x7FFF,
+                )?;
+            }
+            Board::M49 => {
+                // M49Power calls M49Reset() before GenMMC3Power(); the first
+                // reset's mapping ops are overwritten by GenMMC3Power's own
+                // MMC3RegReset (and would exceed MAX_PLAN_OPS). Keep the only
+                // surviving part, EXPREGS[0] = 0, in legacy order.
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M49_WRITE,
+                    0x6000,
+                    0x7FFF,
+                )?;
+                emit(plan, OpKind::InstallRead, HANDLER_ANULL, 0x6000, 0x7FFF)?;
+            }
+            Board::M52 => {
+                // M52Power calls M52Reset() before GenMMC3Power(); as for
+                // M49 only the EXPREGS seed survives.
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M52_WRITE,
+                    0x6000,
+                    0x7FFF,
+                )?;
+            }
+            Board::M114 => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M114_WRITE,
+                    0x8000,
+                    0xFFFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M114_EX_WRITE,
+                    0x5000,
+                    0x7FFF,
+                )?;
+            }
+            Board::M115 => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M115_WRITE,
+                    0x4100,
+                    0x7FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_M115_READ,
+                    0x5000,
+                    0x5FFF,
+                )?;
+            }
+            Board::M195 | Board::M198 => {
+                self.gen_power(plan)?;
+                self.m195_power_extra(plan)?;
+            }
+            Board::M196 => {
+                self.gen_power(plan)?;
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M196_WRITE_LO,
+                    0x6000,
+                    0x6FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M196_WRITE,
+                    0x8000,
+                    0xFFFF,
+                )?;
+            }
+            Board::UnlMaliSb => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_UNLMALISB_WRITE,
+                    0x8000,
+                    0xFFFF,
+                )?;
+            }
+            Board::M205 => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M205_WRITE,
+                    0x6000,
+                    0x7FFF,
+                )?;
+            }
+            Board::Gn45_361 | Board::Gn45_366 => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_GN45_WRITE0,
+                    0x6000,
+                    0x6FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_GN45_WRITE1,
+                    0x7000,
+                    0x7FFF,
+                )?;
+            }
+            Board::M245 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+            }
+            Board::M249 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M249_WRITE,
+                    0x5000,
+                    0x5000,
+                )?;
+            }
+            Board::M250 => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M250_WRITE,
+                    0x8000,
+                    0xBFFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M250_IRQ_WRITE,
+                    0xC000,
+                    0xFFFF,
+                )?;
+            }
+            Board::M254 => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M254_WRITE,
+                    0x8000,
+                    0xBFFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_M254_WRAM_READ,
+                    0x6000,
+                    0x7FFF,
+                )?;
+            }
+            Board::M406 => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M406_CMD_WRITE,
+                    0x8000,
+                    0xBFFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_M406_IRQ_WRITE,
+                    0xC000,
+                    0xFFFF,
+                )?;
+            }
+            // GenMMC3Power-only boards: M74/M76/M118/M119/M191/M192/M194/
+            // M197/UNIF TBROM..HKROM (TLSROM's hooks are installed by the
+            // bridge; its cwrap/mwrap are in this state machine).
+            _ => {
+                self.gen_power(plan)?;
+            }
         }
         Ok(())
     }
 
-    /// Reset phase (MMC3RegReset / M134Reset).
+    /// Reset phase.
     pub fn reset_into(&self, plan: &mut Plan) -> Result<(), MapperError> {
         plan.len = 0;
-        if self.board == Board::M134 {
-            self.set_expr0(0);
+        match self.board {
+            Board::M12 => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                let v = self.expr_at(2) ^ 1;
+                self.set_expr_at(2, v);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::M37 => {
+                self.set_expr0(0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::M45 => {
+                for i in 0..5 {
+                    self.set_expr_at(i, 0);
+                }
+                let v = self.expr_at(5).wrapping_add(1) & 7;
+                self.set_expr_at(5, v);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::M49 => {
+                self.set_expr0(0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::M52 => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::M114 => {
+                self.set_expr0(0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::M134 => {
+                self.set_expr0(0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::M205 => {
+                self.set_expr0(0);
+                let v = self.expr_at(1) ^ 2;
+                self.set_expr_at(1, v);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::Gn45_361 | Board::Gn45_366 => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(2, 0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            _ => {
+                self.mmc3_reg_reset(plan)?;
+            }
         }
-        self.mmc3_reg_reset(plan)
+        Ok(())
     }
 
     /// GameStateRestore phase (GenMMC3Restore): FixPRG(cmd); FixCHR(cmd).
@@ -647,8 +1625,223 @@ impl Mmc3 {
         Ok(())
     }
 
-    /// Write entry: dispatches by the address window of the handler the
-    /// engine invoked (same address masks the legacy handlers use).
+    fn m12_write(&self, val: u8) {
+        self.set_expr_at(0, val & 1);
+        self.set_expr_at(1, (val & 0x10) >> 4);
+    }
+
+    fn m37_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr0((val & 6) >> 1);
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    fn m44_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (addr & 1) != 0 {
+            self.set_expr0(val & 7);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)
+        } else {
+            self.cmd_write(addr, val, plan)
+        }
+    }
+
+    fn m45_write(&mut self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.expr_at(3) & 0x40) != 0 {
+            self.wram_write((addr - 0x6000) as usize, val);
+            return Ok(());
+        }
+        let idx = self.expr_at(4);
+        self.set_expr_at(idx as usize, val);
+        self.set_expr_at(4, (idx + 1) & 3);
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    fn m47_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr0(val & 1);
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    fn m49_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.a001() & 0x80) != 0 {
+            self.set_expr0(val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
+    fn m52_write(&mut self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if self.expr_at(1) != 0 {
+            self.wram_write((addr - 0x6000) as usize, val);
+            return Ok(());
+        }
+        self.set_expr_at(1, val & 0x80);
+        self.set_expr_at(0, val);
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    fn m114_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr & 0xE001 {
+            0x8001 => {
+                self.cmd_write(0xA000, val, plan)?;
+            }
+            0xA000 => {
+                let perm = M114_PERM[(val & 7) as usize];
+                self.cmd_write(0x8000, (val & 0xC0) | perm, plan)?;
+                self.set_cmdin(1);
+            }
+            0xC000 => {
+                if self.cmdin() != 0 {
+                    self.cmd_write(0x8001, val, plan)?;
+                    self.set_cmdin(0);
+                }
+            }
+            0xA001 => self.set_irql(val),
+            0xC001 => self.set_irqr(1),
+            0xE000 => {
+                emit(plan, OpKind::IrqEnd, 1, 0, 0)?;
+                self.set_irqa(0);
+            }
+            0xE001 => self.set_irqa(1),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn m114_ex_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr <= 0x7FFF {
+            self.set_expr0(val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
+    fn m115_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr == 0x5080 {
+            self.set_expr_at(2, val);
+        } else if addr == 0x6000 {
+            self.set_expr0(val);
+        } else if addr == 0x6001 {
+            self.set_expr_at(1, val);
+        }
+        self.fix_prg(plan, self.cmd() as i32)
+    }
+
+    fn m196_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr >= 0xC000 {
+            let a = (addr & 0xFFFE) | ((addr >> 2) & 1) | ((addr >> 3) & 1);
+            self.irq_write(a, val, plan)
+        } else {
+            let a = (addr & 0xFFFE) | ((addr >> 2) & 1) | ((addr >> 3) & 1) | ((addr >> 1) & 1);
+            self.cmd_write(a, val, plan)
+        }
+    }
+
+    fn m196_write_lo(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr0(1);
+        self.set_expr_at(1, (val & 0x0F) | (val >> 4));
+        self.fix_prg(plan, self.cmd() as i32)
+    }
+
+    fn unlmali_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr >= 0xC000 {
+            let a = (addr & 0xFFFE) | ((addr >> 2) & 1) | ((addr >> 3) & 1);
+            self.irq_write(a, val, plan)
+        } else {
+            let a = (addr & 0xFFFE) | ((addr >> 3) & 1);
+            self.cmd_write(a, val, plan)
+        }
+    }
+
+    fn m205_write(&mut self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        let _ = addr;
+        self.set_expr0(val & 3);
+        if (val & 1) != 0 {
+            let v = self.expr0() | self.expr_at(1);
+            self.set_expr0(v);
+        }
+        // Legacy calls CartBW(A,V) here. Mapper 205's Init allocates no WRAM
+        // and maps no PRG-RAM page, so the engine's CartBW is a no-op for
+        // this board (its guard requires PRGIsRAM and a non-null page).
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    fn gn45_write0(&mut self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if self.expr_at(2) == 0 {
+            self.set_expr0((addr & 0x30) as u8);
+            self.set_expr_at(2, (addr & 0x80) as u8);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)
+        } else {
+            self.wram_write((addr - 0x6000) as usize, val);
+            Ok(())
+        }
+    }
+
+    fn gn45_write1(&mut self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if self.expr_at(2) == 0 {
+            self.set_expr0(val & 0x30);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)
+        } else {
+            self.wram_write((addr - 0x6000) as usize, val);
+            Ok(())
+        }
+    }
+
+    fn m249_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr0(val);
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    fn m250_write(&self, addr: u32, plan: &mut Plan) -> Result<(), MapperError> {
+        let a = (addr & 0xE000) | ((addr & 0x400) >> 10);
+        self.cmd_write(a, (addr & 0xFF) as u8, plan)
+    }
+
+    fn m250_irq_write(&self, addr: u32, plan: &mut Plan) -> Result<(), MapperError> {
+        let a = (addr & 0xE000) | ((addr & 0x400) >> 10);
+        self.irq_write(a, (addr & 0xFF) as u8, plan)
+    }
+
+    fn m254_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr {
+            0x8000 => self.set_expr0(0xFF),
+            0xA001 => self.set_expr_at(1, val),
+            _ => {}
+        }
+        self.cmd_write(addr, val, plan)
+    }
+
+    fn m406_cmd_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        let a = (addr & 0xFFFE) | ((addr & 2) >> 1);
+        self.cmd_write(a, val, plan)
+    }
+
+    fn m406_irq_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        let a = (addr & 0xFFFE) | ((addr & 2) >> 1);
+        self.irq_write(a, val, plan)
+    }
+
+    fn generic_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (0x5000..=0x5FFF).contains(&addr) {
+            self.kt008_write(addr, val, plan)?;
+        } else if (0x8000..=0xBFFF).contains(&addr) {
+            self.cmd_write(addr, val, plan)?;
+        } else if (0xC000..=0xFFFF).contains(&addr) {
+            self.irq_write(addr, val, plan)?;
+        }
+        Ok(())
+    }
+
+    /// Write entry: dispatches by the address windows the legacy handlers
+    /// were installed on (GenMMC3Power defaults + the board's overrides).
     pub fn write_into(
         &mut self,
         addr: u32,
@@ -659,16 +1852,133 @@ impl Mmc3 {
         // Hot path (per CPU write): only the length matters; stale ops beyond
         // len are never read by the executor or as_slice().
         plan.len = 0;
-        if (0x5000..=0x5FFF).contains(&addr) {
-            self.kt008_write(addr, val, plan)?;
-        } else if (0x8000..=0xBFFF).contains(&addr) {
-            self.cmd_write(addr, val, plan)?;
-        } else if (0xC000..=0xFFFF).contains(&addr) {
-            self.irq_write(addr, val, plan)?;
-        } else if self.board == Board::M134 && addr == 0x6001 {
-            self.m134_write(val, plan)?;
+        match self.board {
+            Board::M12 => {
+                if (0x4100..=0x5FFF).contains(&addr) {
+                    self.m12_write(val);
+                    return Ok(());
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M37 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.m37_write(val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M44 => {
+                if (0xA000..=0xBFFF).contains(&addr) {
+                    return self.m44_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M45 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.m45_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M47 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.m47_write(val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M49 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.m49_write(val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M52 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.m52_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M114 => {
+                if (0x5000..=0x7FFF).contains(&addr) {
+                    return self.m114_ex_write(addr, val, plan);
+                }
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.m114_write(addr, val, plan);
+                }
+                Ok(())
+            }
+            Board::M115 => {
+                if (0x4100..=0x7FFF).contains(&addr) {
+                    return self.m115_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M134 => {
+                if addr == 0x6001 {
+                    return self.m134_write(val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M196 => {
+                if (0x6000..=0x6FFF).contains(&addr) {
+                    return self.m196_write_lo(val, plan);
+                }
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.m196_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::UnlMaliSb => {
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.unlmali_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M205 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.m205_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::Gn45_361 | Board::Gn45_366 => {
+                if (0x6000..=0x6FFF).contains(&addr) {
+                    return self.gn45_write0(addr, val, plan);
+                }
+                if (0x7000..=0x7FFF).contains(&addr) {
+                    return self.gn45_write1(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M249 => {
+                if addr == 0x5000 {
+                    return self.m249_write(val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M250 => {
+                if (0x8000..=0xBFFF).contains(&addr) {
+                    return self.m250_write(addr, plan);
+                }
+                if (0xC000..=0xFFFF).contains(&addr) {
+                    return self.m250_irq_write(addr, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M254 => {
+                if (0x8000..=0xBFFF).contains(&addr) {
+                    return self.m254_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M406 => {
+                if (0x8000..=0xBFFF).contains(&addr) {
+                    return self.m406_cmd_write(addr, val, plan);
+                }
+                if (0xC000..=0xFFFF).contains(&addr) {
+                    return self.m406_irq_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            _ => self.generic_write(addr, val, plan),
         }
-        Ok(())
     }
 
     // ---- event handlers ----------------------------------------------------
@@ -724,6 +2034,12 @@ impl Mmc3 {
                         self.set_expr0(0xFE);
                         self.m165_ppu_fe(plan)?;
                     }
+                } else if self.board.is_tks() {
+                    let addr = a & 0x1FFF;
+                    let idx = (addr >> 10) as usize;
+                    self.set_ppuchrbus(idx as u8);
+                    let mir = MI_0 + (self.tksmir_get(idx) as u32);
+                    emit(plan, OpKind::SetMirror, 0, mir, 0)?;
                 }
             }
             _ => {}
@@ -754,7 +2070,7 @@ impl Mmc3 {
             Ok(17)
         } else {
             Ok(encode_snapshot(
-                self.board.code(),
+                self.board_code,
                 self.spec.mirror,
                 self.spec.wram_size_hdr,
                 self.spec.bat_wram_hdr,
@@ -765,469 +2081,4 @@ impl Mmc3 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn spec(board: u32, crc: u32) -> Mmc3Spec {
-        Mmc3Spec {
-            board,
-            mapper_number: board,
-            mirror: 0,
-            battery: 0,
-            crc32: crc,
-            wram_size_hdr: 0,
-            bat_wram_hdr: 0,
-            wram_kb: match board {
-                4 | 165 => 8,
-                134 => 0,
-                _ => 0,
-            },
-            unif_chrram: 0,
-        }
-    }
-
-    struct ProcGuard {
-        opts: u8,
-        rev: i32,
-    }
-    impl ProcGuard {
-        /// Save the process cells and start the test from the documented
-        /// initial values (0 / 1). Tests hold PROCESS_TEST_LOCK themselves.
-        fn new() -> Self {
-            let old_opts = unsafe { *mmc3opts_ptr() };
-            let old_rev = unsafe { *(isrevb_ptr() as *const i32) };
-            unsafe {
-                *mmc3opts_ptr() = 0;
-                *(isrevb_ptr() as *mut i32) = 1;
-            }
-            Self {
-                opts: old_opts,
-                rev: old_rev,
-            }
-        }
-    }
-    impl Drop for ProcGuard {
-        fn drop(&mut self) {
-            unsafe {
-                *mmc3opts_ptr() = self.opts;
-                *(isrevb_ptr() as *mut i32) = self.rev;
-            }
-        }
-    }
-
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        crate::state_cells::PROCESS_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
-    #[test]
-    fn board_cells_order_and_lengths() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let m4 = Mmc3::new(spec(4, 0)).unwrap();
-        assert_eq!(m4.state_len(), 17);
-        assert_eq!(m4.cells.len(), 9);
-        assert_eq!(m4.cells.tag_at(0), Some(&b"KTEX\0"[..]));
-        assert_eq!(m4.cells.tag_at(1), Some(&b"REGS\0"[..]));
-        assert_eq!(m4.cells.tag_at(2), Some(&b"CMD\0"[..]));
-        assert_eq!(m4.cells.tag_at(8), Some(&b"IRQA\0"[..]));
-        assert_eq!(m4.cells.len_at(1), Some(8));
-        assert_eq!(m4.wram_len(), 8192);
-        assert!(m4.wram_enabled());
-
-        let m165 = Mmc3::new(spec(165, 0)).unwrap();
-        assert_eq!(m165.state_len(), 16);
-        assert_eq!(m165.cells.len(), 11);
-        assert_eq!(m165.cells.tag_at(9), Some(&b"CHRR\0"[..]));
-        assert_eq!(m165.cells.tag_at(10), Some(&b"EXPR\0"[..]));
-        assert_eq!(m165.cells.len_at(9), Some(4096));
-        assert_eq!(m165.cells.len_at(10), Some(4));
-        assert!(!m165.chrr_ptr().is_null());
-        assert!(!m165.expr_ptr().is_null());
-
-        let m134 = Mmc3::new(spec(134, 0)).unwrap();
-        assert_eq!(m134.state_len(), 16);
-        assert_eq!(m134.cells.len(), 10);
-        assert_eq!(m134.cells.tag_at(9), Some(&b"EXPR\0"[..]));
-        assert_eq!(m134.cells.len_at(9), Some(4));
-        assert!(!m134.wram_enabled());
-        assert_eq!(m134.wram_len(), 0);
-        assert!(m134.chrr_ptr().is_null());
-        // Exact cell tag sequence per board.
-        let tags: Vec<&[u8]> = (0..m165.cells.len())
-            .map(|i| m165.cells.tag_at(i).unwrap())
-            .collect();
-        assert_eq!(
-            tags,
-            vec![
-                &b"KTEX\0"[..],
-                &b"REGS\0"[..],
-                &b"CMD\0"[..],
-                &b"A000\0"[..],
-                &b"A001\0"[..],
-                &b"IRQR\0"[..],
-                &b"IRQC\0"[..],
-                &b"IRQL\0"[..],
-                &b"IRQA\0"[..],
-                &b"CHRR\0"[..],
-                &b"EXPR\0"[..],
-            ]
-        );
-    }
-
-    #[test]
-    fn hook_variant_selection_is_frozen() {
-        assert_eq!(hook_variant_for_crc(0x5104833e), HOOK_HB_KICKMASTER);
-        assert_eq!(hook_variant_for_crc(0x5a6860f1), HOOK_HB_KICKMASTER);
-        assert_eq!(hook_variant_for_crc(0xae280e20), HOOK_HB_KICKMASTER);
-        assert_eq!(hook_variant_for_crc(0xfcd772eb), HOOK_HB_PALSTARWARS);
-        assert_eq!(hook_variant_for_crc(0x12345678), HOOK_HB_NORMAL);
-    }
-
-    #[test]
-    fn mapper4_power_matches_the_hand_copied_legacy_sequence() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(4, 0)).unwrap();
-        let mut plan = Plan::new();
-        m.power_into(&mut plan).unwrap();
-        assert_eq!(plan.len as usize, 23);
-        // engine handlers
-        assert_eq!(plan.ops[0].kind, OpKind::InstallWrite as u8);
-        assert_eq!(plan.ops[0].aux, HANDLER_MMC3_CMD_WRITE);
-        assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 0xBFFF));
-        assert_eq!(plan.ops[1].aux, HANDLER_MMC3_IRQ_WRITE);
-        assert_eq!(plan.ops[1].kind, OpKind::InstallWrite as u8);
-        assert_eq!(plan.ops[2].kind, OpKind::InstallRead as u8);
-        assert_eq!(plan.ops[3].aux, HANDLER_MMC3_KT008_WRITE);
-        assert_eq!(plan.ops[4].kind, OpKind::SetMirror as u8);
-        assert_eq!(plan.ops[4].a, 1);
-        // WRAM window
-        assert_eq!(plan.ops[5].kind, OpKind::CheatRam as u8);
-        assert_eq!((plan.ops[5].a, plan.ops[5].b), (8, 0x6000));
-        assert_eq!(plan.ops[6].kind, OpKind::InstallWrite as u8);
-        assert_eq!((plan.ops[6].a, plan.ops[6].b), (0x6000, 0x7FFF));
-        assert_eq!(plan.ops[7].kind, OpKind::InstallRead as u8);
-        assert_eq!(plan.ops[8].kind, OpKind::SetPrg8r as u8);
-        assert_eq!((plan.ops[8].aux, plan.ops[8].a, plan.ops[8].b), (0x10, 0x6000, 0));
-        // FixMMC3PRG(0)
-        assert_eq!(plan.ops[9].kind, OpKind::SetPrg8 as u8);
-        assert_eq!((plan.ops[9].a, plan.ops[9].b), (0x8000, 0));
-        assert_eq!((plan.ops[10].a, plan.ops[10].b), (0xC000, 0x7E));
-        assert_eq!((plan.ops[11].a, plan.ops[11].b), (0xA000, 1));
-        assert_eq!((plan.ops[12].a, plan.ops[12].b), (0xE000, 0x7F));
-        // FixMMC3CHR(0): 8 SetChr1 + mwrap SetMirror(1)
-        let chr_expected = [
-            (0x0000, 0), (0x0400, 1), (0x0800, 2), (0x0C00, 3),
-            (0x1000, 4), (0x1400, 5), (0x1800, 6), (0x1C00, 7),
-        ];
-        for (i, (a, b)) in chr_expected.iter().enumerate() {
-            let op = &plan.ops[13 + i];
-            assert_eq!(op.kind, OpKind::SetChr1 as u8);
-            assert_eq!((op.a, op.b), (*a, *b));
-        }
-        assert_eq!(plan.ops[21].kind, OpKind::SetMirror as u8);
-        assert_eq!(plan.ops[21].a, 1);
-        // M4Power final mirror hack (hack_m4 = mirror = 0)
-        assert_eq!(plan.ops[22].kind, OpKind::SetMirror as u8);
-        assert_eq!(plan.ops[22].a, 0);
-        assert_eq!(m.a000(), 1);
-        // State after power + golden body check.
-        let mut body = [0u8; 17];
-        assert_eq!(m.snapshot_into(&mut body).unwrap(), 17);
-        assert_eq!(
-            body,
-            [
-                0x00, 0x02, 0x04, 0x05, 0x06, 0x07, 0x00, 0x01, 0x00, 0x01, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x01, 0x00
-            ]
-        );
-    }
-
-    #[test]
-    fn mapper4_low_g_man_disables_wram() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(4, 0x93991433)).unwrap();
-        assert!(!m.wram_enabled());
-        assert_eq!(m.wram_len(), 0);
-        let mut plan = Plan::new();
-        m.power_into(&mut plan).unwrap();
-        assert!(!plan.ops[..plan.len as usize]
-            .iter()
-            .any(|op| op.kind == OpKind::CheatRam as u8));
-        // 5 base + 4 FixPRG + 8 SetChr1 + 1 mwrap + 1 M4Power mirror
-        assert_eq!(plan.len as usize, 19);
-        assert_eq!(unsafe { *mmc3opts_ptr() } & 1, 0, "no WRAM bit for Low-G-Man");
-    }
-
-    #[test]
-    fn mapper165_power_plan_is_thirty_ops_and_matches_golden_body() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(165, 0)).unwrap();
-        let mut plan = Plan::new();
-        m.power_into(&mut plan).unwrap();
-        assert_eq!(plan.len as usize, 30);
-        assert!(plan.len as usize <= crate::plan::MAX_PLAN_OPS);
-        // 5 base + 4 WRAM + 4 FixPRG = 13, then 8 cwrap calls * 2 ops each.
-        for call in 0..8 {
-            let fd = &plan.ops[13 + call * 2];
-            assert_eq!(fd.kind, OpKind::SetChr4r as u8);
-            assert_eq!((fd.aux, fd.a, fd.b), (0x10, 0x0000, 0));
-            let rom = &plan.ops[14 + call * 2];
-            assert_eq!(rom.kind, OpKind::SetChr4 as u8);
-            assert_eq!((rom.a, rom.b), (0x1000, 1));
-        }
-        assert_eq!(plan.ops[29].kind, OpKind::SetMirror as u8);
-        assert_eq!(plan.ops[29].a, 1);
-        assert_eq!(m.expr0(), 0xFD);
-        let mut body = [0u8; 16];
-        assert_eq!(m.snapshot_into(&mut body).unwrap(), 16);
-        assert_eq!(
-            body,
-            [
-                0xA5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-            ]
-        );
-    }
-
-    #[test]
-    fn mapper134_power_uses_its_wraps_and_installs_the_6001_handler() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(134, 0)).unwrap();
-        let mut plan = Plan::new();
-        m.power_into(&mut plan).unwrap();
-        assert_eq!(plan.len as usize, 19);
-        // generic 5, then FixPRG with M134PW (EXPREGS[0]=0): &0x1F
-        assert_eq!(plan.ops[5].kind, OpKind::SetPrg8 as u8);
-        assert_eq!((plan.ops[5].a, plan.ops[5].b), (0x8000, 0));
-        assert_eq!((plan.ops[6].a, plan.ops[6].b), (0xC000, 0x1E));
-        assert_eq!((plan.ops[7].a, plan.ops[7].b), (0xA000, 1));
-        assert_eq!((plan.ops[8].a, plan.ops[8].b), (0xE000, 0x1F));
-        // FixCHR with M134CW (EXPREGS[0]=0) → 8 SetChr1
-        for i in 0..8 {
-            let op = &plan.ops[9 + i];
-            assert_eq!(op.kind, OpKind::SetChr1 as u8);
-        }
-        assert_eq!(plan.ops[17].kind, OpKind::SetMirror as u8);
-        assert_eq!(plan.ops[17].a, 1);
-        assert_eq!(plan.ops[18].kind, OpKind::InstallWrite as u8);
-        assert_eq!(plan.ops[18].aux, HANDLER_MMC3_M134_WRITE);
-        assert_eq!((plan.ops[18].a, plan.ops[18].b), (0x6001, 0x6001));
-        // 16-byte MapperStrategyA body
-        let mut body = [0u8; 16];
-        assert_eq!(m.snapshot_into(&mut body).unwrap(), 16);
-        assert_eq!(&body[0..4], &134u32.to_le_bytes());
-        assert_eq!(&body[4..16], &[0u8; 12]);
-    }
-
-    #[test]
-    fn write_dispatch_matches_legacy_handlers() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(4, 0)).unwrap();
-        let mut plan = Plan::new();
-        m.power_into(&mut plan).unwrap();
-
-        // $8000: bit7 changes → FixCHR(cbase=0x1000); cmd becomes 0x80
-        m.write_into(0x8000, 0x80, 0, &mut plan).unwrap();
-        assert_eq!(plan.len as usize, 9);
-        assert_eq!(m.cmd(), 0x80);
-        // ops 0..8 are SetChr1 at cbase=0x1000; op 8 mwrap SetMirror(1)
-        assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x1000, 0));
-        assert_eq!((plan.ops[7].a, plan.ops[7].b), (0x0C00, 7));
-        assert_eq!(plan.ops[8].kind, OpKind::SetMirror as u8);
-
-        // $8001 with cmd&7==0: DRegBuf[0]=5 → two cwrap ops
-        m.write_into(0x8001, 5, 0, &mut plan).unwrap();
-        assert_eq!(plan.len as usize, 2);
-        assert_eq!(m.dreg(0), 5);
-        assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x1000, 4));
-        assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1400, 5));
-
-        // $A000: mwrap → A000B=1, SetMirror((1&1)^1)=0
-        m.write_into(0xA000, 1, 0, &mut plan).unwrap();
-        assert_eq!(m.a000(), 1);
-        assert_eq!(plan.len, 1);
-        assert_eq!(plan.ops[0].kind, OpKind::SetMirror as u8);
-        assert_eq!(plan.ops[0].a, 0);
-
-        // $A001: state only
-        m.write_into(0xA001, 0x5A, 0, &mut plan).unwrap();
-        assert_eq!(m.a001(), 0x5A);
-        assert_eq!(plan.len, 0);
-
-        // $8000 with bit6 change triggers FixPRG (4 ops, no mwrap)
-        m.write_into(0x8000, 0xC0, 0, &mut plan).unwrap();
-        assert_eq!(plan.len as usize, 4);
-        assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
-        assert_eq!(m.cmd(), 0xC0);
-
-        // KT008 hack write: A&3==0 → fix_prg (4 ops)
-        m.write_into(0x5000, 0x04, 0, &mut plan).unwrap();
-        assert_eq!(m.kt_extra(), 4);
-        assert_eq!(plan.len as usize, 4);
-        m.write_into(0x5001, 0x08, 0, &mut plan).unwrap();
-        assert_eq!(m.kt_extra(), 4);
-        assert_eq!(plan.len, 0);
-
-        // IRQ writes
-        m.write_into(0xC000, 0x33, 0, &mut plan).unwrap();
-        assert_eq!(m.irql(), 0x33);
-        m.write_into(0xC001, 1, 0, &mut plan).unwrap();
-        assert_eq!(m.irqr(), 1);
-        m.write_into(0xE001, 1, 0, &mut plan).unwrap();
-        assert_eq!(m.irqa(), 1);
-        // status helper $A001 shouldn't be reached on 134-only address 0x6001
-        m.write_into(0x6001, 0x77, 0, &mut plan).unwrap();
-        assert_eq!(plan.len, 0);
-        m.write_into(0xE000, 0, 0, &mut plan).unwrap();
-        assert_eq!(plan.len, 1);
-        assert_eq!(plan.ops[0].kind, OpKind::IrqEnd as u8);
-        assert_eq!(plan.ops[0].aux, 1);
-        assert_eq!(m.irqa(), 0);
-    }
-
-    #[test]
-    fn board134_6001_write_uses_expr_bits_in_chr_then_prg_order() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(134, 0)).unwrap();
-        let mut plan = Plan::new();
-        m.power_into(&mut plan).unwrap();
-        m.write_into(0x6001, 0x22, 0, &mut plan).unwrap();
-        assert_eq!(m.expr0(), 0x22);
-        // CHR first: 8 SetChr1 with (V|((0x22&0x20)<<3)=0x100) applied to even/odd masks
-        // Registers default: 0,2,4,5,6,7,0,1 → values masked with 0x100 => 0x100..0x107
-        assert_eq!(plan.ops[0].kind, OpKind::SetChr1 as u8);
-        assert_eq!(plan.ops[0].b, 0x100);
-        assert_eq!(plan.ops[1].b, 0x101);
-        assert_eq!(plan.ops[7].b, 0x107);
-        // FixCHR ends with mwrap SetMirror (op 8), then 4 FixPRG ops.
-        assert_eq!(plan.ops[8].kind, OpKind::SetMirror as u8);
-        assert_eq!(plan.ops[9].kind, OpKind::SetPrg8 as u8);
-        assert_eq!(plan.ops[9].b, 0x20);
-        assert_eq!(plan.ops[10].b, 0x3E);
-        assert_eq!(plan.ops[11].b, 0x21);
-        assert_eq!(plan.ops[12].b, 0x3F);
-        assert_eq!(plan.len as usize, 13);
-    }
-
-    #[test]
-    fn hblank_clock_and_hook_variants() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        // Normal: one clock per event.
-        let mut m = Mmc3::new(spec(4, 0)).unwrap();
-        let mut plan = Plan::new();
-        m.set_irql(2);
-        m.set_irqc(0);
-        m.set_irqr(1);
-        m.set_irqa(1);
-        m.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
-        assert_eq!(m.irqc(), 2);
-        assert_eq!(plan.len, 0);
-        m.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
-        assert_eq!(m.irqc(), 1);
-        assert_eq!(plan.len, 0);
-        m.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
-        assert_eq!(m.irqc(), 0);
-        assert_eq!(plan.len, 1);
-        assert_eq!(plan.ops[0].kind, OpKind::IrqBegin as u8);
-        assert_eq!(plan.ops[0].aux, 1);
-
-        // KickMaster: two clocks on scanline_ref==238
-        let mut kick = Mmc3::new(spec(4, 0x5104833e)).unwrap();
-        assert_eq!(kick.hook_variant(), HOOK_HB_KICKMASTER);
-        kick.set_irqc(5);
-        kick.event_into(EVENT_HBLANK, 238, 238, &mut plan).unwrap();
-        assert_eq!(kick.irqc(), 3, "two clocks on line 238");
-        kick.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
-        assert_eq!(kick.irqc(), 2, "one clock elsewhere");
-
-        // PAL Star Wars: two clocks on scanline_ref==240
-        let mut pal = Mmc3::new(spec(165, 0xfcd772eb)).unwrap();
-        assert_eq!(pal.hook_variant(), HOOK_HB_PALSTARWARS);
-        pal.set_irqc(5);
-        pal.event_into(EVENT_HBLANK, 240, 240, &mut plan).unwrap();
-        assert_eq!(pal.irqc(), 3);
-        pal.event_into(EVENT_HBLANK, 238, 238, &mut plan).unwrap();
-        assert_eq!(pal.irqc(), 2);
-    }
-
-    #[test]
-    fn ppu_chr_read_hook_drives_board165_only() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(165, 0)).unwrap();
-        let mut plan = Plan::new();
-        // Power leaves (0,4) in DRegBuf[0], DRegBuf[2] and EXPREGS[0]=0xFD.
-        m.power_into(&mut plan).unwrap();
-        // FD event: DRegBuf[0]=0 → SetChr4r(0x10,0,0); DRegBuf[2]=4 → SetChr4(0x1000,1)
-        m.event_into(EVENT_PPU_CHR_READ, 0x1FD0, 0, &mut plan).unwrap();
-        assert_eq!(plan.len as usize, 2);
-        assert_eq!(plan.ops[0].kind, OpKind::SetChr4r as u8);
-        assert_eq!((plan.ops[0].aux, plan.ops[0].a, plan.ops[0].b), (0x10, 0, 0));
-        assert_eq!(plan.ops[1].kind, OpKind::SetChr4 as u8);
-        assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1000, 1));
-
-        // FE event uses DRegBuf[1]=2 -> 2>>2=0 -> SetChr4r? M165CW(0,2): V!=0 -> SetChr4(0,0)
-        m.event_into(EVENT_PPU_CHR_READ, 0x1FE0, 0, &mut plan).unwrap();
-        assert_eq!(m.expr0(), 0xFE);
-        assert_eq!(plan.len as usize, 2);
-        assert_eq!(plan.ops[0].kind, OpKind::SetChr4 as u8);
-        assert_eq!((plan.ops[0].a, plan.ops[0].b), (0, 0));
-        // DRegBuf[4]=6 -> 6>>2=1
-        assert_eq!(plan.ops[1].kind, OpKind::SetChr4 as u8);
-        assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1000, 1));
-
-        // Non-matching address: empty.
-        m.event_into(EVENT_PPU_CHR_READ, 0x1FC0, 0, &mut plan).unwrap();
-        assert_eq!(plan.len, 0);
-
-        // Board 4 ignores PpuChrRead.
-        let mut m4 = Mmc3::new(spec(4, 0)).unwrap();
-        m4.event_into(EVENT_PPU_CHR_READ, 0x1FD0, 0, &mut plan).unwrap();
-        assert_eq!(plan.len, 0);
-    }
-
-    #[test]
-    fn reset_and_resync_plans() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(134, 0)).unwrap();
-        let mut plan = Plan::new();
-        m.power_into(&mut plan).unwrap();
-        // dirty state
-        m.set_expr0(0x5A);
-        m.set_dreg(3, 0x77);
-        m.set_cmd(0x40);
-        m.reset_into(&mut plan).unwrap();
-        assert_eq!(m.expr0(), 0);
-        assert_eq!(m.cmd(), 0);
-        assert_eq!(m.dreg(3), 5);
-        assert_eq!(plan.len as usize, 13); // FixPRG 4 + FixCHR 8 + mwrap 1
-
-        // Resync uses current cmd: set cmd=0x40 → FixPRG(0x40) branches bit0x40
-        m.set_cmd(0x40);
-        m.resync_into(&mut plan).unwrap();
-        assert_eq!(plan.len as usize, 13);
-        assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
-        assert_eq!((plan.ops[0].a, plan.ops[0].b), (0xC000, 0)); // dreg[6] with 0x40 branch
-        assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x8000, 0x1E));
-    }
-
-    #[test]
-    fn snapshot_refuses_short_buffers() {
-        let _l = lock();
-        let _g = ProcGuard::new();
-        let mut m = Mmc3::new(spec(4, 0)).unwrap();
-        let mut dst = [0xAAu8; 16];
-        assert_eq!(m.snapshot_into(&mut dst), Err(MapperError::BadState));
-        assert_eq!(dst, [0xAAu8; 16]);
-        assert_eq!(m.snapshot_into(&mut dst[..]), Err(MapperError::BadState));
-    }
-}
+mod tests;

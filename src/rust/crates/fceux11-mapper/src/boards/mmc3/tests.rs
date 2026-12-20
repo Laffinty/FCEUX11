@@ -1,0 +1,1016 @@
+use super::*;
+
+fn wram_kb_for(board: u32) -> u32 {
+    match board {
+        4 | 12 | 37 | 44 | 45 | 47 | 52 | 74 | 118 | 165 | 191 | 192 | 194 | 197 | 245 | 249
+        | 250 | 254 | 361 | 366 | BOARD_TKROM | BOARD_TSROM | BOARD_TLSROM => 8,
+        195 | 198 => 16,
+        BOARD_HKROM => 1,
+        _ => 0,
+    }
+}
+
+fn spec(board: u32, crc: u32) -> Mmc3Spec {
+    Mmc3Spec {
+        board,
+        mapper_number: board,
+        mirror: 0,
+        battery: 0,
+        crc32: crc,
+        wram_size_hdr: 0,
+        bat_wram_hdr: 0,
+        wram_kb: wram_kb_for(board),
+        unif_chrram: 0,
+        split_prg_chip: 0,
+        split_chr_chip: 0,
+    }
+}
+
+struct ProcGuard {
+    opts: u8,
+    rev: i32,
+}
+impl ProcGuard {
+    /// Save the process cells and start the test from the documented
+    /// initial values (0 / 1). Tests hold PROCESS_TEST_LOCK themselves.
+    fn new() -> Self {
+        let old_opts = unsafe { *mmc3opts_ptr() };
+        let old_rev = unsafe { *(isrevb_ptr() as *const i32) };
+        unsafe {
+            *mmc3opts_ptr() = 0;
+            *(isrevb_ptr() as *mut i32) = 1;
+        }
+        Self {
+            opts: old_opts,
+            rev: old_rev,
+        }
+    }
+}
+impl Drop for ProcGuard {
+    fn drop(&mut self) {
+        unsafe {
+            *mmc3opts_ptr() = self.opts;
+            *(isrevb_ptr() as *mut i32) = self.rev;
+        }
+    }
+}
+
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    crate::state_cells::PROCESS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+#[test]
+fn board_cells_order_and_lengths() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let m4 = Mmc3::new(spec(4, 0)).unwrap();
+    assert_eq!(m4.state_len(), 17);
+    assert_eq!(m4.cells.len(), 9);
+    assert_eq!(m4.cells.tag_at(0), Some(&b"KTEX\0"[..]));
+    assert_eq!(m4.cells.tag_at(1), Some(&b"REGS\0"[..]));
+    assert_eq!(m4.cells.tag_at(2), Some(&b"CMD\0"[..]));
+    assert_eq!(m4.cells.tag_at(8), Some(&b"IRQA\0"[..]));
+    assert_eq!(m4.cells.len_at(1), Some(8));
+    assert_eq!(m4.wram_len(), 8192);
+    assert!(m4.wram_enabled());
+
+    let m165 = Mmc3::new(spec(165, 0)).unwrap();
+    assert_eq!(m165.state_len(), 16);
+    assert_eq!(m165.cells.len(), 11);
+    assert_eq!(m165.cells.tag_at(9), Some(&b"CHRR\0"[..]));
+    assert_eq!(m165.cells.tag_at(10), Some(&b"EXPR\0"[..]));
+    assert_eq!(m165.cells.len_at(9), Some(4096));
+    assert_eq!(m165.cells.len_at(10), Some(4));
+    assert_eq!(m165.cells.capacity_at(10), Some(8));
+    assert!(!m165.chrr_ptr().is_null());
+    assert!(!m165.expr_ptr().is_null());
+
+    let m134 = Mmc3::new(spec(134, 0)).unwrap();
+    assert_eq!(m134.state_len(), 16);
+    assert_eq!(m134.cells.len(), 10);
+    assert_eq!(m134.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(m134.cells.len_at(9), Some(4));
+    assert!(!m134.wram_enabled());
+    assert_eq!(m134.wram_len(), 0);
+    assert!(m134.chrr_ptr().is_null());
+    // Exact cell tag sequence per board.
+    let tags: Vec<&[u8]> = (0..m165.cells.len())
+        .map(|i| m165.cells.tag_at(i).unwrap())
+        .collect();
+    assert_eq!(
+        tags,
+        vec![
+            &b"KTEX\0"[..],
+            &b"REGS\0"[..],
+            &b"CMD\0"[..],
+            &b"A000\0"[..],
+            &b"A001\0"[..],
+            &b"IRQR\0"[..],
+            &b"IRQC\0"[..],
+            &b"IRQL\0"[..],
+            &b"IRQA\0"[..],
+            &b"CHRR\0"[..],
+            &b"EXPR\0"[..],
+        ]
+    );
+
+    // P3 extras: exposed length stays legacy, backing capacity is always 8.
+    let m12 = Mmc3::new(spec(12, 0)).unwrap();
+    assert_eq!(m12.cells.len(), 10);
+    assert_eq!(m12.cells.len_at(9), Some(2));
+    assert_eq!(m12.cells.capacity_at(9), Some(8));
+    assert_eq!(m12.expr_len(), 2);
+
+    let m45 = Mmc3::new(spec(45, 0)).unwrap();
+    assert_eq!(m45.cells.len_at(9), Some(5));
+    assert_eq!(m45.cells.capacity_at(9), Some(8));
+    assert_eq!(m45.expr_len(), 5);
+
+    let m114 = Mmc3::new(spec(114, 0)).unwrap();
+    assert_eq!(m114.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(m114.cells.tag_at(10), Some(&b"CMDI\0"[..]));
+    assert_eq!(m114.cells.len_at(9), Some(1));
+
+    let m118 = Mmc3::new(spec(118, 0)).unwrap();
+    assert_eq!(m118.cells.tag_at(9), Some(&b"PPUC\0"[..]));
+    assert_eq!(m118.cells.len(), 10);
+
+    let m119 = Mmc3::new(spec(119, 0)).unwrap();
+    assert_eq!(m119.cells.tag_at(9), Some(&b"CHRR\0"[..]));
+    assert_eq!(m119.cells.len_at(9), Some(8192));
+
+    // M196 has no EXPR cell but still owns an 8-byte EXPREGS store.
+    let m196 = Mmc3::new(spec(196, 0)).unwrap();
+    assert_eq!(m196.cells.len(), 9);
+    assert_eq!(m196.expr_len(), 0);
+    assert!(!m196.expr_ptr().is_null());
+}
+
+#[test]
+fn hook_variant_selection_is_frozen() {
+    assert_eq!(hook_variant_for_crc(0x5104833e), HOOK_HB_KICKMASTER);
+    assert_eq!(hook_variant_for_crc(0x5a6860f1), HOOK_HB_KICKMASTER);
+    assert_eq!(hook_variant_for_crc(0xae280e20), HOOK_HB_KICKMASTER);
+    assert_eq!(hook_variant_for_crc(0xfcd772eb), HOOK_HB_PALSTARWARS);
+    assert_eq!(hook_variant_for_crc(0x12345678), HOOK_HB_NORMAL);
+}
+
+#[test]
+fn mapper4_power_matches_the_hand_copied_legacy_sequence() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(4, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(plan.len as usize, 23);
+    // engine handlers
+    assert_eq!(plan.ops[0].kind, OpKind::InstallWrite as u8);
+    assert_eq!(plan.ops[0].aux, HANDLER_MMC3_CMD_WRITE);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 0xBFFF));
+    assert_eq!(plan.ops[1].aux, HANDLER_MMC3_IRQ_WRITE);
+    assert_eq!(plan.ops[1].kind, OpKind::InstallWrite as u8);
+    assert_eq!(plan.ops[2].kind, OpKind::InstallRead as u8);
+    assert_eq!(plan.ops[3].aux, HANDLER_MMC3_KT008_WRITE);
+    assert_eq!(plan.ops[4].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[4].a, 1);
+    // WRAM window
+    assert_eq!(plan.ops[5].kind, OpKind::CheatRam as u8);
+    assert_eq!((plan.ops[5].a, plan.ops[5].b), (8, 0x6000));
+    assert_eq!(plan.ops[6].kind, OpKind::InstallWrite as u8);
+    assert_eq!((plan.ops[6].a, plan.ops[6].b), (0x6000, 0x7FFF));
+    assert_eq!(plan.ops[7].kind, OpKind::InstallRead as u8);
+    assert_eq!(plan.ops[8].kind, OpKind::SetPrg8r as u8);
+    assert_eq!((plan.ops[8].aux, plan.ops[8].a, plan.ops[8].b), (0x10, 0x6000, 0));
+    // FixMMC3PRG(0)
+    assert_eq!(plan.ops[9].kind, OpKind::SetPrg8 as u8);
+    assert_eq!((plan.ops[9].a, plan.ops[9].b), (0x8000, 0));
+    assert_eq!((plan.ops[10].a, plan.ops[10].b), (0xC000, 0x7E));
+    assert_eq!((plan.ops[11].a, plan.ops[11].b), (0xA000, 1));
+    assert_eq!((plan.ops[12].a, plan.ops[12].b), (0xE000, 0x7F));
+    // FixMMC3CHR(0): 8 SetChr1 + mwrap SetMirror(1)
+    let chr_expected = [
+        (0x0000, 0), (0x0400, 1), (0x0800, 2), (0x0C00, 3),
+        (0x1000, 4), (0x1400, 5), (0x1800, 6), (0x1C00, 7),
+    ];
+    for (i, (a, b)) in chr_expected.iter().enumerate() {
+        let op = &plan.ops[13 + i];
+        assert_eq!(op.kind, OpKind::SetChr1 as u8);
+        assert_eq!((op.a, op.b), (*a, *b));
+    }
+    assert_eq!(plan.ops[21].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[21].a, 1);
+    // M4Power final mirror hack (hack_m4 = mirror = 0)
+    assert_eq!(plan.ops[22].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[22].a, 0);
+    assert_eq!(m.a000(), 1);
+    // State after power + golden body check.
+    let mut body = [0u8; 17];
+    assert_eq!(m.snapshot_into(&mut body).unwrap(), 17);
+    assert_eq!(
+        body,
+        [
+            0x00, 0x02, 0x04, 0x05, 0x06, 0x07, 0x00, 0x01, 0x00, 0x01, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x01, 0x00
+        ]
+    );
+}
+
+#[test]
+fn mapper4_low_g_man_disables_wram() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(4, 0x93991433)).unwrap();
+    assert!(!m.wram_enabled());
+    assert_eq!(m.wram_len(), 0);
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    assert!(!plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::CheatRam as u8));
+    // 5 base + 4 FixPRG + 8 SetChr1 + 1 mwrap + 1 M4Power mirror
+    assert_eq!(plan.len as usize, 19);
+    assert_eq!(unsafe { *mmc3opts_ptr() } & 1, 0, "no WRAM bit for Low-G-Man");
+}
+
+#[test]
+fn mapper165_power_plan_is_thirty_ops_and_matches_golden_body() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(165, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(plan.len as usize, 30);
+    assert!(plan.len as usize <= crate::plan::MAX_PLAN_OPS);
+    // 5 base + 4 WRAM + 4 FixPRG = 13, then 8 cwrap calls * 2 ops each.
+    for call in 0..8 {
+        let fd = &plan.ops[13 + call * 2];
+        assert_eq!(fd.kind, OpKind::SetChr4r as u8);
+        assert_eq!((fd.aux, fd.a, fd.b), (0x10, 0x0000, 0));
+        let rom = &plan.ops[14 + call * 2];
+        assert_eq!(rom.kind, OpKind::SetChr4 as u8);
+        assert_eq!((rom.a, rom.b), (0x1000, 1));
+    }
+    assert_eq!(plan.ops[29].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[29].a, 1);
+    assert_eq!(m.expr0(), 0xFD);
+    let mut body = [0u8; 16];
+    assert_eq!(m.snapshot_into(&mut body).unwrap(), 16);
+    assert_eq!(
+        body,
+        [
+            0xA5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ]
+    );
+}
+
+#[test]
+fn mapper134_power_uses_its_wraps_and_installs_the_6001_handler() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(134, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(plan.len as usize, 19);
+    // generic 5, then FixPRG with M134PW (EXPREGS[0]=0): &0x1F
+    assert_eq!(plan.ops[5].kind, OpKind::SetPrg8 as u8);
+    assert_eq!((plan.ops[5].a, plan.ops[5].b), (0x8000, 0));
+    assert_eq!((plan.ops[6].a, plan.ops[6].b), (0xC000, 0x1E));
+    assert_eq!((plan.ops[7].a, plan.ops[7].b), (0xA000, 1));
+    assert_eq!((plan.ops[8].a, plan.ops[8].b), (0xE000, 0x1F));
+    // FixCHR with M134CW (EXPREGS[0]=0) → 8 SetChr1
+    for i in 0..8 {
+        let op = &plan.ops[9 + i];
+        assert_eq!(op.kind, OpKind::SetChr1 as u8);
+    }
+    assert_eq!(plan.ops[17].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[17].a, 1);
+    assert_eq!(plan.ops[18].kind, OpKind::InstallWrite as u8);
+    assert_eq!(plan.ops[18].aux, HANDLER_MMC3_M134_WRITE);
+    assert_eq!((plan.ops[18].a, plan.ops[18].b), (0x6001, 0x6001));
+    // 16-byte MapperStrategyA body
+    let mut body = [0u8; 16];
+    assert_eq!(m.snapshot_into(&mut body).unwrap(), 16);
+    assert_eq!(&body[0..4], &134u32.to_le_bytes());
+    assert_eq!(&body[4..16], &[0u8; 12]);
+}
+
+#[test]
+fn write_dispatch_matches_legacy_handlers() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(4, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+
+    // $8000: bit7 changes → FixCHR(cbase=0x1000); cmd becomes 0x80
+    m.write_into(0x8000, 0x80, 0, &mut plan).unwrap();
+    assert_eq!(plan.len as usize, 9);
+    assert_eq!(m.cmd(), 0x80);
+    // ops 0..8 are SetChr1 at cbase=0x1000; op 8 mwrap SetMirror(1)
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x1000, 0));
+    assert_eq!((plan.ops[7].a, plan.ops[7].b), (0x0C00, 7));
+    assert_eq!(plan.ops[8].kind, OpKind::SetMirror as u8);
+
+    // $8001 with cmd&7==0: DRegBuf[0]=5 → two cwrap ops
+    m.write_into(0x8001, 5, 0, &mut plan).unwrap();
+    assert_eq!(plan.len as usize, 2);
+    assert_eq!(m.dreg(0), 5);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x1000, 4));
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1400, 5));
+
+    // $A000: mwrap → A000B=1, SetMirror((1&1)^1)=0
+    m.write_into(0xA000, 1, 0, &mut plan).unwrap();
+    assert_eq!(m.a000(), 1);
+    assert_eq!(plan.len, 1);
+    assert_eq!(plan.ops[0].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[0].a, 0);
+
+    // $A001: state only
+    m.write_into(0xA001, 0x5A, 0, &mut plan).unwrap();
+    assert_eq!(m.a001(), 0x5A);
+    assert_eq!(plan.len, 0);
+
+    // $8000 with bit6 change triggers FixPRG (4 ops, no mwrap)
+    m.write_into(0x8000, 0xC0, 0, &mut plan).unwrap();
+    assert_eq!(plan.len as usize, 4);
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
+    assert_eq!(m.cmd(), 0xC0);
+
+    // KT008 hack write: A&3==0 → fix_prg (4 ops)
+    m.write_into(0x5000, 0x04, 0, &mut plan).unwrap();
+    assert_eq!(m.kt_extra(), 4);
+    assert_eq!(plan.len as usize, 4);
+    m.write_into(0x5001, 0x08, 0, &mut plan).unwrap();
+    assert_eq!(m.kt_extra(), 4);
+    assert_eq!(plan.len, 0);
+
+    // IRQ writes
+    m.write_into(0xC000, 0x33, 0, &mut plan).unwrap();
+    assert_eq!(m.irql(), 0x33);
+    m.write_into(0xC001, 1, 0, &mut plan).unwrap();
+    assert_eq!(m.irqr(), 1);
+    m.write_into(0xE001, 1, 0, &mut plan).unwrap();
+    assert_eq!(m.irqa(), 1);
+    // status helper $A001 shouldn't be reached on 134-only address 0x6001
+    m.write_into(0x6001, 0x77, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 0);
+    m.write_into(0xE000, 0, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 1);
+    assert_eq!(plan.ops[0].kind, OpKind::IrqEnd as u8);
+    assert_eq!(plan.ops[0].aux, 1);
+    assert_eq!(m.irqa(), 0);
+}
+
+#[test]
+fn board134_6001_write_uses_expr_bits_in_chr_then_prg_order() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(134, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    m.write_into(0x6001, 0x22, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x22);
+    // CHR first: 8 SetChr1 with (V|((0x22&0x20)<<3)=0x100) applied to even/odd masks
+    assert_eq!(plan.ops[0].kind, OpKind::SetChr1 as u8);
+    assert_eq!(plan.ops[0].b, 0x100);
+    assert_eq!(plan.ops[1].b, 0x101);
+    assert_eq!(plan.ops[7].b, 0x107);
+    // FixCHR ends with mwrap SetMirror (op 8), then 4 FixPRG ops.
+    assert_eq!(plan.ops[8].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[9].kind, OpKind::SetPrg8 as u8);
+    assert_eq!(plan.ops[9].b, 0x20);
+    assert_eq!(plan.ops[10].b, 0x3E);
+    assert_eq!(plan.ops[11].b, 0x21);
+    assert_eq!(plan.ops[12].b, 0x3F);
+    assert_eq!(plan.len as usize, 13);
+}
+
+#[test]
+fn hblank_clock_and_hook_variants() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    // Normal: one clock per event.
+    let mut m = Mmc3::new(spec(4, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.set_irql(2);
+    m.set_irqc(0);
+    m.set_irqr(1);
+    m.set_irqa(1);
+    m.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
+    assert_eq!(m.irqc(), 2);
+    assert_eq!(plan.len, 0);
+    m.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
+    assert_eq!(m.irqc(), 1);
+    assert_eq!(plan.len, 0);
+    m.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
+    assert_eq!(m.irqc(), 0);
+    assert_eq!(plan.len, 1);
+    assert_eq!(plan.ops[0].kind, OpKind::IrqBegin as u8);
+    assert_eq!(plan.ops[0].aux, 1);
+
+    // KickMaster: two clocks on scanline_ref==238
+    let mut kick = Mmc3::new(spec(4, 0x5104833e)).unwrap();
+    assert_eq!(kick.hook_variant(), HOOK_HB_KICKMASTER);
+    kick.set_irqc(5);
+    kick.event_into(EVENT_HBLANK, 238, 238, &mut plan).unwrap();
+    assert_eq!(kick.irqc(), 3, "two clocks on line 238");
+    kick.event_into(EVENT_HBLANK, 100, 100, &mut plan).unwrap();
+    assert_eq!(kick.irqc(), 2, "one clock elsewhere");
+
+    // PAL Star Wars: two clocks on scanline_ref==240
+    let mut pal = Mmc3::new(spec(165, 0xfcd772eb)).unwrap();
+    assert_eq!(pal.hook_variant(), HOOK_HB_PALSTARWARS);
+    pal.set_irqc(5);
+    pal.event_into(EVENT_HBLANK, 240, 240, &mut plan).unwrap();
+    assert_eq!(pal.irqc(), 3);
+    pal.event_into(EVENT_HBLANK, 238, 238, &mut plan).unwrap();
+    assert_eq!(pal.irqc(), 2);
+}
+
+#[test]
+fn ppu_chr_read_hook_drives_board165_only() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(165, 0)).unwrap();
+    let mut plan = Plan::new();
+    // Power leaves (0,4) in DRegBuf[0], DRegBuf[2] and EXPREGS[0]=0xFD.
+    m.power_into(&mut plan).unwrap();
+    // FD event: DRegBuf[0]=0 → SetChr4r(0x10,0,0); DRegBuf[2]=4 → SetChr4(0x1000,1)
+    m.event_into(EVENT_PPU_CHR_READ, 0x1FD0, 0, &mut plan).unwrap();
+    assert_eq!(plan.len as usize, 2);
+    assert_eq!(plan.ops[0].kind, OpKind::SetChr4r as u8);
+    assert_eq!((plan.ops[0].aux, plan.ops[0].a, plan.ops[0].b), (0x10, 0, 0));
+    assert_eq!(plan.ops[1].kind, OpKind::SetChr4 as u8);
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1000, 1));
+
+    // FE event uses DRegBuf[1]=2 -> 2>>2=0 -> SetChr4(0,0)
+    m.event_into(EVENT_PPU_CHR_READ, 0x1FE0, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0xFE);
+    assert_eq!(plan.len as usize, 2);
+    assert_eq!(plan.ops[0].kind, OpKind::SetChr4 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0, 0));
+    // DRegBuf[4]=6 -> 6>>2=1
+    assert_eq!(plan.ops[1].kind, OpKind::SetChr4 as u8);
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1000, 1));
+
+    // Non-matching address: empty.
+    m.event_into(EVENT_PPU_CHR_READ, 0x1FC0, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 0);
+
+    // Board 4 ignores PpuChrRead.
+    let mut m4 = Mmc3::new(spec(4, 0)).unwrap();
+    m4.event_into(EVENT_PPU_CHR_READ, 0x1FD0, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 0);
+}
+
+#[test]
+fn reset_and_resync_plans() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(134, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    // dirty state
+    m.set_expr0(0x5A);
+    m.set_dreg(3, 0x77);
+    m.set_cmd(0x40);
+    m.reset_into(&mut plan).unwrap();
+    assert_eq!(m.expr0(), 0);
+    assert_eq!(m.cmd(), 0);
+    assert_eq!(m.dreg(3), 5);
+    assert_eq!(plan.len as usize, 13); // FixPRG 4 + FixCHR 8 + mwrap 1
+
+    // Resync uses current cmd: set cmd=0x40 → FixPRG(0x40) branches bit0x40
+    m.set_cmd(0x40);
+    m.resync_into(&mut plan).unwrap();
+    assert_eq!(plan.len as usize, 13);
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0xC000, 0)); // dreg[6] with 0x40 branch
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x8000, 0x1E));
+}
+
+#[test]
+fn snapshot_refuses_short_buffers() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(4, 0)).unwrap();
+    let mut dst = [0xAAu8; 16];
+    assert_eq!(m.snapshot_into(&mut dst), Err(MapperError::BadState));
+    assert_eq!(dst, [0xAAu8; 16]);
+    assert_eq!(m.snapshot_into(&mut dst[..]), Err(MapperError::BadState));
+}
+
+// ---------------------------------------------------------------------------
+// P3 / P4 coverage: all 41 Init boards, wrap / write / reset / event / state
+// ---------------------------------------------------------------------------
+
+#[test]
+fn all_board_plans_fit_the_32_op_capacity() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+    for &code in ALL_BOARD_CODES {
+        // Start from the worst case: leaked mmc3opts forces the WRAM window
+        // branch in GenMMC3Power even for wram=0 boards.
+        unsafe { *mmc3opts_ptr() = 0xFF };
+        let mut m = Mmc3::new(spec(code, 0)).unwrap();
+        m.power_into(&mut plan).unwrap();
+        assert!(
+            plan.len as usize <= crate::plan::MAX_PLAN_OPS,
+            "board {code} power plan is {} ops",
+            plan.len
+        );
+        assert!(plan.len > 0, "board {code} power plan is empty");
+        m.reset_into(&mut plan).unwrap();
+        assert!(
+            plan.len as usize <= crate::plan::MAX_PLAN_OPS,
+            "board {code} reset plan is {} ops",
+            plan.len
+        );
+        m.resync_into(&mut plan).unwrap();
+        assert!(
+            plan.len as usize <= crate::plan::MAX_PLAN_OPS,
+            "board {code} resync plan is {} ops",
+            plan.len
+        );
+    }
+}
+
+#[test]
+fn all_boards_snapshot_is_16_bytes_with_their_board_code() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    for &code in ALL_BOARD_CODES {
+        let m = Mmc3::new(spec(code, 0)).unwrap();
+        let mut body = [0u8; 17];
+        let n = m.snapshot_into(&mut body).unwrap();
+        if code == 4 {
+            assert_eq!(n, 17);
+        } else {
+            assert_eq!(n, 16, "board {code} state body length");
+            assert_eq!(&body[0..4], &code.to_le_bytes(), "board {code} mapper field");
+            assert_eq!(&body[4..16], &[0u8; 12], "board {code} header fields");
+        }
+    }
+}
+
+#[test]
+fn init_process_cells_follow_legacy() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    // Mapper 12: wram 8 → mmc3opts bit0; Init sets isRevB=0.
+    let _m12 = Mmc3::new(spec(12, 0)).unwrap();
+    assert_eq!(unsafe { *mmc3opts_ptr() } & 1, 1);
+    assert_eq!(unsafe { *(isrevb_ptr() as *const i32) }, 0);
+    assert_eq!(unsafe { *mmc3opts_ptr() } & 2, 0, "battery arg is 0 in spec");
+
+    let _g2 = ProcGuard::new();
+    // Mapper 114: wram 0, Init sets isRevB=0.
+    let _m114 = Mmc3::new(spec(114, 0)).unwrap();
+    assert_eq!(unsafe { *mmc3opts_ptr() } & 1, 0);
+    assert_eq!(unsafe { *(isrevb_ptr() as *const i32) }, 0);
+
+    let _g3 = ProcGuard::new();
+    // Mapper 165 leaves isRevB at 1 and sets bit0 for its 8 KiB WRAM.
+    let _m165 = Mmc3::new(spec(165, 0)).unwrap();
+    assert_eq!(unsafe { *mmc3opts_ptr() } & 1, 1);
+    assert_eq!(unsafe { *(isrevb_ptr() as *const i32) }, 1);
+}
+
+#[test]
+fn board_write_handlers_p1() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // 37: $6000-7FFF sets EXPREGS[0]=(V&6)>>1 then FixPRG/FixCHR.
+    let mut m37 = Mmc3::new(spec(37, 0)).unwrap();
+    m37.power_into(&mut plan).unwrap();
+    m37.write_into(0x6000, 0x04, 0, &mut plan).unwrap();
+    assert_eq!(m37.expr0(), 2);
+    assert_eq!(plan.len as usize, 13);
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 0x10));
+
+    // 44: $A000-$BFFF odd/even split.
+    let mut m44 = Mmc3::new(spec(44, 0)).unwrap();
+    m44.power_into(&mut plan).unwrap();
+    m44.write_into(0xA001, 0x05, 0, &mut plan).unwrap();
+    assert_eq!(m44.expr0(), 5);
+    assert_eq!(plan.len as usize, 13);
+    assert_eq!(plan.ops[0].b, 0x50);
+    // even address delegates to MMC3_CMDWrite: $A000 -> mwrap (1 op)
+    m44.write_into(0xA000, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 1);
+    assert_eq!(plan.ops[0].kind, OpKind::SetMirror as u8);
+    assert_eq!(m44.a000(), 0);
+
+    // 47: $6000-7FFF sets EXPREGS[0]=V&1 then FixPRG/FixCHR.
+    let mut m47 = Mmc3::new(spec(47, 0)).unwrap();
+    m47.power_into(&mut plan).unwrap();
+    m47.write_into(0x6000, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(m47.expr0(), 1);
+    assert_eq!(plan.ops[0].b, 0x10);
+
+    // 49: write only takes effect when A001 bit7 is set; $6000 read is ANull.
+    let mut m49 = Mmc3::new(spec(49, 0)).unwrap();
+    m49.power_into(&mut plan).unwrap();
+    assert!(plan
+        .ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::InstallRead as u8 && op.aux == HANDLER_ANULL));
+    m49.write_into(0x6000, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(m49.expr0(), 0, "A001 bit7 clear ignores the write");
+    m49.write_into(0xA001, 0x80, 0, &mut plan).unwrap();
+    assert_eq!(m49.a001(), 0x80);
+    m49.write_into(0x6000, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(m49.expr0(), 1);
+    // EXPREGS[0]&1 => setprg8 with V&0xF | (EXPREGS[0]&0xC0)>>2
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
+
+    // 52: WRAM lock path and register path.
+    let mut m52 = Mmc3::new(spec(52, 0)).unwrap();
+    m52.power_into(&mut plan).unwrap();
+    m52.write_into(0x6000, 0x80, 0, &mut plan).unwrap();
+    assert_eq!(m52.expr_at(0), 0x80);
+    assert_eq!(m52.expr_at(1), 0x80);
+    m52.write_into(0x6123, 0x55, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 0, "EXPREGS[1] nonzero locks the window to WRAM");
+    assert_eq!(m52.wram.as_ref().unwrap()[0x123], 0x55);
+}
+
+#[test]
+fn board_write_handlers_p2() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // 45: write window $6000-$7FFF, EXPREGS rotator + WRAM lock, reset counter.
+    let mut m45 = Mmc3::new(spec(45, 0)).unwrap();
+    m45.power_into(&mut plan).unwrap();
+    for i in 0..6 {
+        assert_eq!(m45.expr_at(i), 0, "M45Power clears EXPREGS[0..6]");
+    }
+    m45.write_into(0x6000, 0x11, 0, &mut plan).unwrap();
+    assert_eq!(m45.expr_at(0), 0x11);
+    assert_eq!(m45.expr_at(4), 1);
+    m45.write_into(0x6000, 0x22, 0, &mut plan).unwrap();
+    assert_eq!(m45.expr_at(1), 0x22);
+    assert_eq!(m45.expr_at(4), 2);
+    m45.set_expr_at(3, 0x40);
+    m45.write_into(0x6123, 0x77, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 0);
+    assert_eq!(m45.wram.as_ref().unwrap()[0x123], 0x77);
+    m45.set_expr_at(5, 0xFF);
+    m45.reset_into(&mut plan).unwrap();
+    for i in 0..5 {
+        assert_eq!(m45.expr_at(i), 0, "M45Reset zeroes EXPREGS[0..5]");
+    }
+    assert_eq!(m45.expr_at(5), 0, "0xFF + 1 wraps to 0 & 7");
+    m45.reset_into(&mut plan).unwrap();
+    assert_eq!(m45.expr_at(5), 1);
+
+    // 12: write $4100-$5FFF sets EXPREGS[0]=V&1, EXPREGS[1]=(V&0x10)>>4;
+    // reset toggles EXPREGS[2] and clears 0/1.
+    let mut m12 = Mmc3::new(spec(12, 0)).unwrap();
+    m12.power_into(&mut plan).unwrap();
+    assert_eq!(m12.expr_at(2), 1);
+    m12.write_into(0x4100, 0x11, 0, &mut plan).unwrap();
+    assert_eq!((m12.expr_at(0), m12.expr_at(1)), (1, 1));
+    m12.reset_into(&mut plan).unwrap();
+    assert_eq!((m12.expr_at(0), m12.expr_at(1)), (0, 0));
+    assert_eq!(m12.expr_at(2), 0);
+    m12.reset_into(&mut plan).unwrap();
+    assert_eq!(m12.expr_at(2), 1);
+
+    // 115: write at $5080/$6000/$6001 plus unconditional FixPRG.
+    let mut m115 = Mmc3::new(spec(115, 0)).unwrap();
+    m115.power_into(&mut plan).unwrap();
+    m115.write_into(0x5080, 0xAB, 0, &mut plan).unwrap();
+    assert_eq!(m115.expr_at(2), 0xAB);
+    assert_eq!(plan.len as usize, 4, "FixMMC3PRG only");
+    m115.write_into(0x6000, 0x80, 0, &mut plan).unwrap();
+    assert_eq!(m115.expr0(), 0x80);
+    // Handle the 0x80 bit: pwrap emits two SetPrg16 ops per call.
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg16 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 0));
+    assert_eq!(plan.ops[1].kind, OpKind::SetPrg16 as u8);
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0));
+    m115.write_into(0x6001, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(m115.expr_at(1), 1);
+
+    // 114: permuted command writes + cmdin latch + ExWrite.
+    let mut m114 = Mmc3::new(spec(114, 0)).unwrap();
+    m114.power_into(&mut plan).unwrap();
+    assert_eq!(unsafe { *(isrevb_ptr() as *const i32) }, 0);
+    m114.write_into(0x5080, 0x5A, 0, &mut plan).unwrap();
+    // Only $5000-$7FFF is M114ExWrite; $5080 falls in that window.
+    assert_eq!(m114.expr0(), 0x5A);
+    m114.write_into(0xA000, 0x03, 0, &mut plan).unwrap();
+    assert_eq!(m114.cmd(), M114_PERM[3]);
+    assert_eq!(m114.cmdin(), 1);
+    m114.write_into(0xC000, 0x07, 0, &mut plan).unwrap();
+    assert_eq!(m114.cmdin(), 0);
+    assert_eq!(m114.dreg(5), 7);
+    m114.write_into(0x8001, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(m114.a000(), 0x01, "0x8001 maps to MMC3_CMDWrite(0xA000,V)");
+}
+
+#[test]
+fn board_write_handlers_p3() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // 196: $6000-$6FFF WriteLo switches PRG to the 32K bank in EXPREGS[1].
+    let mut m196 = Mmc3::new(spec(196, 0)).unwrap();
+    m196.power_into(&mut plan).unwrap();
+    m196.write_into(0x6000, 0xAB, 0, &mut plan).unwrap();
+    assert_eq!(m196.expr0(), 1);
+    assert_eq!(m196.expr_at(1), 0x0B);
+    assert_eq!(plan.len as usize, 4);
+    for i in 0..4 {
+        assert_eq!(plan.ops[i].kind, OpKind::SetPrg32 as u8);
+        assert_eq!((plan.ops[i].a, plan.ops[i].b), (0x8000, 0x0B));
+    }
+    // $8002 -> permuted to $8003 -> cmd handler 0x8001 writes DRegBuf[0].
+    m196.write_into(0x8002, 0x5A, 0, &mut plan).unwrap();
+    // (cmd is 0) A becomes 0x8002|0|1|1 = 0x8003; 0x8003&0xE001 = 0x8001.
+    assert_eq!(m196.dreg(0), 0x5A);
+
+    // UNLMaliSB: custom $8000-$FFFF translation.
+    let mut mali = Mmc3::new(spec(BOARD_UNL_MALISB, 0)).unwrap();
+    mali.power_into(&mut plan).unwrap();
+    mali.write_into(0x8002, 0x01, 0, &mut plan).unwrap();
+    // A = (0x8002 & 0xFFFE) | ((0x8002>>3)&1) = 0x8002 -> cmd 0x8000 (bit6/7 0)
+    assert_eq!(mali.cmd(), 1);
+    assert_eq!(plan.len, 0, "cmd write with unchanged bit6/bit7 emits no mapping op");
+
+    // 205: register write + split-chip mapping.
+    let mut m205 = Mmc3::new(spec(205, 0)).unwrap();
+    m205.power_into(&mut plan).unwrap();
+    m205.write_into(0x6000, 0x03, 0, &mut plan).unwrap();
+    assert_eq!(m205.expr0(), 3);
+    let mut p205_split = spec(205, 0);
+    p205_split.split_prg_chip = 1;
+    p205_split.split_chr_chip = 1;
+    let mut m205s = Mmc3::new(p205_split).unwrap();
+    m205s.power_into(&mut plan).unwrap();
+    m205s.write_into(0x6000, 0x02, 0, &mut plan).unwrap();
+    assert_eq!(m205s.expr0(), 2);
+    // first FixPRG pwrap: e0=2 → chip 1, bank 0
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8r as u8);
+    assert_eq!((plan.ops[0].aux, plan.ops[0].a, plan.ops[0].b), (1, 0x8000, 0));
+    // first FixCHR cwrap: chip 1 (SetChr1r)
+    let first_chr = plan
+        .ops
+        .iter()
+        .position(|op| op.kind == OpKind::SetChr1r as u8)
+        .expect("split CHR mapping emitted SetChr1r");
+    assert_eq!(plan.ops[first_chr].aux, 1);
+
+    // 249: $5000 exact register write; 5001 still KT008.
+    let mut m249 = Mmc3::new(spec(249, 0)).unwrap();
+    m249.power_into(&mut plan).unwrap();
+    let n_power = plan.len;
+    m249.write_into(0x5000, 0x02, 0, &mut plan).unwrap();
+    assert_eq!(m249.expr0(), 2);
+    assert_eq!(plan.len as usize, 13);
+    m249.write_into(0x5004, 0x04, 0, &mut plan).unwrap();
+    assert_eq!(m249.expr0(), 2, "$5004 stays on the KT008 handler");
+    assert_eq!(m249.kt_extra(), 4, "KT008HackWrite only reacts to A&3==0");
+    let _ = n_power;
+
+    // 250: address defines both the command value and the mangled address.
+    let mut m250 = Mmc3::new(spec(250, 0)).unwrap();
+    m250.power_into(&mut plan).unwrap();
+    m250.write_into(0x80FF, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m250.cmd(), 0xFF);
+    assert_eq!(m250.dreg(0), 0);
+
+    // 254: $8000 sets EXPREGS[0]=0xFF, $A001 sets EXPREGS[1], then CMDWrite.
+    let mut m254 = Mmc3::new(spec(254, 0)).unwrap();
+    m254.power_into(&mut plan).unwrap();
+    m254.write_into(0x8000, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m254.expr0(), 0xFF);
+    m254.write_into(0xA001, 0x55, 0, &mut plan).unwrap();
+    assert_eq!(m254.expr_at(1), 0x55);
+    assert_eq!(m254.a001(), 0x55);
+
+    // 406: address permutation $8002 -> $8003 writes DRegBuf[0].
+    let mut m406 = Mmc3::new(spec(406, 0)).unwrap();
+    m406.power_into(&mut plan).unwrap();
+    m406.write_into(0x8002, 0x5A, 0, &mut plan).unwrap();
+    assert_eq!(m406.cmd(), 0x00);
+    assert_eq!(m406.dreg(0), 0x5A);
+
+    // GN45: write0 takes bank bits from the ADDRESS and latches mode from A&0x80.
+    let mut gn = Mmc3::new(spec(361, 0)).unwrap();
+    gn.power_into(&mut plan).unwrap();
+    gn.write_into(0x6030, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(gn.expr0(), 0x30);
+    assert_eq!(gn.expr_at(2), 0);
+    gn.write_into(0x6080, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(gn.expr_at(2), 0x80);
+    gn.write_into(0x6123, 0x77, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 0);
+    assert_eq!(gn.wram.as_ref().unwrap()[0x123], 0x77);
+    gn.reset_into(&mut plan).unwrap();
+    assert_eq!((gn.expr0(), gn.expr_at(2)), (0, 0));
+    gn.write_into(0x7000, 0x25, 0, &mut plan).unwrap();
+    assert_eq!(gn.expr0(), 0x20, "write1 takes bank bits from the VALUE");
+}
+
+#[test]
+fn board_245_write_and_power_stay_inside_capacity() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(245, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    assert!(plan.len as usize <= crate::plan::MAX_PLAN_OPS);
+    // Final EXPREGS[0] is DRegBuf[5] (default 7) after the reset FixCHR.
+    assert_eq!(m.expr0(), 7);
+    // 8 SetChr1 + one deferred FixPRG (4 pwrap) + mwrap mirror = 13.
+    m.set_cmd(0);
+    m.resync_into(&mut plan).unwrap();
+    // FixPRG (4) + FixCHR: 8 SetChr1 + deferred FixPRG (4) + mwrap mirror (1).
+    assert_eq!(plan.len as usize, 17);
+    // A $8001 write with cmd&7=0 calls M245CW twice: each emits SetChr1 plus
+    // FixPRG (4 pwrap) = 10 ops, still below capacity.
+    let mut m2 = Mmc3::new(spec(245, 0)).unwrap();
+    m2.power_into(&mut plan).unwrap();
+    m2.write_into(0x8001, 0x05, 0, &mut plan).unwrap();
+    assert_eq!(plan.len as usize, 10);
+    assert_eq!(m2.expr0(), 5);
+}
+
+#[test]
+fn tks_ppu_event_and_mwrap_mode() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut m = Mmc3::new(spec(118, 0)).unwrap();
+    let mut plan = Plan::new();
+    m.power_into(&mut plan).unwrap();
+    // TKSWRAP during power wrote TKSMIR[0..8]=0; mwrap is GENNOM (no mirror
+    // op from mwrap in FixCHR).
+    assert_eq!(m.tksmir_get(4), 0);
+    // $1000 read: PPUCHRBus=4, mirror = MI_0 + TKSMIR[4] = 2.
+    m.event_into(EVENT_PPU_CHR_READ, 0x1000, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 1);
+    assert_eq!(plan.ops[0].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[0].a, MI_0);
+    // cwrap at A=0x1000 with V=0x80 latches TKSMIR[4]=1 and mirrors MI_0+1.
+    m.tksmir_set(4, 0);
+    m.write_into(0x8000, 0x00, 0, &mut plan).unwrap();
+    m.write_into(0x8001, 0x02, 0, &mut plan).unwrap(); // cmd=0: cwrap(0,DReg0=2)...
+    // Directly exercise the wrap through write 0x8001 with cmd low 3 == 2:
+    m.write_into(0x8000, 0x02, 0, &mut plan).unwrap();
+    m.write_into(0x8001, 0x80, 0, &mut plan).unwrap();
+    assert_eq!(m.tksmir_get(4), 1);
+    let last = (plan.len - 1) as usize;
+    assert_eq!(plan.ops[last].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[last].a, MI_0 + 1);
+    assert_eq!(plan.ops[last - 1].kind, OpKind::SetChr1 as u8);
+    assert_eq!(plan.ops[last - 1].b, 0x00, "TKSWRAP masks the CHR bank to 7 bits");
+    // The PPU read event re-applies the mirror latched for that bank.
+    m.event_into(EVENT_PPU_CHR_READ, 0x1000, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 1);
+    assert_eq!(plan.ops[0].a, MI_0 + 1);
+}
+
+#[test]
+fn m119_tqwrap_and_mother_chr_banks() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+    // 119/TQROM: TQWRAP -> setchr1r((V&0x40)>>2, A, V&0x3F)
+    let mut m119 = Mmc3::new(spec(119, 0)).unwrap();
+    m119.power_into(&mut plan).unwrap();
+    m119.write_into(0x8000, 0x00, 0, &mut plan).unwrap();
+    m119.write_into(0x8001, 0x45, 0, &mut plan).unwrap();
+    assert_eq!(plan.len, 2, "cmd&7==0 calls TQWRAP twice (even/odd)");
+    assert_eq!(plan.ops[0].kind, OpKind::SetChr1r as u8);
+    assert_eq!((plan.ops[0].aux, plan.ops[0].a, plan.ops[0].b), (0x10, 0x0000, 0x04));
+
+    // 76: M76CW only maps A >= 0x1000 with setchr2((A & 0xC00) << 1, V)
+    let mut m76 = Mmc3::new(spec(76, 0)).unwrap();
+    m76.power_into(&mut plan).unwrap();
+    m76.resync_into(&mut plan).unwrap();
+    assert_eq!(plan.len as usize, 4 + 4 + 1);
+    let mut chr2 = plan.ops.iter().filter(|op| op.kind == OpKind::SetChr2 as u8);
+    let first = chr2.next().unwrap();
+    assert_eq!((first.a, first.b), (0, 4), "DRegBuf[2] = 4");
+    assert_eq!(chr2.next().unwrap().a, 0x800);
+
+    // 191/192/194/195 chip selection.
+    for &(code, val, chip, expect_bank) in &[
+        (191u32, 0x80u8, 0x10u32, 0x80u32),
+        (191, 0x06, 0, 0x06),
+        (192, 0x08, 0x10, 0x08),
+        (192, 0x0A, 0x10, 0x0A),
+        (192, 0x0C, 0, 0x0C),
+        (194, 0x00, 0x10, 0x00),
+        (194, 0x02, 0, 0x02),
+        (195, 0x02, 0x10, 0x02),
+        (195, 0x04, 0, 0x04),
+    ] {
+        let mut m = Mmc3::new(spec(code, 0)).unwrap();
+        m.power_into(&mut plan).unwrap();
+        m.write_into(0x8000, 0x00, 0, &mut plan).unwrap();
+        // Reg 0 is the first cwrap of $8001 with cmd&7 == 0: two calls.
+        m.write_into(0x8001, val, 0, &mut plan).unwrap();
+        assert_eq!(plan.ops[0].kind, OpKind::SetChr1r as u8, "board {code} v {val:#x}");
+        assert_eq!((plan.ops[0].aux, plan.ops[0].b), (chip as u8, expect_bank));
+    }
+}
+
+#[test]
+fn reset_semantics_cover_clear_toggle_and_counter() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // 12: clears EXPREGS[0..1], toggles EXPREGS[2], resets the core registers.
+    let mut m12 = Mmc3::new(spec(12, 0)).unwrap();
+    m12.power_into(&mut plan).unwrap();
+    m12.write_into(0x4100, 0x11, 0, &mut plan).unwrap();
+    assert_eq!((m12.expr_at(0), m12.expr_at(1), m12.expr_at(2)), (1, 1, 1));
+    m12.reset_into(&mut plan).unwrap();
+    assert_eq!((m12.expr_at(0), m12.expr_at(1), m12.expr_at(2)), (0, 0, 0));
+    assert_eq!(m12.dreg(3), 5);
+    m12.reset_into(&mut plan).unwrap();
+    assert_eq!(m12.expr_at(2), 1);
+
+    // 37 / 49 / 52 / 114: reset clears the listed EXPREGS bytes.
+    let mut m37 = Mmc3::new(spec(37, 0)).unwrap();
+    m37.power_into(&mut plan).unwrap();
+    m37.write_into(0x6000, 0x06, 0, &mut plan).unwrap();
+    assert_eq!(m37.expr0(), 3);
+    m37.reset_into(&mut plan).unwrap();
+    assert_eq!(m37.expr0(), 0);
+
+    let mut m49 = Mmc3::new(spec(49, 0)).unwrap();
+    m49.power_into(&mut plan).unwrap();
+    m49.write_into(0xA001, 0x80, 0, &mut plan).unwrap();
+    m49.write_into(0x6000, 0x42, 0, &mut plan).unwrap();
+    assert_eq!(m49.expr0(), 0x42);
+    m49.reset_into(&mut plan).unwrap();
+    assert_eq!(m49.expr0(), 0);
+
+    let mut m52 = Mmc3::new(spec(52, 0)).unwrap();
+    m52.power_into(&mut plan).unwrap();
+    m52.write_into(0x6000, 0x80, 0, &mut plan).unwrap();
+    assert_eq!((m52.expr_at(0), m52.expr_at(1)), (0x80, 0x80));
+    m52.reset_into(&mut plan).unwrap();
+    assert_eq!((m52.expr_at(0), m52.expr_at(1)), (0, 0));
+
+    let mut m114 = Mmc3::new(spec(114, 0)).unwrap();
+    m114.power_into(&mut plan).unwrap();
+    m114.write_into(0x5000, 0x5A, 0, &mut plan).unwrap();
+    assert_eq!(m114.expr0(), 0x5A);
+    m114.reset_into(&mut plan).unwrap();
+    assert_eq!(m114.expr0(), 0);
+
+    // 45: clears EXPREGS[0..4] and advances the unsaved counter (5).
+    let mut m45 = Mmc3::new(spec(45, 0)).unwrap();
+    m45.power_into(&mut plan).unwrap();
+    for i in 0..4 {
+        m45.write_into(0x6000, 0x11 * (i as u8 + 1), 0, &mut plan).unwrap();
+    }
+    assert_eq!(m45.expr_at(0), 0x11);
+    assert_eq!(m45.expr_at(5), 0);
+    m45.reset_into(&mut plan).unwrap();
+    for i in 0..5 {
+        assert_eq!(m45.expr_at(i), 0);
+    }
+    assert_eq!(m45.expr_at(5), 1);
+    m45.reset_into(&mut plan).unwrap();
+    assert_eq!(m45.expr_at(5), 2);
+    // 0xFF wraps to 0 before incrementing, then advances to 1.
+    m45.set_expr_at(5, 0xFF);
+    m45.reset_into(&mut plan).unwrap();
+    assert_eq!(m45.expr_at(5), 0);
+    m45.reset_into(&mut plan).unwrap();
+    assert_eq!(m45.expr_at(5), 1);
+
+    // 205: clears EXPREGS[0] and flips the solder-pad bit EXPREGS[1] ^= 2.
+    let mut m205 = Mmc3::new(spec(205, 0)).unwrap();
+    m205.power_into(&mut plan).unwrap();
+    m205.write_into(0x6000, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(m205.expr0(), 1);
+    m205.reset_into(&mut plan).unwrap();
+    assert_eq!((m205.expr_at(0), m205.expr_at(1)), (0, 2));
+    m205.reset_into(&mut plan).unwrap();
+    assert_eq!((m205.expr_at(0), m205.expr_at(1)), (0, 0));
+
+    // GN45: reset clears EXPREGS[0] and the runtime-only EXPREGS[2].
+    let mut gn = Mmc3::new(spec(361, 0)).unwrap();
+    gn.power_into(&mut plan).unwrap();
+    gn.write_into(0x60B0, 0x00, 0, &mut plan).unwrap();
+    assert_eq!((gn.expr0(), gn.expr_at(2)), (0x30, 0x80));
+    gn.reset_into(&mut plan).unwrap();
+    assert_eq!((gn.expr0(), gn.expr_at(2)), (0, 0));
+}

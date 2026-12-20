@@ -281,20 +281,71 @@ mod tests {
             .join("\n")
     }
 
-    /// MMC3 P2: the pilot boards' legacy definitions moved to the bridge and
-    /// no migrated board keeps a C++ sync / power / Cart subclass (G3 shape).
+    /// MMC3 P2/P3/P4: every migrated board's legacy definitions are gone from
+    /// boards/mmc3.cpp (all 41 Init trampolines, wraps and power/reset bodies
+    /// moved to mapper_mmc3_rust.cpp / Rust); mmc3.cpp keeps only the legacy
+    /// kernel and the two external registrations (116 / 199).
     #[test]
     fn p2_migrated_mmc3_legacy_pieces_are_gone() {
         let legacy = read_code_lines("src/boards/mmc3.cpp");
+        for name in [
+            "Mapper4_Init",
+            "Mapper12_Init",
+            "Mapper37_Init",
+            "Mapper44_Init",
+            "Mapper45_Init",
+            "Mapper47_Init",
+            "Mapper49_Init",
+            "Mapper52_Init",
+            "Mapper74_Init",
+            "Mapper76_Init",
+            "Mapper114_Init",
+            "Mapper115_Init",
+            "Mapper119_Init",
+            "Mapper134_Init",
+            "Mapper165_Init",
+            "Mapper191_Init",
+            "Mapper192_Init",
+            "Mapper194_Init",
+            "Mapper195_Init",
+            "Mapper196_Init",
+            "Mapper197_Init",
+            "Mapper198_Init",
+            "Mapper205_Init",
+            "Mapper245_Init",
+            "Mapper249_Init",
+            "Mapper250_Init",
+            "Mapper254_Init",
+            "Mapper406_Init",
+            "GN45_Init",
+            "UNLMaliSB_Init",
+            "TBROM_Init",
+            "TEROM_Init",
+            "TFROM_Init",
+            "TGROM_Init",
+            "TKROM_Init",
+            "TKSROM_Init",
+            "TLROM_Init",
+            "TLSROM_Init",
+            "TQROM_Init",
+            "HKROM_Init",
+        ] {
+            let needle = format!("void {name}(CartInfo");
+            assert!(
+                !legacy.contains(&needle),
+                "src/boards/mmc3.cpp still defines migrated Init: {name}"
+            );
+        }
         for needle in [
-            "void Mapper4_Init(CartInfo *info)",
-            "void Mapper165_Init(CartInfo *info)",
-            "void Mapper134_Init(CartInfo *info)",
             "static void M4Power(",
             "static void M165Power(",
             "static void M134Power(",
             "void Mmc3Cart::",
             "Mapper165Cart::on_power",
+            "static void M12CW(",
+            "static void M45CW(",
+            "static void TKSPPU(",
+            "static void M198PW(",
         ] {
             assert!(
                 !legacy.contains(needle),
@@ -304,11 +355,16 @@ mod tests {
         let bridge = read_code_lines("src/mapper_mmc3_rust.cpp");
         for needle in [
             "void Mapper4_Init(CartInfo* info)",
+            "void Mapper12_Init(CartInfo* info)",
             "void Mapper165_Init(CartInfo* info)",
             "void Mapper134_Init(CartInfo* info)",
-            "MapperEntry{4,",
-            "MapperEntry{165,",
-            "MapperEntry{134,",
+            "void TKSROM_Init(CartInfo* info)",
+            "void HKROM_Init(CartInfo* info)",
+            "MMC3_RUST_ENTRY(kMapper4RustRegister",
+            "MMC3_RUST_ENTRY(kMapper134RustRegister",
+            "MMC3_RUST_ENTRY(kMapper361RustRegister",
+            "MMC3_UNIF_ENTRY(kUnifMaliSbRegister",
+            "MMC3_UNIF_ENTRY(kUnifHkromRegister",
         ] {
             assert!(
                 bridge.contains(needle),
@@ -318,12 +374,100 @@ mod tests {
         let cart_h = read_code_lines("src/boards/mmc3_cart.h");
         assert!(!cart_h.contains("class Mmc3Cart"), "Mmc3Cart class must be gone");
         let variants = read_code_lines("src/boards/mmc3_variants_carts.h");
-        assert!(
-            !variants.contains("Mapper165Cart"),
-            "Mapper165Cart class must be gone"
-        );
+        for cls in [
+            "Mapper12Cart",
+            "Mapper37Cart",
+            "Mapper44Cart",
+            "Mapper45Cart",
+            "Mapper47Cart",
+            "Mapper49Cart",
+            "Mapper52Cart",
+            "Mapper74Cart",
+            "Mapper115Cart",
+            "Mapper118Cart",
+            "Mapper119Cart",
+            "Mapper192Cart",
+            "Mapper194Cart",
+            "Mapper195Cart",
+            "Mapper198Cart",
+            "Mapper205Cart",
+            "Mapper245Cart",
+            "Mapper249Cart",
+            "Mapper250Cart",
+            "Mapper254Cart",
+            "Mapper406Cart",
+            "Mapper76Cart",
+            "Mapper191Cart",
+            "Mapper165Cart",
+        ] {
+            assert!(
+                !variants.contains(cls),
+                "mmc3_variants_carts.h still carries migrated Cart class: {cls}"
+            );
+        }
+        assert!(variants.contains("Mapper116Cart"));
+        assert!(variants.contains("Mapper199Cart"));
     }
 
+    /// MMC3 P3/P4: all 41 Init boards are single-topology Rust boards; the
+    /// legacy kernel survives only for the 28 external .cpp files (G7).
+    #[test]
+    fn p3_mmc3_is_rust_backed_and_the_kernel_serves_28_external_files() {
+        let legacy = read_code_lines("src/boards/mmc3.cpp");
+        for needle in [
+            "void GenMMC3_Init(",
+            "void GenMMC3Power(",
+            "void MMC3RegReset(",
+            "void FixMMC3PRG(",
+            "void FixMMC3CHR(",
+            "DECLFW(MMC3_CMDWrite)",
+            "DECLFW(MMC3_IRQWrite)",
+            "void GenMMC3Restore(",
+            "uint8 m114_perm[8]",
+            "kMapper116Register",
+            "kMapper199Register",
+        ] {
+            assert!(legacy.contains(needle), "legacy mmc3.cpp lost: {needle}");
+        }
+        assert!(
+            !legacy.contains("GenMMC3_Init(info"),
+            "no migrated Init may call the legacy kernel (G7 ①)"
+        );
+        assert!(!legacy.contains("kMapper12Register"));
+        let bridge = read_code_lines("src/mapper_mmc3_rust.cpp");
+        let trampolines = bridge.matches("fceu11::Mmc3RustInit(info, ").count();
+        assert_eq!(trampolines, 41, "41 MMC3 Init trampolines in the bridge");
+        for needle in ["setprg", "setchr", "setmirror"] {
+            assert!(
+                !bridge.contains(needle),
+                "the MMC3 bridge must not contain mapping calls: {needle}"
+            );
+        }
+        // G7 ②: the legacy kernel's caller count is exactly the 28 external
+        // .cpp files documented in plan §A.2 (mmc3.cpp itself excluded).
+        let root = repo_root();
+        let tokens = [
+            "GenMMC3_Init", "GenMMC3Power", "MMC3RegReset", "FixMMC3PRG",
+            "FixMMC3CHR", "MMC3_CMDWrite", "MMC3_IRQWrite", "KT008HackWrite",
+            "pwrap", "cwrap", "mwrap",
+        ];
+        let mut callers: Vec<String> = cpp_sources()
+            .into_iter()
+            .filter(|rel| rel != "src/boards/mmc3.cpp")
+            .filter(|rel| {
+                let text = std::fs::read_to_string(root.join(rel)).unwrap_or_default();
+                let code = strip_cpp_comments(&text);
+                tokens.iter().any(|t| word_hits(&code, t) > 0)
+            })
+            .collect();
+        callers.sort();
+        assert_eq!(
+            callers.len(),
+            28,
+            "legacy MMC3 kernel callers must be the 28 external files: {callers:?}"
+        );
+        assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
+    }
     /// G12 ②: the legacy mmc3.cpp statics alias the Rust process cells.
     #[test]
     fn p2_process_cells_are_aliased_in_legacy_mmc3() {

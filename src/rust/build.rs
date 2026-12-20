@@ -309,6 +309,35 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_IRQ_WRITE 24\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_KT008_WRITE 25\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M134_WRITE 26\n");
+    // P3/P4: one frozen id per remaining legacy MMC3 write/read handler.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M12_WRITE 27\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M37_WRITE 28\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M44_WRITE 29\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M45_WRITE 30\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M47_WRITE 31\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M49_WRITE 32\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M52_WRITE 33\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M114_WRITE 34\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M114_EX_WRITE 35\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M115_WRITE 36\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M196_WRITE 37\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M196_WRITE_LO 38\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_UNLMALISB_WRITE 39\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M205_WRITE 40\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_GN45_WRITE0 41\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_GN45_WRITE1 42\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M249_WRITE 43\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M250_WRITE 44\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M250_IRQ_WRITE 45\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M254_WRITE 46\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M406_CMD_WRITE 47\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M406_IRQ_WRITE 48\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_MMC6_WRITE 49\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M12_READ 50\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M45_READ 51\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M115_READ 52\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M254_WRAM_READ 53\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_MMC6_READ 54\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 5\n");
     // P1-d events and hook variant ids.

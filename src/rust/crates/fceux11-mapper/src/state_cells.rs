@@ -61,6 +61,11 @@ pub enum CellError {
 struct OwnedCell {
     buf: Box<[u8]>,
     tag: &'static [u8],
+    /// Length exposed to C++ (`MapperCell::len` / `AddExState`).  The backing
+    /// buffer may be larger: MMC3 boards expose only the legacy `AddExState`
+    /// byte count for `EXPR` (1/2/3/4/5) while the C++ read handlers and the
+    /// Rust state machine address the full 8-byte `EXPREGS` register file.
+    exposed_len: usize,
 }
 
 /// A bounded, order-preserving table of shared state cells.
@@ -93,15 +98,36 @@ impl StateCells {
     /// The address stays valid until the `StateCells` is dropped; adding more
     /// cells never moves an existing cell's bytes.
     pub fn add(&mut self, tag: &'static [u8], len: usize) -> Result<*mut u8, CellError> {
-        if len == 0 || tag.last().copied() != Some(0) {
+        self.add_view(tag, len, len)
+    }
+
+    /// Add a cell whose exposed length (`len`, what C++ registers with
+    /// `AddExState`) is smaller than its backing capacity.
+    ///
+    /// `len` is the savestate chunk length and the value reported by
+    /// `build_ffi`; `capacity` is how many bytes the cell owns (always >= len)
+    /// so a C++ read handler can address bytes past the saved prefix (MMC3's
+    /// `EXPREGS[2]`/`[5]`, which legacy never saves but keeps in the same
+    /// global array).
+    pub fn add_view(
+        &mut self,
+        tag: &'static [u8],
+        len: usize,
+        capacity: usize,
+    ) -> Result<*mut u8, CellError> {
+        if len == 0 || capacity < len || tag.last().copied() != Some(0) {
             return Err(CellError::BadCell);
         }
         if self.cells.len() >= MAX_CELLS {
             return Err(CellError::TooManyCells);
         }
-        let mut buf = vec![0u8; len].into_boxed_slice();
+        let mut buf = vec![0u8; capacity].into_boxed_slice();
         let ptr = buf.as_mut_ptr();
-        self.cells.push(OwnedCell { buf, tag });
+        self.cells.push(OwnedCell {
+            buf,
+            tag,
+            exposed_len: len,
+        });
         Ok(ptr)
     }
 
@@ -114,6 +140,11 @@ impl StateCells {
 
     /// Length of cell `index`, if it exists.
     pub fn len_at(&self, index: usize) -> Option<u32> {
+        self.cells.get(index).map(|c| c.exposed_len as u32)
+    }
+
+    /// Backing capacity of cell `index` (>= `len_at`).
+    pub fn capacity_at(&self, index: usize) -> Option<u32> {
         self.cells.get(index).map(|c| c.buf.len() as u32)
     }
 
@@ -131,7 +162,7 @@ impl StateCells {
             .iter()
             .map(|c| MapperCell {
                 ptr: c.buf.as_ptr() as *mut u8,
-                len: c.buf.len() as u32,
+                len: c.exposed_len as u32,
                 _pad: 0,
                 tag: c.tag.as_ptr() as *const c_char,
             })

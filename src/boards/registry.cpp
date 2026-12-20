@@ -32,14 +32,12 @@
 #include <cstring>
 #include <vector>
 
-// v1.8 Masonry Phase E.1 followup: include the full header for
-// Mapper406Cart to avoid std::unique_ptr conversion errors.  The
-// forward declaration is insufficient because std::unique_ptr<Mapper>
-// cannot implicitly convert from std::unique_ptr<Mapper406Cart> without
-// the complete type at the lambda's call site.
-#include "boards/mmc3_variants_carts.h"  // Mapper406Cart full type
+// MMC3 P3: mapper 406 is Rust-backed; its fallback factory needs the full
+// Mmc3RustCart type (std::unique_ptr<Mapper> conversion at the lambda's call
+// site), so include the bridge header.
+#include "../mapper_mmc3_rust.h"  // MMC3 P3: Mmc3RustCart full type
 struct CartInfo;
-void Mapper406_Init(CartInfo* info);  // defined in mmc3.cpp (global namespace)
+void Mapper406_Init(CartInfo* info);  // defined in mapper_mmc3_rust.cpp
 
 namespace fceu11 {
 
@@ -129,7 +127,7 @@ const MapperEntry* find_mapper(uint32_t number) noexcept {
             done = true;
             std::function<std::unique_ptr<Mapper>(Bus&)> factory_fn =
                 [](Bus& bus) -> std::unique_ptr<Mapper> {
-                    return std::make_unique<Mapper406Cart>(bus);
+                    return std::make_unique<Mmc3RustCart>(bus);
                 };
             MapperEntry fallback_entry;
             fallback_entry.mapper_number = 406;

@@ -18,9 +18,67 @@
 #include "boards/registry.h"
 #include "boards/mmc3.h"
 #include "bus.h"                    // g_bus.prg_size/chr_ptr (P2 mapper-4/165 probes)
+#include "emufile.h"     // EMUFILE_MEMORY (A2/A-1 savestate cell observation)
+#include "state.h"       // FCEUSS_SaveMS
+#include <cstddef>       // std::byte
 
 extern CartInfo iNESCart;     // defined in src/ines.cpp
 extern BMAPPINGLocal bmap[];  // defined in src/ines_bmap.h / src/ines.cpp
+
+
+// P3 state observation: read a 4-byte-tagged savestate chunk. Rust-backed
+// MMC3 boards keep EXPREGS / MMC3_cmd / DRegBuf in Rust-owned ex-state cells;
+// a level-0 savestate dump stores each chunk as [tag][u32 LE size][payload]
+// verbatim, so the test can observe the board's own state bytes without
+// touching legacy C++ globals.
+static bool read_state_chunk(const char tag[4], std::vector<uint8_t>& out) {
+    out.clear();
+    std::vector<std::byte> buf;
+    EMUFILE_MEMORY f(&buf);
+    if (!FCEUSS_SaveMS(&f, 0)) return false;
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(buf.data());
+    const size_t n = buf.size();
+    int hits = 0;
+    for (size_t i = 0; i + 8 <= n; ++i) {
+        if (std::memcmp(p + i, tag, 4) != 0) continue;
+        const uint32_t size = static_cast<uint32_t>(p[i + 4]) |
+                              (static_cast<uint32_t>(p[i + 5]) << 8) |
+                              (static_cast<uint32_t>(p[i + 6]) << 16) |
+                              (static_cast<uint32_t>(p[i + 7]) << 24);
+        if (size > (1u << 20) || i + 8 + size > n) continue;
+        if (++hits > 1) return false;
+        out.assign(p + i + 8, p + i + 8 + size);
+    }
+    return hits == 1;
+}
+
+static bool read_chunk_byte(const char tag[4], uint32_t index, uint8_t* out) {
+    std::vector<uint8_t> chunk;
+    if (!read_state_chunk(tag, chunk) || index >= chunk.size()) return false;
+    *out = chunk[index];
+    return true;
+}
+
+static bool read_expr_byte(uint32_t index, uint8_t* out) {
+    return read_chunk_byte("EXPR", index, out);
+}
+
+// Decodes mapper 45's runtime-only EXPREGS[5] counter through M45Read:
+// for counter c, reading $5000 | (1<<k) returns DB|1 iff k <= c+4, so the
+// number of set bits over k=4..11 is c+1. The open-bus latch is poisoned to
+// 0 before every probe.
+static bool read_m45_counter_via_bus(uint8_t* out) {
+    int ones = 0;
+    for (int k = 4; k <= 11; ++k) {
+        X6502_DMW(0x4020, 0x00);
+        const uint8_t v = X6502_DMR(static_cast<uint32>(0x5000 | (1u << k)));
+        if ((v & 1) != 0) ++ones;
+    }
+    if (ones == 0) return false;
+    *out = static_cast<uint8_t>(ones - 1);
+    return true;
+}
+
 
 struct MapperTestCase {
     const char* filename;
@@ -294,11 +352,11 @@ static bool check_effective_mapper_rule() {
 
 static const uint32_t kUnregisteredBoardPowerMappers[] = {
     153, 154, 155, 157, 159, 171,
-    178, 196, 197, 207, 208, 209,
+    178, 207, 208, 209,
     211, 215, 216, 218, 219, 220, 221, 222, 225, 226,
     228, 230, 232, 233, 234, 235, 238, 243,
     244, 246, 252, 253, 255, 256, 257, 258, 259, 260, 268, 342, 354,
-    361, 366, 470, 547,
+    470, 547,
 };
 
 static bool mapper_in_a1_list(uint32_t n) {
@@ -758,11 +816,6 @@ static bool check_a2_case(const A2Case& c, const std::filesystem::path& dir) {
         return false;
     }
 
-    // Poison the boards' register files BEFORE the load.  The board's own
-    // power function is the only thing that resets them, so a board whose
-    // power did not run keeps the poison.
-    for (int i = 0; i < 8; ++i) EXPREGS[i] = kA2Poison;
-
     FCEUGI* gi = fceu11::LoadGame(rom.string().c_str(), 1, true);
     if (!gi) {
         printf("FAIL: the mapper %u ROM did not load\n", c.mapper);
@@ -778,10 +831,27 @@ static bool check_a2_case(const A2Case& c, const std::filesystem::path& dir) {
     switch (c.probe) {
     case A2Probe::EXPR_ZERO:
     case A2Probe::EXPR_VALUE: {
-        const uint8_t got = EXPREGS[c.expr_index];
+        uint8_t got = 0;
+        bool got_ok = false;
+        if (c.mapper == 12 && c.expr_index == 2) {
+            // Mapper 12's EXPREGS[2] is outside its 2-byte EXPR chunk; the
+            // board's own M12Read handler exposes it at $4100-$5FFF.
+            X6502_DMW(0x4020, 0x00);
+            got = X6502_DMR(0x4100);
+            got_ok = true;
+        } else if (c.mapper == 45 && c.expr_index == 5) {
+            got_ok = read_m45_counter_via_bus(&got);
+        } else {
+            got_ok = read_expr_byte(c.expr_index, &got);
+        }
         printf("      EXPREGS[%u] = 0x%02X (expected 0x%02X)\n",
                c.expr_index, got, c.expr_expect);
-        if (got != c.expr_expect) {
+        if (!got_ok) {
+            printf("FAIL: mapper %u: cannot observe EXPREGS[%u] through the "
+                   "Rust-owned EXPR chunk / board read handler\n",
+                   c.mapper, c.expr_index);
+            ok = false;
+        } else if (got != c.expr_expect) {
             printf("FAIL: mapper %u: EXPREGS[%u] is 0x%02X, expected 0x%02X -- "
                    "the board's own power function did not run\n",
                    c.mapper, c.expr_index, got, c.expr_expect);
@@ -791,11 +861,16 @@ static bool check_a2_case(const A2Case& c, const std::filesystem::path& dir) {
     }
     case A2Probe::WRITE_EXPR: {
         X6502_DMW(c.addr, c.value);
-        const uint8_t got = EXPREGS[c.expr_index];
+        uint8_t got = 0;
+        const bool got_ok = read_expr_byte(c.expr_index, &got);
         printf("      write $%04X <- 0x%02X => EXPREGS[%u] = 0x%02X "
                "(expected 0x%02X)\n",
                c.addr, c.value, c.expr_index, got, c.expr_expect);
-        if (got != c.expr_expect) {
+        if (!got_ok) {
+            printf("FAIL: mapper %u: cannot read EXPREGS[%u] from the EXPR chunk\n",
+                   c.mapper, c.expr_index);
+            ok = false;
+        } else if (got != c.expr_expect) {
             printf("FAIL: mapper %u: the write to $%04X did not reach the "
                    "board's handler (EXPREGS[%u] is 0x%02X, expected 0x%02X)\n",
                    c.mapper, c.addr, c.expr_index, got, c.expr_expect);
@@ -805,22 +880,31 @@ static bool check_a2_case(const A2Case& c, const std::filesystem::path& dir) {
     }
     case A2Probe::WRITE_REGS: {
         X6502_DMW(c.addr, c.value);
-        // The board's handler must have mangled the address / the value:
-        // MMC3_cmd carries the mangled result, DRegBuf the bank register.
-        const uint8_t cmd = MMC3_cmd;
-        const uint8_t dreg = (c.dreg_index == 0xFF) ? 0x00 : DRegBuf[c.dreg_index];
+        uint8_t cmd = 0;
+        const bool cmd_ok = read_chunk_byte("CMD", 0, &cmd);
+        uint8_t dreg = 0;
+        bool dreg_ok = true;
+        if (c.dreg_index != 0xFF) {
+            dreg_ok = read_chunk_byte("REGS", c.dreg_index, &dreg);
+        }
         printf("      write $%04X <- 0x%02X => MMC3_cmd=0x%02X DRegBuf[%u]=0x%02X\n",
                c.addr, c.value, cmd, c.dreg_index, dreg);
-        if (cmd != c.expr_expect) {
-            printf("FAIL: mapper %u: MMC3_cmd is 0x%02X, expected 0x%02X -- "
-                   "the write did not reach the board's handler\n",
-                   c.mapper, cmd, c.expr_expect);
+        if (!cmd_ok || !dreg_ok) {
+            printf("FAIL: mapper %u: cannot read CMD/REGS from the Rust state chunks\n",
+                   c.mapper);
             ok = false;
-        }
-        if (c.dreg_index != 0xFF && dreg != c.dreg_expect) {
-            printf("FAIL: mapper %u: DRegBuf[%u] is 0x%02X, expected 0x%02X\n",
-                   c.mapper, c.dreg_index, dreg, c.dreg_expect);
-            ok = false;
+        } else {
+            if (cmd != c.expr_expect) {
+                printf("FAIL: mapper %u: MMC3_cmd is 0x%02X, expected 0x%02X -- "
+                       "the write did not reach the board's handler\n",
+                       c.mapper, cmd, c.expr_expect);
+                ok = false;
+            }
+            if (c.dreg_index != 0xFF && dreg != c.dreg_expect) {
+                printf("FAIL: mapper %u: DRegBuf[%u] is 0x%02X, expected 0x%02X\n",
+                       c.mapper, c.dreg_index, dreg, c.dreg_expect);
+                ok = false;
+            }
         }
         break;
     }
@@ -840,21 +924,20 @@ static bool check_a2_case(const A2Case& c, const std::filesystem::path& dir) {
     case A2Probe::WRAM_WINDOW: {
         const bool rd_ok = (GetReadHandler(0x5000) == &CartBR);
         const bool wr_ok = (GetWriteHandler(0x5000) == &CartBW);
-        X6502_DMW(0x5000, 0x5A);   // into the board's WRAM window
-        X6502_DMW(0x4020, 0x00);   // poison the open-bus data latch
+        X6502_DMW(0x5000, 0x5A);
+        X6502_DMW(0x4020, 0x00);
         const uint8_t rb = X6502_DMR(0x5000);
         printf("      $5000 read handler == CartBR: %d, write handler == "
-               "CartBW: %d, WRAM readback = 0x%02X\n",
+               "CartBW: %d, WRAM[0x5000] readback = 0x%02X\n",
                rd_ok ? 1 : 0, wr_ok ? 1 : 0, rb);
         if (!rd_ok || !wr_ok) {
-            printf("FAIL: mapper %u: the board's CartBR/CartBW handlers are "
-                   "not installed at $5000 -- the board's power function did "
-                   "not run\n", c.mapper);
+            printf("FAIL: mapper %u: the $5000 WRAM window handlers are missing "
+                   "-- the board's power function did not run\n", c.mapper);
             ok = false;
         }
         if (rb != 0x5A) {
-            printf("FAIL: mapper %u: $5000 is not the board's WRAM window "
-                   "(readback 0x%02X, expected 0x5A)\n", c.mapper, rb);
+            printf("FAIL: mapper %u: $5000 readback is 0x%02X, expected 0x5A\n",
+                   c.mapper, rb);
             ok = false;
         }
         break;
@@ -898,28 +981,43 @@ static bool check_mapper45_window(const std::filesystem::path& dir) {
         return false;
     }
     bool ok = true;
-    // The board's power function resets EXPREGS[0..5].
-    for (int i = 0; i < 6; ++i) {
-        if (EXPREGS[i] != 0) {
-            printf("FAIL: mapper 45: EXPREGS[%d] is 0x%02X, expected 0\n",
-                   i, EXPREGS[i]);
-            ok = false;
+    // The board's power function resets EXPREGS[0..4] (the 5-byte EXPR chunk).
+    std::vector<uint8_t> expr;
+    if (!read_state_chunk("EXPR", expr) || expr.size() < 5) {
+        printf("FAIL: mapper 45: the EXPR state chunk is missing or too short\n");
+        ok = false;
+    } else {
+        for (int i = 0; i < 5; ++i) {
+            if (expr[i] != 0) {
+                printf("FAIL: mapper 45: EXPREGS[%d] is 0x%02X, expected 0\n",
+                       i, expr[i]);
+                ok = false;
+            }
         }
     }
     // A write to $5000 must NOT reach the board's handler (that would be the
-    // negative-index WRAM write).
+    // negative-index WRAM write). $5000 is the generic KT008 window.
     X6502_DMW(0x5000, 0x5A);
-    if (EXPREGS[0] != 0) {
+    expr.clear();
+    if (!read_state_chunk("EXPR", expr) || expr.size() < 5) {
+        printf("FAIL: mapper 45: cannot read EXPR after the $5000 write\n");
+        ok = false;
+    } else if (expr[0] != 0) {
         printf("FAIL: mapper 45: a write to $5000 reached the board's handler "
                "(EXPREGS[0] = 0x%02X) -- the write window must start at $6000\n",
-               EXPREGS[0]);
+               expr[0]);
         ok = false;
     }
-    // ... and a write to $6000 must reach it.
+    // ... and a write to $6000 must reach it (the rotating register write
+    // lands in EXPREGS[0] first).
     X6502_DMW(0x6000, 0x5A);
-    if (EXPREGS[0] != 0x5A) {
+    expr.clear();
+    if (!read_state_chunk("EXPR", expr) || expr.size() < 5) {
+        printf("FAIL: mapper 45: cannot read EXPR after the $6000 write\n");
+        ok = false;
+    } else if (expr[0] != 0x5A) {
         printf("FAIL: mapper 45: a write to $6000 did not reach the board's "
-               "handler (EXPREGS[0] = 0x%02X, expected 0x5A)\n", EXPREGS[0]);
+               "handler (EXPREGS[0] = 0x%02X, expected 0x5A)\n", expr[0]);
         ok = false;
     }
     // The window identity: $5000 and $6000 have different write handlers.
@@ -933,6 +1031,7 @@ static bool check_mapper45_window(const std::filesystem::path& dir) {
     fceu11::CloseGame();
     return ok;
 }
+
 
 // ==================== A-1 (2026-11-18 plan §二 A-1): MMC3-family board reset wiring ====================
 //
@@ -1030,144 +1129,237 @@ static bool load_a1_rom(uint32_t mapper, const std::filesystem::path& dir) {
     return true;
 }
 
-// Asserts the full 8-byte EXPREGS footprint against `expect` and prints the
-// actual values under `tag`.
-static bool a1_expect_expregs(uint32_t mapper, const char* tag,
-                              const uint8_t expect[8]) {
-    printf("      %s EXPREGS =", tag);
-    for (int i = 0; i < 8; ++i) printf(" %02X", EXPREGS[i]);
-    printf("\n");
-    bool ok = true;
-    for (int i = 0; i < 8; ++i) {
-        if (EXPREGS[i] != expect[i]) {
-            printf("FAIL: mapper %u: %s EXPREGS[%d] is 0x%02X, expected "
-                   "0x%02X\n", mapper, tag, i, EXPREGS[i], expect[i]);
-            ok = false;
-        }
-    }
-    return ok;
-}
+// P3: the Rust-backed boards keep EXPREGS in the Rust-owned EXPR cell
+// (exposed length = legacy AddExState length, backing capacity 8). The A-1
+// locks observe those cells through a savestate dump (EMUFILE_MEMORY level 0
+// stores the chunks verbatim), and observe the unsaved EXPREGS[2]/[5] bytes
+// through the board's own read handler (M12Read at $4100, M45Read at $5000).
+// The pre-reset state is produced by the board's normal runtime write
+// handlers rather than by writing legacy C++ globals (which Rust no longer
+// reads).
 
-// 37/49/52/114: one reset must zero EXPREGS[0..zeroed) and leave the rest
-// of the register file alone (the exact upstream footprint).
 static bool check_a1_reset_clears(const A1ClearCase& c,
                                   const std::filesystem::path& dir) {
     if (!load_a1_rom(c.mapper, dir)) return false;
-    for (int i = 0; i < 8; ++i) EXPREGS[i] = kA1Poison;
-    fceu11::ResetNES();
-    uint8_t expect[8];
-    for (int i = 0; i < 8; ++i)
-        expect[i] = kA1Poison;
-    for (int i = 0; i < c.zeroed; ++i)
-        expect[i] = 0x00;
-    char tag[64];
-    snprintf(tag, sizeof(tag), "after 1 reset (%s):", c.reset_fn);
-    const bool ok = a1_expect_expregs(c.mapper, tag, expect);
-    fceu11::CloseGame();
-    return ok;
-}
-
-// Mapper 12: the reset toggles the language bit EXPREGS[2] (^= 1) and
-// clears EXPREGS[0..1].  Two resets are needed to observe the toggle in
-// both directions (one reset cannot tell ^=1 from =1).  EXPREGS[2] is
-// poisoned with 0 BEFORE the resets -- poisoning it with kA1Poison and
-// asserting the two-reset result would be vacuous (0xA5 ^ 1 ^ 1 == 0xA5:
-// the poison would come back on its own).
-static bool check_a1_mapper12_reset(const std::filesystem::path& dir) {
-    if (!load_a1_rom(12, dir)) return false;
-    for (int i = 0; i < 8; ++i) EXPREGS[i] = kA1Poison;
-    EXPREGS[2] = 0x00;
-
     bool ok = true;
-    fceu11::ResetNES();
-    const uint8_t after1[8] = { 0x00, 0x00, 0x01,
-                                kA1Poison, kA1Poison, kA1Poison, kA1Poison, kA1Poison };
-    ok = a1_expect_expregs(12, "after reset 1 (M12Reset):", after1) && ok;
-    fceu11::ResetNES();
-    const uint8_t after2[8] = { 0x00, 0x00, 0x00,
-                                kA1Poison, kA1Poison, kA1Poison, kA1Poison, kA1Poison };
-    ok = a1_expect_expregs(12, "after reset 2 (toggle back):", after2) && ok;
-    fceu11::CloseGame();
-    return ok;
-}
-
-// Mapper 45: the reset zeroes EXPREGS[0..4] and advances the multi-cart
-// lock counter EXPREGS[5] once per reset (++ then &7).  The counter is
-// poisoned with 0xFF so the wrap leg (0xFF + 1 -> 0) is on the first reset
-// and the increment leg (0 -> 1) on the second.
-static bool check_a1_mapper45_reset(const std::filesystem::path& dir) {
-    if (!load_a1_rom(45, dir)) return false;
-    for (int i = 0; i < 8; ++i) EXPREGS[i] = kA1Poison;
-    EXPREGS[5] = 0xFF;
-
-    bool ok = true;
-    fceu11::ResetNES();
-    const uint8_t after1[8] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                                kA1Poison, kA1Poison };
-    ok = a1_expect_expregs(45, "after reset 1 (M45Reset, 0xFF wraps to 0):", after1) && ok;
-    fceu11::ResetNES();
-    const uint8_t after2[8] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-                                kA1Poison, kA1Poison };
-    ok = a1_expect_expregs(45, "after reset 2 (counter advances to 1):", after2) && ok;
-    fceu11::CloseGame();
-    return ok;
-}
-
-// Mapper 205: the reset zeroes EXPREGS[0] and flips the solder-pad bit
-// EXPREGS[1] bit 1 (^= 2).  EXPREGS[1] is poisoned with 0 before the resets
-// (same vacuity argument as mapper 12's language bit) so the two-reset
-// sequence is 0 -> 2 -> 0.
-static bool check_a1_mapper205_reset(const std::filesystem::path& dir) {
-    if (!load_a1_rom(205, dir)) return false;
-    for (int i = 0; i < 8; ++i) EXPREGS[i] = kA1Poison;
-    EXPREGS[1] = 0x00;
-
-    bool ok = true;
-    fceu11::ResetNES();
-    const uint8_t after1[8] = { 0x00, 0x02,
-                                kA1Poison, kA1Poison, kA1Poison, kA1Poison, kA1Poison, kA1Poison };
-    ok = a1_expect_expregs(205, "after reset 1 (M205Reset):", after1) && ok;
-    fceu11::ResetNES();
-    const uint8_t after2[8] = { 0x00, 0x00,
-                                kA1Poison, kA1Poison, kA1Poison, kA1Poison, kA1Poison, kA1Poison };
-    ok = a1_expect_expregs(205, "after reset 2 (toggle back):", after2) && ok;
-    fceu11::CloseGame();
-    return ok;
-}
-
-// The control legs pin the seven-number list.  Plain MMC3 (mapper 4 -- the
-// Mmc3Cart override calls MMC3RegReset only) and the six boards WITHOUT a
-// board reset function (74/118/119/191/192/194) must KEEP the poison:
-// MMC3RegReset never touches EXPREGS, and neither does the base-class
-// on_reset those six use.
-static bool check_a1_no_reset_controls(const std::filesystem::path& dir) {
-    bool ok = true;
-    FCEUGI* gi = fceu11::LoadGame("fixtures/mapper_mmc3.nes", 1, true);
-    if (!gi) {
-        printf("FAIL: the plain MMC3 fixture did not load\n");
+    switch (c.mapper) {
+    case 37: X6502_DMW(0x6000, 0x06); break;       // EXPREGS[0] = 3
+    case 49: X6502_DMW(0xA001, 0x80); X6502_DMW(0x6000, 0x42); break;
+    case 52: X6502_DMW(0x6000, 0x80); break;       // EXPREGS[0]=0x80,[1]=0x80
+    case 114: X6502_DMW(0x5000, 0x5A); break;      // EXPREGS[0] = 0x5A
+    default: break;
+    }
+    std::vector<uint8_t> before;
+    if (!read_state_chunk("EXPR", before) ||
+        before.size() < static_cast<size_t>(c.zeroed)) {
+        printf("FAIL: mapper %u: cannot read the EXPR chunk before reset\n",
+               c.mapper);
+        fceu11::CloseGame();
         return false;
     }
-    for (int i = 0; i < 8; ++i) EXPREGS[i] = kA1Poison;
+    bool before_ok = true;
+    if (c.mapper == 37) before_ok = (before[0] == 0x03);
+    if (c.mapper == 49) before_ok = (before[0] == 0x42);
+    if (c.mapper == 52) before_ok = (before[0] == 0x80 && before[1] == 0x80);
+    if (c.mapper == 114) before_ok = (before[0] == 0x5A);
+    if (!before_ok) {
+        printf("FAIL: mapper %u: the write handler did not seed EXPREGS (%s)\n",
+               c.mapper, c.reset_fn);
+        ok = false;
+    }
     fceu11::ResetNES();
-    const uint8_t keep[8] = { kA1Poison, kA1Poison, kA1Poison, kA1Poison,
-                              kA1Poison, kA1Poison, kA1Poison, kA1Poison };
-    ok = a1_expect_expregs(4, "after 1 reset (poison must survive):", keep) && ok;
+    std::vector<uint8_t> after;
+    if (!read_state_chunk("EXPR", after) ||
+        after.size() < static_cast<size_t>(c.zeroed)) {
+        printf("FAIL: mapper %u: cannot read the EXPR chunk after reset\n",
+               c.mapper);
+        fceu11::CloseGame();
+        return false;
+    }
+    printf("      after 1 reset (%s): EXPREGS =", c.reset_fn);
+    for (int i = 0; i < 8; ++i) {
+        if (i < static_cast<int>(after.size())) printf(" %02X", after[i]);
+        else printf(" --");
+    }
+    printf("\n");
+    for (int i = 0; i < c.zeroed; ++i) {
+        if (after[i] != 0x00) {
+            printf("FAIL: mapper %u: %s EXPREGS[%d] is 0x%02X, expected 0x00\n",
+                   c.mapper, c.reset_fn, i, after[i]);
+            ok = false;
+        }
+    }
     fceu11::CloseGame();
+    return ok;
+}
 
-    // The six boards whose Init never sets info->Reset: they run the base
-    // class's on_reset, and the poison must survive it too.
-    static const uint32_t kNoResetMappers[] = { 74, 118, 119, 191, 192, 194 };
-    for (uint32_t mapper : kNoResetMappers) {
-        if (!load_a1_rom(mapper, dir)) return false;
-        for (int i = 0; i < 8; ++i) EXPREGS[i] = kA1Poison;
+// Mapper 12: power sets EXPREGS[2]=1; M12Reset toggles it (^= 1) and clears
+// EXPREGS[0..1]. EXPREGS[2] is observed through the M12Read handler at $4100.
+static bool check_a1_mapper12_reset(const std::filesystem::path& dir) {
+    if (!load_a1_rom(12, dir)) return false;
+    bool ok = true;
+    X6502_DMW(0x4100, 0x11);  // EXPREGS[0]=1, EXPREGS[1]=1
+    std::vector<uint8_t> chunk;
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 2 ||
+        chunk[0] != 1 || chunk[1] != 1) {
+        printf("FAIL: mapper 12: the $4100 write did not seed EXPREGS[0..1]\n");
+        ok = false;
+    }
+    X6502_DMW(0x4020, 0x00);
+    if (X6502_DMR(0x4100) != 0x01) {
+        printf("FAIL: mapper 12: after power EXPREGS[2] is not 1\n");
+        ok = false;
+    }
+    fceu11::ResetNES();
+    X6502_DMW(0x4020, 0x00);
+    if (X6502_DMR(0x4100) != 0x00) {
+        printf("FAIL: mapper 12: after reset 1 EXPREGS[2] is not 0 (toggle)\n");
+        ok = false;
+    }
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 2 ||
+        chunk[0] != 0 || chunk[1] != 0) {
+        printf("FAIL: mapper 12: M12Reset did not clear EXPREGS[0..1]\n");
+        ok = false;
+    }
+    fceu11::ResetNES();
+    X6502_DMW(0x4020, 0x00);
+    if (X6502_DMR(0x4100) != 0x01) {
+        printf("FAIL: mapper 12: after reset 2 EXPREGS[2] is not 1 (toggle back)\n");
+        ok = false;
+    }
+    printf("      mapper 12 language-bit toggle: 1 -> 0 -> 1\n");
+    fceu11::CloseGame();
+    return ok;
+}
+
+// Mapper 45: M45Reset zeroes EXPREGS[0..4] and advances the unsaved
+// EXPREGS[5] lock counter ((x+1)&7). The counter is decoded with M45Read:
+// for counter c, reading $5000 | (1<<k) returns DB|1 iff k <= c+4, so the
+// count of set bits over k=4..11 is c+1.
+static bool check_a1_mapper45_reset(const std::filesystem::path& dir) {
+    if (!load_a1_rom(45, dir)) return false;
+    bool ok = true;
+    std::vector<uint8_t> chunk;
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 5) {
+        printf("FAIL: mapper 45: cannot read the 5-byte EXPR chunk\n");
+        fceu11::CloseGame();
+        return false;
+    }
+    uint8_t ctr = 0xFF;
+    if (!read_m45_counter_via_bus(&ctr) || ctr != 0) {
+        printf("FAIL: mapper 45: after power the lock counter is %u, expected 0\n",
+               ctr);
+        ok = false;
+    }
+    for (int i = 0; i < 4; ++i) {
+        X6502_DMW(0x6000, static_cast<uint8_t>(0x11 * (i + 1)));
+    }
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 5 ||
+        chunk[0] != 0x11 || chunk[1] != 0x22 || chunk[2] != 0x33 ||
+        chunk[3] != 0x44) {
+        printf("FAIL: mapper 45: the rotating write handler did not fill EXPREGS[0..3]\n");
+        ok = false;
+    }
+    fceu11::ResetNES();
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 5) {
+        printf("FAIL: mapper 45: cannot read EXPR after reset 1\n");
+        ok = false;
+    } else {
+        for (int i = 0; i < 5; ++i) {
+            if (chunk[i] != 0) {
+                printf("FAIL: mapper 45: M45Reset left EXPREGS[%d] = 0x%02X\n",
+                       i, chunk[i]);
+                ok = false;
+            }
+        }
+    }
+    ctr = 0xFF;
+    if (!read_m45_counter_via_bus(&ctr) || ctr != 1) {
+        printf("FAIL: mapper 45: after reset 1 lock counter is %u, expected 1\n", ctr);
+        ok = false;
+    }
+    fceu11::ResetNES();
+    ctr = 0xFF;
+    if (!read_m45_counter_via_bus(&ctr) || ctr != 2) {
+        printf("FAIL: mapper 45: after reset 2 lock counter is %u, expected 2\n", ctr);
+        ok = false;
+    }
+    printf("      mapper 45 reset: EXPREGS[0..4] zeroed, counter 0 -> 1 -> 2\n");
+    fceu11::CloseGame();
+    return ok;
+}
+
+// Mapper 205: power leaves EXPREGS[0..1]=0; M205Reset zeroes EXPREGS[0] and
+// flips the solder-pad bit EXPREGS[1] (^= 2): 0 -> 2 -> 0.
+static bool check_a1_mapper205_reset(const std::filesystem::path& dir) {
+    if (!load_a1_rom(205, dir)) return false;
+    bool ok = true;
+    std::vector<uint8_t> chunk;
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 2 ||
+        chunk[0] != 0 || chunk[1] != 0) {
+        printf("FAIL: mapper 205: after power EXPREGS[0..1] must be 0,0\n");
+        ok = false;
+    }
+    fceu11::ResetNES();
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 2 ||
+        chunk[0] != 0 || chunk[1] != 0x02) {
+        printf("FAIL: mapper 205: after reset 1 EXPREGS[0..1] must be 0,2\n");
+        ok = false;
+    }
+    fceu11::ResetNES();
+    if (!read_state_chunk("EXPR", chunk) || chunk.size() < 2 ||
+        chunk[0] != 0 || chunk[1] != 0) {
+        printf("FAIL: mapper 205: after reset 2 EXPREGS[0..1] must be 0,0\n");
+        ok = false;
+    }
+    printf("      mapper 205 solder-pad toggle: 0 -> 2 -> 0\n");
+    fceu11::CloseGame();
+    return ok;
+}
+
+// The control legs pin the no-reset boards: their default MMC3RegReset does
+// not touch EXPREGS. 47/115/249/254 all register an EXPR chunk and leave
+// info->Reset at MMC3RegReset, so the value written at runtime must survive a
+// reset.
+static bool check_a1_no_reset_controls(const std::filesystem::path& dir) {
+    bool ok = true;
+    struct Ctrl {
+        uint32_t mapper;
+        uint32_t addr;
+        uint8_t value;
+        uint8_t expect;
+    };
+    const Ctrl cases[] = {
+        { 47, 0x6000, 0x01, 0x01 },
+        { 115, 0x6000, 0x5A, 0x5A },
+        { 249, 0x5000, 0x42, 0x42 },
+        { 254, 0x8000, 0x00, 0xFF },
+    };
+    for (const Ctrl& c : cases) {
+        if (!load_a1_rom(c.mapper, dir)) return false;
+        X6502_DMW(c.addr, c.value);
+        uint8_t before = 0;
+        if (!read_expr_byte(0, &before) || before != c.expect) {
+            printf("FAIL: mapper %u: EXPREGS[0] before reset is 0x%02X, expected 0x%02X\n",
+                   c.mapper, before, c.expect);
+            ok = false;
+        }
         fceu11::ResetNES();
-        ok = a1_expect_expregs(mapper,
-                               "after 1 reset (no board reset, poison must survive):",
-                               keep) && ok;
+        uint8_t after = 0;
+        if (!read_expr_byte(0, &after) || after != c.expect) {
+            printf("FAIL: mapper %u: default MMC3RegReset changed EXPREGS[0] "
+                   "from 0x%02X to 0x%02X (no reset override expected)\n",
+                   c.mapper, before, after);
+            ok = false;
+        } else {
+            printf("      mapper %3u: EXPREGS[0] preserved across reset (0x%02X)\n",
+                   c.mapper, after);
+        }
         fceu11::CloseGame();
     }
     return ok;
 }
+
 
 // ==================== v2.0.5 A8: mapper 471 (Impact Soft IM1) port ====================
 //

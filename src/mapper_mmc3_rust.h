@@ -14,11 +14,13 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
-// mapper_mmc3_rust.h — MMC3 family on the Rust backend (P2 pilot boards).
+// mapper_mmc3_rust.h — MMC3 family on the Rust backend (all 41 Init boards).
 //
 // Plan: docs/plans/FCEUX11-mmc3族-Rust迁移与框架扩容-构建计划-2026-12-17.md
-// (§四 P2). The migrated boards are 4, 165 and 134; the remaining 38 Init
-// bodies in mmc3.cpp stay on the legacy kernel until P3/P4.
+// (§四 P2/P3/P4). P2 migrated boards 4 / 165 / 134; P3/P4 migrated the
+// remaining 37 Init boards (incl. 196 / 197 / 361 / 366 and 11 UNIF-only
+// sentinel ids 306..=316). boards/mmc3.cpp keeps only the legacy kernel for
+// the 28 external .cpp callers plus the two external registrations 116/199.
 //
 // Everything that decides mapping state lives in Rust
 // (src/rust/crates/fceux11-mapper/src/boards/mmc3/). This bridge only does

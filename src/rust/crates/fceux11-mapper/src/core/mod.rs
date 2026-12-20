@@ -120,6 +120,8 @@ impl MapperSpec {
             bat_wram_hdr: self.bat_wram_hdr,
             wram_kb: self.wram_kb,
             unif_chrram: self.unif_chrram,
+            split_prg_chip: self.split_prg_chip,
+            split_chr_chip: self.split_chr_chip,
         }
     }
 
