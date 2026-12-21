@@ -20,9 +20,13 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-/*  Code for emulating iNES mappers 4,12,44,45,47,49,52,74,114,115,116,118,
- 119,165,205,245,249,250,254
-*/
+/*  Legacy MMC3 kernel + external registrations (MMC3 P4).
+ *  iNES mappers: 4,12,37,44,45,47,49,52,74,76,114,115,118,119,134,165,191,192,
+ *  194,195,196,197,198,205,245,249,250,254,361,366,406; UNIF boards: see
+ *  unif_bmap.h (16 names). The 41 Init bodies migrated to Rust in P2-P4; this
+ *  file keeps only the legacy kernel for the 28 external .cpp callers plus the
+ *  116 / 199 registrations.
+ */
 
 #include "mapinc_mmc3.h"
 #include "../ppu.h"

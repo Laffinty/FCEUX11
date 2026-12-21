@@ -677,7 +677,7 @@ bank 号→页表指针的掩码数学只有一份；**单一拓扑**（全部�
 ## 八、登记项（本计划不做，但不许忘）
 
 1. **后续家族顺序**（框架计划 §十一 判据表）：addrlatch 完成后再做「时序 / 事件 plan 语义」设计专项，
-   然后 **MMC3 家族**（30 板，`mmc3.cpp` 1612 行 + `mmc3_base_cart` + variants）与 **MMC1**；
+   然后 **MMC3 家族**（30 板，`mmc3.cpp` 1866 行（非空行 1612）+ `mmc3_base_cart` + variants）与 **MMC1**；
    MMC3 依赖 `GameHBIRQHook`/`mmc3_hb`（`g_cpu.scanline()` / `timestamp`）+ 165/118/119 的 `PPU_hook`；
    MMC1 依赖 `timestampbase + g_cpu.timestamp_ref()` 写防抖 + hooks + 105 的 IRQ。
    MMC2/4 依赖 `PPU_hook`；VRC*/N106 依赖 IRQ/扩展音频；Sachen 需 `setchr2` + `UNIFchrrama` + 开放总线读。

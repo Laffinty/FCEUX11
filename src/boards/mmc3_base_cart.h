@@ -16,21 +16,13 @@
  */
 // FCEUX11 — v1.8 Masonry §1.4: Mmc3BaseCart.
 //
-// 24 MMC3-derived iNES mappers (12, 37, 44, 45, 47, 49, 52, 74, 114,
-// 115, 116, 118, 119, 165, 192, 194, 195, 198, 205, 245, 249, 250, 254,
-// 406) share the same MMC3 IRQ + bank-switching core (mmc3.cpp) but
-// each has a distinct Power() helper (M12Power, M37Power, M44Power, ...)
-// that selects CHR/PRG mask sizes and optionally wires extra registers.
-//
-// Rather than 24 near-identical Cart subclasses — each calling a
-// distinct Power function via the legacy info->Power function pointer —
-// Mmc3BaseCart exposes the common on_power / on_reset / on_close behavior.
-// on_power() calls GenMMC3Power() directly (v1.15 B.1: eliminated legacy
-// function pointer delegation). The Mmc3Cart subclass (Mapper 4) overrides
-// on_power() to call M4Power() which adds the Karnov mirror hack.
-//
-// 24 derived cart classes (each in its own header) just set
-// mapper_number_ in the constructor and rely on Mmc3BaseCart's behavior.
+// Legacy base shared by the two remaining external MMC3-derived Cart classes
+// (Mapper116Cart / Mapper199Cart in mmc3_variants_carts.h). P0 audit correction:
+// MMC3 variant carts: 26 derived classes; the mmc3.cpp registry has 28 entries
+// (incl. external Inits 116 / 199); mapper 76 is registered separately
+// (kMapper76Register). Since P2-P4 the 41 Init boards in mmc3.cpp run on the
+// Rust backend (Mmc3RustCart in src/mapper_mmc3_rust.h); only the external
+// 116 / 199 carts still use this legacy GenMMC3Power / MMC3RegReset path.
 
 #ifndef FCEU11_BOARDS_MMC3_BASE_CART_H
 #define FCEU11_BOARDS_MMC3_BASE_CART_H

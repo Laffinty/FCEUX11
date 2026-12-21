@@ -18,11 +18,12 @@
 //
 // MMC3 P3/P4 moved all 41 Init boards in boards/mmc3.cpp to the Rust backend
 // (Mmc3RustCart in src/mapper_mmc3_rust.h). The two entries mmc3.cpp still
-// registers belong to external board files that remain on the legacy kernel
-// (116.cpp / 199.cpp): they keep Mmc3BaseCart's legacy GenMMC3Power /
-// MMC3RegReset path and only override on_power to call their own board-power
-// function directly (the loader overwrites info->Power with the cart
-// forwarder).
+// registers belong to external board files that remain on the legacy kernel:
+// 116.cpp (UNLSL12_Init) and 199.cpp (Mapper199_Init). Only the
+// MapperEntryRegister table entries live in mmc3.cpp; the Init bodies live
+// outside it. They keep Mmc3BaseCart's legacy GenMMC3Power / MMC3RegReset path
+// and only override on_power to call their own board-power function directly
+// (the loader overwrites info->Power with the cart forwarder).
 
 #ifndef FCEU11_BOARDS_MMC3_VARIANTS_CARTS_H
 #define FCEU11_BOARDS_MMC3_VARIANTS_CARTS_H

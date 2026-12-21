@@ -11,6 +11,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - （暂无）
 
+## [2.1.4] — 2026-12-21
+
+> **版本 2.1.4**：`src/version.h` 提升到 2.1.4（`FCEU_VERSION_PATCH` 3 → 4，NUMERIC **20104**），
+> `CMakeLists.txt` 的 `project(VERSION)` 同步为 2.1.4。该数值进 FCSX 存档头与 FM2 录像头，但两侧读取器
+> 只把它当**信息性字段**、从不拒绝比对 ⇒ **旧存档与旧录像照常可读**。
+> 按业主指示本次**不打 tag、不发 GitHub Release**（tag/Release 由 `release.yml` 后续人工 dispatch 创建），
+> 且**未修改 `web/` 站点内容**（12 语言页的 v2.1.4 文案留待发版前同步）。
+>
+> **本版主线**：**MMC3 家族 41 个 Init 全量迁移至 Rust**（P2 试点 4 / 165 / 134 → P3/P4 其余 37 个 Init，
+> 含 191、196 / 197 / 361 / 366 与 11 个 UNIF-only sentinel 306–316），连同 mapper 框架 ABI rev 4 → 5
+> 扩容（32-op 计划、op kind 16–21、cells 表 / 进程级 cell、事件通道、handler id 22–54）。
+> 25 个 MMC3 金标逐字节不变，`mapper_byte_diff` 175 案零漂移；legacy 内核按 P4 口径保留给 28 个外部
+> `.cpp` 调用方（外部板迁移计划已立项）。
+
+### Changed
+
+- **MMC3 家族 41 个 Init 由 Rust 实现**（`crates/fceux11-mapper` 的 `boards/mmc3/` +
+  `src/mapper_mmc3_rust.{h,cpp}`）：42 个板码 = 31 个 iNES 号/入口（4 / 12 / 37 / 44 / 45 / 47 / 49 /
+  52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 /
+  245 / 249 / 250 / 254 / 361 / 366 / 406）+ 11 个 UNIF-only sentinel 板（306–316：`UNLMaliSB` /
+  `TBROM` / `TEROM` / `TFROM` / `TGROM` / `TKROM` / `TLROM` / `TSROM` / `TLSROM` / `TQROM` /
+  `HKROM`）。196 / 197 / 361 / 366 首次注册（A1 未注册名单 47 → 43；P2 已从 48 收窄到 47）。
+  `src/boards/mmc3.cpp` 从 1655 行收缩到 449 行：只保留 legacy 内核（`GenMMC3_Init` /
+  `GenMMC3Power` / `MMC3RegReset` / `FixMMC3PRG` / `FixMMC3CHR` / `MMC3_CMDWrite` /
+  `MMC3_IRQWrite` / 共享静态量 / `pwrap`·`cwrap`·`mwrap`）与外部 116 / 199 的注册/on_power；
+  `mmc3_variants_carts.h` 只剩 `Mapper116Cart` / `Mapper199Cart`，registry 的 406 回退工厂改
+  `Mmc3RustCart`。
+- **mapper 框架扩容（ABI 修订 4 → 5，P1）**：`MAX_PLAN_OPS` 16 → 32（`Plan` 388 B）；新 op kind
+  16–21（`SetChr1r` / `SetChr2` / `SetChr4r` / `SetPrg4r` / `IrqBegin` / `IrqEnd`）；handler id
+  22（`ANull`）与 23–54（MMC3 写/读 handler，执行器 `static_assert` 全表）；`MapperInit` 增
+  `cells` 表（上限 24，`MapperCell` 24 B，总长 64 B）与进程级 cell（`mmc3opts` / `isRevB`，经
+  `fceux11_mapper_process_cell`）；`MapperSpec` 52 B 增 `crc32` / `prg_kb` / `chr_kb` / `wram_kb` /
+  `unif_chrram` / split 芯片标志；新 FFI `fceux11_mapper_event`（HBlank / PpuChrRead）+ `HookHolder`；
+  表驱动 `MapperBoard` / `Family` 分派与共享桥模板 `mapper_rust_bridge.{h,cpp}`。
+- **状态单元扩展**：`StateCells::add_view` 把「对外注册长度」与「后备容量」分离——MMC3 的 `EXPR`
+  savestate 块长度逐字保持 legacy（1/2/3/4/5 字节），同时后备 8 字节供 M12Read / M45Read 等读 handler
+  访问未保存的 `EXPREGS[2]/[5]`。
+- **非字节可见的生命周期 / 语义登记**：MMC3 注册板的 Close 不再立即释放 WRAM / CHR，改为下一次 init
+  释放（与已迁家族一致）；196 / 197 / 361 / 366 首次获得 16 字节 `MapperStrategyA` 状态体；
+  M49/M52 冗余首 reset 与 M245 FixCHR 内重复 FixPRG 按等价性合并以守住 32-op 容量。
+- **文档订正（P0 §B.2 八条）**：`mapinc_mmc3.h` / `mmc3.cpp` / `mmc3_base_cart.h` /
+  `mmc3_variants_carts.h` / `mmc3_cart.h` 注释、`tests/tests.json` 标题、`AGENTS.md` datalatch
+  行（15/236 → 40/615）、历史 addrlatch 计划 `mmc3.cpp` 行数注记。
+
+### Added
+
+- 门禁：`mapper_p1_framework_test`（P1 框架 58/0）· `mapper_mmc3_p2_test`（P2 三板 40/0）·
+  `mapper_mmc3_p3_test`（P3/P4 全族 73/0：25 金标体、读 handler、新注册、双路径交替装载、UNIF
+  sentinel）——ctest 67 → **70** 项。
+- Rust 锁：mapper crate 131 → **177**（P1 +21 / P2 +14 / P3/P4 +11）；`mapper_load_test` A2/A-1
+  观测点迁到 Rust 状态（savestate chunk + 读 handler），A1 名单 47 → 43。
+- 外部板迁移立项文档：`docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md`（28 个 legacy
+  调用方口径、分组顺序、G7 逐阶段收紧；未开工）。
+
+### Known limitations
+
+- **legacy 内核仍保留**给 28 个外部 `.cpp` 调用方（27 个板文件 + `mmc3_base_cart.cpp`，另 `116.cpp`
+  例外）——这是 P4（Q1 = B 两段式）的过渡岛；清零由上述外部板迁移计划承接。
+- **12 条 blargg MMC3 冻结失败与 4 条 kgmqa 基线记录未改动**；本机无 blargg ROM / 镜像快照，运行时
+  未复跑（同 P0–P2）。
+- **`web/` 12 语言页未同步到 v2.1.4**（按业主本次指示跳过）；发版前需同步站点版本串/发布说明并通过
+  `extract_release_notes.py --check`。
+- 性能 A/B 为 advisory 单机读数（P2：`bench_full_frame` +0.23%、`bench_full_frame_hq` +0.57%，
+  预算 ≤ +2%）；P3/P4 未重跑 bench。
+
 ## [2.1.3] — 2026-12-17
 
 > **已发布（2026-12-17）**：`src/version.h` 提升到 2.1.3（`FCEU_VERSION_PATCH` 2 → 3，NUMERIC **20103**），

@@ -15,5 +15,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 // v1.7 Phase F: Mmc3Cart lived here. MMC3 P2 moved mapper 4 to the Rust-backed
-// Mmc3RustCart (src/mapper_mmc3_rust.h); this header is kept as an empty
-// placeholder so stale includes fail loudly rather than silently.
+// Mmc3RustCart (src/mapper_mmc3_rust.h), and P3/P4 moved the remaining 40
+// MMC3-family Init boards to the same Rust cart (no legacy M4Power delegation
+// remains). This header is kept as an empty placeholder so stale includes fail
+// loudly rather than silently.

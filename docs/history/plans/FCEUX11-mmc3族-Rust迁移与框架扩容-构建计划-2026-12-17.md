@@ -1,6 +1,16 @@
 # FCEUX11 — MMC3 家族 Rust 迁移与 mapper 框架扩容 · 构建计划
 
-> **STATUS：立项（2026-12-17，r1）→ r2（Q1）→ r3（Q2）→ r4（2026-12-17，业主授权逐项裁决 Q3–Q7）→ r5（2026-12-17，P0 清点与基线完成，见 §十一 附录 B）→ r6（2026-12-17，P1 框架扩容落地——ABI rev 4 → 5，见 §十二 附录 C）→ r7（2026-12-18，P2 试点三板落地——mapper 4 / 165 / 134，见 §十三 附录 D）→ r8（2026-12-20，P3+P4 落地——其余 37 Init 全迁 Rust、双路径收口与外部迁移计划立项，见 §十四 附录 E）** —— **P3/P4 已完成；41 个 Init 全部走 Rust（含 361/366 与 11 个 UNIF-only sentinel）；mmc3.cpp 只剩 legacy 内核（G7 调用方 == 28 文件）+ 116/199 两个外部注册；外部板迁移计划已立项（§八 登记项 5）；版本号未动；未 push / 未 tag / 未发版。**
+> **STATUS：已收口归档（2026-12-17 立项 r1 → 2026-12-21 r9 收口；内容冻结）** ——
+> P0 ✅（r5）· P1 ✅（r6，ABI rev 4 → 5）· P2 ✅（r7，试点 4 / 165 / 134）· P3 ✅（r8，其余 37 Init）·
+> P4 ✅（r8，双路径收口 + 外部板迁移计划立项）· P5 ✅（r9，守卫/出口复核 + B.2 八条订正落地）·
+> P6 ✅（r9，CHANGELOG `[2.1.4]` + AGENTS 治理表 + tests.json + 版本 **v2.1.4** + 本计划移入 `docs/history/plans/`；
+> `web/` 按业主指示未改；**未打 tag / 未建 Release / 未 push**，本地已提交待业主指示）。
+> **终态实测**：`ctest -LE perf` **70/70** · mapper crate **177/0** · `mapper_load_test` **PASS**（A1 名单 43）·
+> `unif_load_test` 54/0 · `mapper_byte_diff` 175 案 169/6/0 · golden 64/615/47/219 · `mmc3.cpp` 1655 → 449 行 ·
+> 许可证头 EXIT=0 · 7 条变异腿（M1–M7）红→还原绿。
+> ⚠️ 原 r4 裁决 Q7 = b（不动版本号）；业主 2026-12-21 明示将版本定为 **v2.1.4** 并完成收口，本次按业主指示覆盖 Q7 的版本动作。
+>
+> **沿革**：立项（2026-12-17，r1）→ r2（Q1）→ r3（Q2）→ r4（2026-12-17，业主授权逐项裁决 Q3–Q7）→ r5（2026-12-17，P0 清点与基线完成，见 §十一 附录 B）→ r6（2026-12-17，P1 框架扩容落地——ABI rev 4 → 5，见 §十二 附录 C）→ r7（2026-12-18，P2 试点三板落地——mapper 4 / 165 / 134，见 §十三 附录 D）→ r8（2026-12-20，P3+P4 落地——其余 37 Init 全迁 Rust、双路径收口与外部迁移计划立项，见 §十四 附录 E）→ r9（2026-12-21，P5/P6 收口 + 版本 v2.1.4，见 §十五 附录 F）。
 >
 > **r2 裁决**：**Q1 = B（两段式）** —— 本计划迁 `mmc3.cpp` 内 **41 个 Init**；外部 26 个板文件**另立计划**。
 > ⚠️ **r2 同时更正 r1 的一处设计错误**：r1 写的「C++ 薄访问外壳（只做寄存器读写与计划转发、不含映射决策）」**在技术上不成立** ——
@@ -512,6 +522,8 @@ IRQ 断言/撤销 `X6502_IRQBegin` / `X6502_IRQEnd(FCEU_IQEXT)`（`:269,227,833`
 | **r7** | 2026-12-18 | **P2 试点三板落地（mapper 4 / 165 / 134；其余 38 Init 仍走 legacy）**（§十三 附录 D）：新增 Rust `boards/mmc3/`（状态机 / cells / IRQ / 事件 / 快照 / 单测）· 新 handler id 23–26 · C++ `mapper_mmc3_rust.{h,cpp}`（蹦床、三板注册、写/事件转发、hook 持有、WRAM/CHRR/EXPR 注册）· `mmc3.cpp` 进程级 cell 同址别名（G12 ②）并删除三块已迁板的 legacy 代码/`Mmc3Cart`/`Mapper165Cart` · 134 注册（A1 名单 48→47，16B 默认状态体）· `mapper_load_test` A2/A5 观测点同步 · 新增 `mapper_mmc3_p2_test`（40/0）。读数：构建 EXIT=0 · license 680/58 OK · `ctest -LE perf` **69/69**（新测试 +1）· golden 64/615/47/219 不变 · byte_diff 175=169/6/0 · cargo mapper **166/0** · CI 两条 cargo EXIT=0 · **legacy vs Rust A/B：优化后 full_frame +0.23%、hq +0.57%**（均由 +3.35% 经热路径优化压至预算内）· P2 变异腿 3 条红→还原绿 + P1 顺延 hook 变体腿闭合。**版本号未动；未 push / 未 tag / 未发版。** |
 
 | **r8** | 2026-12-20 | **P3+P4 落地（其余 37 Init 全迁 Rust；双路径收口；外部迁移计划立项）**（§十四 附录 E）：P3 补齐 191 / 196 / 197 / 361 / 366 与 11 个 UNIF-only sentinel（306–316）共 37 个 Init（134 已在 P2）；Rust `boards/mmc3` 扩为 42 个板码（31 iNES 号 + 11 sentinel），新增 handler id 27–54（23 写 + 5 读）与执行器 static_assert 全表；`StateCells::add_view`（EXPR 暴露长度 = legacy AddExState 长度、后备容量 8）解决未保存 EXPREGS[2]/[5] 的 C++ 读 handler；Power 计划去重（M49/M52 冗余首 reset 折叠、M245 FixCHR 末次 FixPRG 合并）使全 42 板码单 plan ≤ 32（最坏仍 165 = 30）；C++ 桥 profile 表覆盖全部 41 Init（含 M205 split flag），读 handler 4 个 + MMC6；P4 删除 `mmc3.cpp` 全部板级 legacy 实现（1655 → 449 行，只剩内核 + 116/199 接线）、`mmc3_variants_carts.h` 只剩 Mapper116Cart/Mapper199Cart、`registry.cpp` 406 回退改 Mmc3RustCart；`mapper_load_test` A1 47→43、A2/A-1 观测点迁到 Rust 状态（savestate chunk + 读 handler）；外部板迁移计划立项文档已建；新增 `mapper_mmc3_p3_test`（73/0）。读数：构建 EXIT=0 · license 680/58 OK · `ctest -LE perf` **70/70**（78.22 s）· golden 64/615/47/219 不变 · byte_diff 175 = 169/6/0 · cargo mapper **177/0** · CI 两条 cargo EXIT=0（根 crate 303/20 ignored）· **7 条变异腿**（M1–M7）红→还原绿全闭合。**版本号未动；未 push / 未 tag / 未发版。** |
+
+| **r9** | 2026-12-21 | **P5/P6 收口 + 版本 v2.1.4**（§十五 附录 F）：P0 §B.2 八条订正全部落地（`mapinc_mmc3.h` / `mmc3.cpp` / `mmc3_base_cart.h` / `mmc3_variants_carts.h` / `mmc3_cart.h` 注释、`tests/tests.json` 标题 175 cases / 158 unique / 152 golden、`AGENTS.md` datalatch 行 40 用例 / 615 断言、历史 addrlatch 计划 `mmc3.cpp` 1866 行（非空行 1612））；P5 出口复核（G7 ① 已迁 Init 零调用 / ② legacy 调用方 == 28 / ③ 已迁路径零映射调用；G1–G12 守卫在位；M1–M7 变异腿已闭合）；P6 收口：CHANGELOG `[2.1.4]`（含 Known limitations）、`AGENTS.md` 治理表新增本计划行 + docs/plans 说明 + 门禁 70 项 / mapper crate 177、`tests/tests.json` 标题、版本 **v2.1.4**（`version.h` PATCH 3→4，NUMERIC **20104**，`FCEU_VERSION_STRING` / `FCEU_DISPLAY_VERSION` 同步；`CMakeLists.txt` 2.1.4；readme 徽章 v2.1.4）、本计划移入 `docs/history/plans/`（内容冻结）。`web/` 按业主指示未改；**未打 tag / 未建 Release / 未 push**（本地提交）。终态：构建 EXIT=0 · license 680/58 OK · `ctest -LE perf` **70/70** · mapper crate **177/0** · golden 64/615/47/219 · byte_diff 175=169/6/0。 |
 
 ---
 
@@ -1421,3 +1433,38 @@ power op 期望（顺序）：（若 `UNIFchrrama`）`SetChr8(0)` → `InstallWr
 - **门禁**：构建 EXIT=0 · license OK · ctest 70/70 · cargo mapper 177/0 · 两条 CI cargo EXIT=0 · 7 条变异腿闭合。
 - 版本号未动；未 push / 未 tag / 未发版；P3/P4 改动停留在工作树等待提交裁决。
 
+## 十五、附录 F · P5/P6 收口记录（2026-12-21）
+
+> **P5 = 已迁路径 legacy 删除已完成（P4 落地）+ 守卫/出口复核 + 变异腿闭合；P6 = CHANGELOG / AGENTS / tests.json / 版本 v2.1.4 / 计划归档。**
+> 按业主指示：**不打 tag、不建 GitHub Release、不修改 `web/` 内容**；本地提交，push 等业主另行明示。
+
+### F.1 剩余任务盘点与处置
+
+| # | 剩余项 | 来源 | 处置 |
+|---|---|---|---|
+| 1 | P5 出口复核（G7 ①②③、守卫在位、M1–M7 变异腿） | §四 P5 | 复核通过：G7 ① 已迁 Init 零 legacy 调用（`p2_migrated_mmc3_legacy_pieces_are_gone`）· ② legacy 调用方 == 28 文件（`p3_mmc3_is_rust_backed_and_the_kernel_serves_28_external_files`）· ③ 已迁路径零 `setprg*/setchr*/setmirror`（同守卫）；M1–M7 红→还原绿见附录 E.4 |
+| 2 | B.2 #1–#5 源文件注释订正 | §B.2 | 已落地：`mapinc_mmc3.h`（68 → 26 板文件 + mmc3.cpp，共 27 TU / 全族 75 Init）· `mmc3.cpp` 顶注（完整 31 iNES 号 + UNIF 指向）+ P4 legacy 说明 · `mmc3_base_cart.h`（P0 订正 + P2–P4 现状）· `mmc3_variants_carts.h`（116/199 Init 体位置）· `mmc3_cart.h`（全 41 板已迁占位说明） |
+| 3 | B.2 #6 `tests/tests.json` 标题 | §B.2 | 已改为 `mapper 状态字节 vs golden_mapper/*.bin (175 cases / 158 unique / 152 golden)` |
+| 4 | B.2 #7 `AGENTS.md` datalatch 行计数 | §B.2 | 已改为 **40 用例 / 615 断言** |
+| 5 | B.2 #8 历史 addrlatch 计划行数注记 | §B.2 | 已加注 `mmc3.cpp 1866 行（非空行 1612）` |
+| 6 | P6 CHANGELOG | §四 P6 | 新增 `[2.1.4] — 2026-12-21` 正式段（Changed / Added / Known limitations） |
+| 7 | P6 AGENTS 治理表 + 门禁计数 | §四 P6 | 新增本计划归档行；`docs/plans/` 说明更新（外部板迁移计划仍在 `docs/plans/`，未开工）；`ctest -LE perf` 67 → **70** 项；mapper crate 基线 131 → **177** |
+| 8 | P6 版本号 v2.1.4（业主明示） | 业主 2026-12-21 | `src/version.h` PATCH 3→4（NUMERIC **20104**，`FCEU_VERSION_STRING` / `FCEU_DISPLAY_VERSION` 硬编码串同步）· `CMakeLists.txt` 2.1.4 · `readme.md` 徽章 v2.1.4 |
+| 9 | P6 计划归档 | §四 P6 | 本计划移入 `docs/history/plans/`，内容冻结（本文件） |
+| 10 | P6 站点 12 语言页 | §四 P6 | **按业主指示跳过**（`web/` 未改；发版前需同步版本串/发布说明） |
+| 11 | tag / Release / push | 业主补充指示 | **不做**（未打 tag、未建 Release；push 等业主另行指示） |
+
+### F.2 终态读数（2026-12-21）
+
+- 构建：全量 Release **EXIT=0**（version.h/CMake 变更后重建）；license **EXIT=0**（680 / 58 OK）；二进制版本串 **v2.1.4**（运行 `fceux11.exe --version` 或二进制串核实）。
+- `ctest -LE perf`：**70/70 passed**（0 failed）。
+- `cargo test -p fceux11-mapper`：**177 passed / 0 failed**。
+- `mapper_byte_diff`：**175 案 / 169 pass / 6 skip / 0 fail**；golden **64 / 615 / 47 / 219** 不变；`mapper_load_test` PASS（A1 名单 43）。
+- 版本号：**v2.1.4**（`FCEU_VERSION_PATCH = 4`，NUMERIC **20104**）；`CMakeLists.txt` 2.1.4；`readme.md` 徽章 v2.1.4；`web/` 未改。
+
+### F.3 移交 / 未做
+
+1. **外部 MMC3 派生板迁移**（28 个 legacy 调用方、116.cpp 例外）由 `docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md` 承接（仅立项，未开工）。
+2. **`web/` 12 语言页** 与 `extract_release_notes` / Release 流水线未在本轮执行（按业主指示）。
+3. blargg 12 条冻结失败 / kgmqa 4 条基线：本机无 ROM/镜像快照，运行时未复跑（冻结记录未改）。
+4. 性能 bench 未重跑（advisory；P2 A/B +0.23% / +0.57% 在 ≤ +2% 预算内）。

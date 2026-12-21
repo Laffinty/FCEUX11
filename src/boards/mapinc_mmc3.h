@@ -16,7 +16,7 @@
  */
 // mapinc_mmc3.h - v1.8 Masonry §4 split
 // Phase B: pulls in mapinc_bus.h plus mmc3.h (MMC3_cmd, IRQCount, etc.).
-// Used by the 68 MMC3-derived mappers.
+// Used by the 26 MMC3 board files plus mmc3.cpp (27 translation units); family total 75 Init (41 in mmc3.cpp + 34 in external board files).
 #ifndef FCEU11_MAPINC_MMC3_H
 #define FCEU11_MAPINC_MMC3_H
 
