@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - （暂无）
 
+### Documentation
+
+- **外部 MMC3 派生板迁移计划由 r1 修订为 r2**（`docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md`；
+  2026-12-22 只读逐文件复核，**仍为立项 · 未开工**，未写任何实现代码，版本号未动、未 tag、未发版）：
+  28 个 legacy 调用方名单（27 个板文件 + `mmc3_base_cart.cpp`）与 P1 / P2 / P3 分组经核实不变；
+  订正 r1 的 12 处事实偏差（`116.cpp` 耦合实为 5 处；Init 计数落定为 27 板 33 个 + `116.cpp` 1 个 = 外部 34、
+  全族 75；P4 删除清单补 `GenMMC3Restore` / `GenMMC3Close` / `m114_perm` / `ClockMMC3Counter` / `MMC3_hb*`；
+  `mmc3.cpp` 现状 452 行；未注册 iNES 8 号确定名单 208 / 215 / 219 / 238 / 258 / 259 / 260 / 268）；
+  G7 守卫由「调用方计数 == 28」改为**显式剩余名单**断言（28 → 25 → 17 → 0）并配变异腿；
+  新增逐板锚资产矩阵（外部板仅 6 个 golden，27 个板文件中 22 个无 golden）、门禁基线、M-G7 / M-W 变异腿、
+  风险 E6–E11、版本与发版口径（D1 / D2）、待裁决 D3–D6 与 10 条 P0 待核定。
+
 ## [2.1.4] — 2026-12-21
 
 > **版本 2.1.4**：`src/version.h` 提升到 2.1.4（`FCEU_VERSION_PATCH` 3 → 4，NUMERIC **20104**），
