@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — 為 Windows 深度最佳化的 NES/Famicom 模擬器 · v2.1.3</title>
-<meta name="description" content="FCEUX11 v2.1.3 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 addrlatch 一族 23 種 mapper（19 個 iNES 編號與 4 張 UNIF 專用板）遷移至 Rust，並擴充 mapper 框架（16 位元鎖存器、Reset 相位、讀處理器表、共用撥碼開關與 op kind 15），對外行為逐位元組不變。" />
+<title>FCEUX11 — 為 Windows 深度最佳化的 NES/Famicom 模擬器 · v2.1.4</title>
+<meta name="description" content="FCEUX11 v2.1.4 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 MMC3 家族 41 個 Init（31 個 iNES 編號與 11 張 UNIF 專用板）遷移至 Rust，並把 mapper 框架擴充到 ABI 修訂 5（32 步計畫、op kind 16–21、handler 22–54、狀態單元與事件通道）；25 個 MMC3 金標與 175 案位元組對比零漂移，存檔、錄影與畫面不受影響。" />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — 為 Windows 深度最佳化的 NES/Famicom 模擬器 · v2.1.3" />
-<meta property="og:description" content="FCEUX11 v2.1.3 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 addrlatch 一族 23 種 mapper（19 個 iNES 編號與 4 張 UNIF 專用板）遷移至 Rust，並擴充 mapper 框架（16 位元鎖存器、Reset 相位、讀處理器表、共用撥碼開關與 op kind 15），對外行為逐位元組不變。" />
+<meta property="og:title" content="FCEUX11 — 為 Windows 深度最佳化的 NES/Famicom 模擬器 · v2.1.4" />
+<meta property="og:description" content="FCEUX11 v2.1.4 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 MMC3 家族 41 個 Init（31 個 iNES 編號與 11 張 UNIF 專用板）遷移至 Rust，並把 mapper 框架擴充到 ABI 修訂 5（32 步計畫、op kind 16–21、handler 22–54、狀態單元與事件通道）；25 個 MMC3 金標與 175 案位元組對比零漂移，存檔、錄影與畫面不受影響。" />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/zh-TW/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="zh_TW" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — 為 Windows 深度最佳化的 NES/Famicom 模擬器 · v2.1.3" />
-<meta name="twitter:description" content="FCEUX11 v2.1.3 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 addrlatch 一族 23 種 mapper（19 個 iNES 編號與 4 張 UNIF 專用板）遷移至 Rust，並擴充 mapper 框架（16 位元鎖存器、Reset 相位、讀處理器表、共用撥碼開關與 op kind 15），對外行為逐位元組不變。" />
+<meta name="twitter:title" content="FCEUX11 — 為 Windows 深度最佳化的 NES/Famicom 模擬器 · v2.1.4" />
+<meta name="twitter:description" content="FCEUX11 v2.1.4 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 MMC3 家族 41 個 Init（31 個 iNES 編號與 11 張 UNIF 專用板）遷移至 Rust，並把 mapper 框架擴充到 ABI 修訂 5（32 步計畫、op kind 16–21、handler 22–54、狀態單元與事件通道）；25 個 MMC3 金標與 175 案位元組對比零漂移，存檔、錄影與畫面不受影響。" />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.3 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 addrlatch 一族 23 種 mapper（19 個 iNES 編號與 4 張 UNIF 專用板）遷移至 Rust，並擴充 mapper 框架（16 位元鎖存器、Reset 相位、讀處理器表、共用撥碼開關與 op kind 15），對外行為逐位元組不變。",
-  "softwareVersion":"2.1.3",
+  "description":"FCEUX11 v2.1.4 — 基於 FCEUX 的 NES/Famicom 模擬器，專為 Windows 最佳化，現新增實驗性 Game Boy Advance（GBA）模擬支援。Qt 6.8 + C++20 建置，12 種介面語言自動辨識，除錯工具、TAS 編輯器、Lua 腳本，存檔穩定可靠。GBA 與 NES 側完全解耦，目前處於 Beta 階段，精度仍在持續打磨。 本版將 MMC3 家族 41 個 Init（31 個 iNES 編號與 11 張 UNIF 專用板）遷移至 Rust，並把 mapper 框架擴充到 ABI 修訂 5（32 步計畫、op kind 16–21、handler 22–54、狀態單元與事件通道）；25 個 MMC3 金標與 175 案位元組對比零漂移，存檔、錄影與畫面不受影響。",
+  "softwareVersion":"2.1.4",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/zh-TW/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.3</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">基於 FCEUX 的 NES/Famicom 模擬器，為 Windows 深度最佳化</span><br>保留核心精度，現代原生體驗，12 種介面語言。</p>
     <div class="cta reveal">
@@ -208,22 +208,22 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">本次更新</div>
-      <h2>v2.1.3</h2>
-      <div class="sub">2026-12-17 發布 · addrlatch 一族 23 種 mapper 遷移至 Rust，並完成 mapper 框架五項擴充，對外行為逐位元組不變</div>
+      <h2>v2.1.4</h2>
+      <div class="sub">2026-12-21 · MMC3 家族 41 個 Init 全量遷移至 Rust，mapper 框架 ABI 修訂 4 → 5；25 個 MMC3 金標與 175 案位元組對比零漂移，存檔、錄影與畫面不受影響</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>addrlatch 一族 23 種 mapper 全量遷移至 Rust（19 個 iNES 編號 + 4 張 UNIF 專用板）</h3>
-          <p>將 mapper 58 / 59 / 60 / 61 / 92、14 個先前未註冊的 iNES 編號（174 / 200 / 201 / 202 / 204 / 212 / 213 / 214 / 217 / 227 / 229 / 231 / 242 / 261），以及四張 UNIF 專用板（190in1、43272、G-146、NTD-03）全部遷入 Rust 狀態機。23 塊板共用一張板型參數表、每板一個映射函式、16 位元鎖存器與共用撥碼開關；原 C++ 共用機制（Latch_Init / LatchPower / LatchWrite / LatchReset / LatchClose / StateRestore 及十一個檔案級靜態量）已整體移除，src/boards/addrlatch.cpp 只剩 23 個跳板與 23 條註冊。</p>
+          <h3>MMC3 家族 41 個 Init 全部遷移至 Rust（31 個 iNES 編號 + 11 張 UNIF 專用板）</h3>
+          <p>mapper 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406 與 11 張 UNIF 專用板（UNLMaliSB、TBROM、TEROM、TFROM、TGROM、TKROM、TLROM、TSROM、TLSROM、TQROM、HKROM）現在全部由 Rust 狀態機實作，共 42 個板碼；196 / 197 / 361 / 366 為首次註冊。src/boards/mmc3.cpp 從 1655 行縮減到約 450 行，只保留 legacy 核心與外部 116 / 199 的接線，mmc3_variants_carts.h 只剩 Mapper116Cart / Mapper199Cart。</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>mapper 框架五項擴充：16 位元鎖存器、Reset 相位、讀處理器表、共用撥碼開關與 op kind 15</h3>
-          <p>為配合 addrlatch 家族，mapper 框架同步擴充：MapperInit 新增 16 位元鎖存器寬度與共用撥碼開關指標（ABI 修訂 3 → 4，40 → 48 位元組）；新增 Reset 相位 FFI fceux11_mapper_reset；新增 handler 編號 16–21（開放匯流排讀、4 個自訂讀處理器與 addrlatch 寫處理器）；共用單一位元組撥碼開關註冊為 DIPSW 存檔區塊；新增 op kind 15 SetChrMappingWritable，用於 mapper 227 的 CHR-RAM 寫保護。NROM 與 datalatch 的既有行為及指紋零改動。</p>
+          <h3>mapper 框架擴充到 ABI 修訂 5：32 步計畫、op kind 16–21、handler 22–54、狀態單元與事件通道</h3>
+          <p>MAX_PLAN_OPS 16 → 32（Plan 388 位元組）；新 op kind 16–21（SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd）；handler id 22（ANull）與 23–54（MMC3 寫/讀 handler，執行器以 static_assert 驗證全表）；MapperInit 新增 cells 表（上限 24，總長 64 位元組）與行程級 cell（mmc3opts / isRevB，跨載入共享同一地址）；MapperSpec 52 位元組新增 crc32 / prg_kb / chr_kb / wram_kb / unif_chrram 與 split 晶片旗標；新 FFI fceux11_mapper_event（HBlank / PpuChrRead）與 HookHolder；分派改為表驅動的 MapperBoard / Family，並抽出共用橋接模板 mapper_rust_bridge.{h,cpp}；StateCells::add_view 把「對外註冊長度」與「後備容量」分離，EXPR 存檔區塊長度逐字保持 legacy。</p>
         </div>
       </div>
 <div class="wn-cta reveal">

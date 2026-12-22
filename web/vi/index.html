@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.3</title>
-<meta name="description" content="FCEUX11 v2.1.3 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ addrlatch (23 mapper: 19 số iNES và 4 bo chỉ UNIF) sang Rust đồng thời mở rộng khung mapper (chốt 16 bit, pha Reset, bảng trình xử lý đọc, công tắc DIP dùng chung và op kind 15), hành vi bên ngoài không đổi từng byte." />
+<title>FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.4</title>
+<meta name="description" content="FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng." />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.3" />
-<meta property="og:description" content="FCEUX11 v2.1.3 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ addrlatch (23 mapper: 19 số iNES và 4 bo chỉ UNIF) sang Rust đồng thời mở rộng khung mapper (chốt 16 bit, pha Reset, bảng trình xử lý đọc, công tắc DIP dùng chung và op kind 15), hành vi bên ngoài không đổi từng byte." />
+<meta property="og:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.4" />
+<meta property="og:description" content="FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng." />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/vi/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="vi_VN" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.3" />
-<meta name="twitter:description" content="FCEUX11 v2.1.3 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ addrlatch (23 mapper: 19 số iNES và 4 bo chỉ UNIF) sang Rust đồng thời mở rộng khung mapper (chốt 16 bit, pha Reset, bảng trình xử lý đọc, công tắc DIP dùng chung và op kind 15), hành vi bên ngoài không đổi từng byte." />
+<meta name="twitter:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.4" />
+<meta name="twitter:description" content="FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng." />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.3 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ addrlatch (23 mapper: 19 số iNES và 4 bo chỉ UNIF) sang Rust đồng thời mở rộng khung mapper (chốt 16 bit, pha Reset, bảng trình xử lý đọc, công tắc DIP dùng chung và op kind 15), hành vi bên ngoài không đổi từng byte.",
-  "softwareVersion":"2.1.3",
+  "description":"FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng.",
+  "softwareVersion":"2.1.4",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/vi/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.3</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">Trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows</span><br>giữ độ chính xác cốt lõi, trải nghiệm bản địa hiện đại, 12 ngôn ngữ giao diện.</p>
     <div class="cta reveal">
@@ -208,22 +208,22 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">Có gì mới</div>
-      <h2>v2.1.3</h2>
-      <div class="sub">Phát hành 2026-12-17 · Họ addrlatch (23 mapper) chuyển sang Rust và khung mapper nhận năm phần mở rộng, hành vi bên ngoài không đổi từng byte</div>
+      <h2>v2.1.4</h2>
+      <div class="sub">2026-12-21 · Toàn bộ 41 Init của họ MMC3 chuyển sang Rust và khung mapper đạt bản ABI 5; 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Toàn bộ 23 mapper họ addrlatch chuyển sang Rust (19 số iNES + 4 bo chỉ UNIF)</h3>
-          <p>Các mapper 58 / 59 / 60 / 61 / 92, 14 số iNES trước đây chưa đăng ký (174 / 200 / 201 / 202 / 204 / 212 / 213 / 214 / 217 / 227 / 229 / 231 / 242 / 261) và bốn bo chỉ UNIF (190in1, 43272, G-146, NTD-03) nay đều được máy trạng thái Rust thực thi. 23 bo dùng chung một bảng profile, một hàm đồng bộ mỗi bo, chốt 16 bit và công tắc DIP dùng chung. Cơ chế C++ cũ (Latch_Init / LatchPower / LatchWrite / LatchReset / LatchClose / StateRestore và mười một biến tĩnh cấp tệp) đã bị xoá hoàn toàn; src/boards/addrlatch.cpp chỉ còn 23 trampoline và 23 đăng ký.</p>
+          <h3>Toàn bộ 41 Init của họ MMC3 chuyển sang Rust (31 số iNES + 11 bo chỉ UNIF)</h3>
+          <p>Các mapper 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406 và mười một bo chỉ UNIF (UNLMaliSB, TBROM, TEROM, TFROM, TGROM, TKROM, TLROM, TSROM, TLSROM, TQROM, HKROM) nay đều được máy trạng thái Rust thực thi, tổng cộng 42 mã bo; 196 / 197 / 361 / 366 được đăng ký lần đầu. src/boards/mmc3.cpp thu gọn từ 1655 xuống khoảng 450 dòng, chỉ giữ nhân legacy và phần nối dây bên ngoài 116 / 199; mmc3_variants_carts.h chỉ còn Mapper116Cart / Mapper199Cart.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>Năm mở rộng của khung mapper: chốt 16 bit, pha Reset, bảng trình xử lý đọc, công tắc DIP dùng chung và op kind 15</h3>
-          <p>Khung mapper được mở rộng để đáp ứng họ addrlatch: MapperInit mang thêm độ rộng chốt 16 bit và con trỏ công tắc DIP dùng chung (bản ABI 3 → 4, 40 → 48 byte); FFI pha Reset mới fceux11_mapper_reset; ID trình xử lý 16–21 (đọc open-bus, bốn trình xử lý đọc tuỳ chỉnh và trình xử lý ghi addrlatch); công tắc DIP một byte dùng chung đăng ký thành khối DIPSW; và op kind 15 SetChrMappingWritable cho bảo vệ ghi CHR-RAM của mapper 227. Hành vi và dấu vân tay hiện có của NROM và datalatch không đổi.</p>
+          <h3>Khung mapper mở rộng lên bản ABI 5: kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện</h3>
+          <p>MAX_PLAN_OPS 16 → 32 (Plan 388 byte); op kind mới 16–21 (SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd); ID trình xử lý 22 (ANull) và 23–54 (trình xử lý ghi/đọc MMC3, bộ thực thi kiểm tra toàn bảng bằng static_assert); MapperInit thêm bảng cells (tối đa 24, tổng 64 byte) và cell cấp tiến trình (mmc3opts / isRevB, dùng chung cùng địa chỉ giữa các lần nạp); MapperSpec tăng lên 52 byte với crc32 / prg_kb / chr_kb / wram_kb / unif_chrram và cờ chip split; FFI mới fceux11_mapper_event (HBlank / PpuChrRead) cùng HookHolder; cơ chế phân phối chuyển sang MapperBoard / Family dựa trên bảng và tách mẫu cầu nối dùng chung mapper_rust_bridge.{h,cpp}; StateCells::add_view tách độ dài đăng ký ra khỏi dung lượng dự trữ, giữ khối EXPR của savestate giống hệt legacy từng byte.</p>
         </div>
       </div>
 <div class="wn-cta reveal">
