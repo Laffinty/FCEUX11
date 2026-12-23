@@ -225,6 +225,11 @@ pub fn mapper_cases() -> &'static [RomMapperCase] {
             RomMapperCase { filename: "fixtures/mapper_mapper189.nes".into(), name: "mapper189".into(), frames: 60 },
             RomMapperCase { filename: "fixtures/mapper_mapper190.nes".into(), name: "mapper190".into(), frames: 60 },
             RomMapperCase { filename: "fixtures/mapper_mapper193.nes".into(), name: "mapper193".into(), frames: 60 },
+            // External MMC3 board plan P0: mapper 199 (Waixing DBZ variant) is
+            // an MMC3-family board whose only anchor was a load assertion. The
+            // case was missing from this table entirely, so the board had no
+            // byte-level anchor at all.
+            RomMapperCase { filename: "fixtures/mapper_mapper199.nes".into(), name: "mapper199".into(), frames: 60 },
             RomMapperCase { filename: "fixtures/mapper_mapper14.nes".into(), name: "mapper14".into(), frames: 60 },
             RomMapperCase { filename: "fixtures/mapper_mapper27.nes".into(), name: "mapper27".into(), frames: 60 },
             RomMapperCase { filename: "fixtures/mapper_mapper30.nes".into(), name: "mapper30".into(), frames: 60 },
@@ -254,6 +259,8 @@ pub struct MapperDiffOutcome {
     pub failed: usize,
     /// (case name, reason) for every failure, in iteration order.
     pub failures: Vec<(String, String)>,
+    /// The goldens a `Generate` run captured, in iteration order.
+    pub generated: Vec<GeneratedGolden>,
 }
 
 // ---------------------------------------------------------------------------
@@ -264,6 +271,48 @@ pub struct MapperDiffOutcome {
 fn read_golden_file(dir: &Path, name: &str) -> Option<Vec<u8>> {
     let path = dir.join(format!("{}.bin", name));
     std::fs::read(path).ok()
+}
+
+/// Write a golden file: the 16-byte header (magic + version + body size)
+/// followed by the body bytes.
+///
+/// The header layout is the engine's contract, not the harness's: it is the
+/// same one `validate_golden_header` checks and the same one the retired C++
+/// harness wrote, so a golden captured here is byte-identical to one captured
+/// by the old tool.
+pub fn write_golden_file(dir: &Path, name: &str, body: &[u8]) -> std::io::Result<()> {
+    use crate::runner::test_helpers::{GOLDEN_HEADER_SIZE, GOLDEN_MAGIC, GOLDEN_VERSION};
+
+    let mut data = Vec::with_capacity(GOLDEN_HEADER_SIZE + body.len());
+    data.extend_from_slice(&GOLDEN_MAGIC);
+    data.extend_from_slice(&GOLDEN_VERSION.to_le_bytes());
+    data.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    data.extend_from_slice(body);
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(format!("{}.bin", name)), &data)
+}
+
+/// What the harness does with the golden files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoldenMode {
+    /// Compare the live body against the golden (the historical behaviour).
+    Verify,
+    /// Capture the live body of the named cases into the golden directory.
+    ///
+    /// Only the **named** cases are captured, and only when their golden
+    /// file does not exist yet: an existing golden is never overwritten, so a
+    /// capture run can never silently replace a frozen baseline. The empty
+    /// name list is rejected by the caller — a blanket "capture everything
+    /// that is missing" would quietly turn every skipped case into a pass and
+    /// move the frozen baseline without anybody deciding to.
+    Generate(Vec<String>),
+}
+
+/// One case the harness captured during a `Generate` run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedGolden {
+    pub name: String,
+    pub body_size: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -430,10 +479,54 @@ pub fn run_regression<A>(
 where
     A: SutAdapter + MapperStateSource,
 {
+    run_regression_mode(adapter, workdir, golden_dir, &GoldenMode::Verify)
+}
+
+/// Run the harness in the given mode.
+///
+/// In [`GoldenMode::Generate`] mode the named cases are captured into the
+/// golden directory and **not** compared: the outcome reports them as
+/// "passed" so the exit code stays 0, and the generated list says exactly
+/// what was written.
+pub fn run_regression_mode<A>(
+    adapter: &mut A,
+    workdir: &Path,
+    golden_dir: &Path,
+    mode: &GoldenMode,
+) -> MapperDiffOutcome
+where
+    A: SutAdapter + MapperStateSource,
+{
     let mut outcome = MapperDiffOutcome::default();
-    outcome.total = mapper_cases().len();
+    match mode {
+        // A capture run's "total" is the number of cases it was asked to
+        // capture, not the size of the whole table.
+        GoldenMode::Verify => outcome.total = mapper_cases().len(),
+        GoldenMode::Generate(names) => {
+            outcome.total = mapper_cases()
+                .iter()
+                .filter(|c| names.iter().any(|n| n == &c.name))
+                .count();
+        }
+    }
 
     for case in mapper_cases() {
+        if let GoldenMode::Generate(names) = mode {
+            if !names.iter().any(|n| n == &case.name) {
+                continue;
+            }
+            match capture_golden(adapter, case, workdir, golden_dir) {
+                Ok(info) => {
+                    outcome.passed += 1;
+                    outcome.generated.push(info);
+                }
+                Err(reason) => {
+                    outcome.failed += 1;
+                    outcome.failures.push((case.name.clone(), reason));
+                }
+            }
+            continue;
+        }
         match classify_case(adapter, case, workdir, golden_dir) {
             MapperCaseVerdict::Pass { .. } => outcome.passed += 1,
             MapperCaseVerdict::Skip => outcome.skipped += 1,
@@ -446,6 +539,43 @@ where
     outcome
 }
 
+/// Capture one case's live mapper-state body into the golden directory.
+///
+/// An existing golden is never overwritten: the capture exists to fill a
+/// **gap** (a board with no anchor at all), not to re-baseline a board that
+/// already has one.
+fn capture_golden<A>(
+    adapter: &mut A,
+    case: &RomMapperCase,
+    workdir: &Path,
+    golden_dir: &Path,
+) -> Result<GeneratedGolden, String>
+where
+    A: SutAdapter + MapperStateSource,
+{
+    let path = golden_dir.join(format!("{}.bin", case.name));
+    if path.exists() {
+        return Err(format!(
+            "the golden {} already exists; a capture never overwrites one",
+            path.display()
+        ));
+    }
+    let body = collect_mapper_state(adapter, case, workdir)
+        .map_err(|_| "core_init or load_rom failed".to_string())?;
+    if body.is_empty() {
+        return Err(
+            "the board produced an empty mapper-state body (no anchor can be built from it)"
+                .to_string(),
+        );
+    }
+    write_golden_file(golden_dir, &case.name, &body)
+        .map_err(|e| format!("cannot write the golden: {e}"))?;
+    Ok(GeneratedGolden {
+        name: case.name.clone(),
+        body_size: body.len(),
+    })
+}
+
 /// Format the harness summary the way the C++ harness prints it.
 pub fn format_summary(outcome: &MapperDiffOutcome) -> String {
     let mut s = String::new();
@@ -456,6 +586,12 @@ pub fn format_summary(outcome: &MapperDiffOutcome) -> String {
     s.push_str(&format!("Failed:    {}\n", outcome.failed));
     for (name, reason) in &outcome.failures {
         s.push_str(&format!("  [FAIL] {}: {}\n", name, reason));
+    }
+    for g in &outcome.generated {
+        s.push_str(&format!(
+            "  [GENERATED] {}: {} body bytes\n",
+            g.name, g.body_size
+        ));
     }
     s.push_str(&format!(
         "RESULT:    {}\n",
@@ -717,9 +853,11 @@ mod tests {
 
     #[test]
     fn table_matches_cxx_count() {
-        // The C++ tests[] array has 175 entries (including the duplicated
+        // The C++ tests[] array had 175 entries (including the duplicated
         // MMC3-pirate rows present in both step-5 and step-9.5 blocks).
-        assert_eq!(mapper_cases().len(), 175);
+        // External MMC3 board plan P0 added mapper 199 (an MMC3-family board
+        // that had no case at all) ⇒ 176.
+        assert_eq!(mapper_cases().len(), 176);
     }
 
     #[test]

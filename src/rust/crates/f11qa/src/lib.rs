@@ -274,23 +274,81 @@ pub mod mapper_byte_diff_entry {
 
     use crate::adapter::direct::Fceux11DirectAdapter;
     use crate::runner::mapper_byte_diff::{
-        format_summary, regression_exit_code, run_regression, MapperStateSource,
+        format_summary, regression_exit_code, run_regression_mode, GoldenMode, MapperStateSource,
     };
 
     /// C-ABI entry point replacing `tests/core/mapper_byte_diff_test.cpp:main()`.
     pub unsafe extern "C" fn kagami_qa_mapper_byte_diff_main(
-        _argc: i32,
-        _argv: *const *const std::os::raw::c_char,
+        argc: i32,
+        argv: *const *const std::os::raw::c_char,
     ) -> i32 {
         // WORKING_DIRECTORY is `tests/` (mirrors CMake CTest entry).
         let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let golden_dir = workdir.join("fixtures/golden_mapper");
 
+        // `--generate <name>...` captures the named cases into the golden
+        // directory.  It exists because the C++ harness that used to own the
+        // capture path was deleted, and the external-MMC3-board plan needs a
+        // way to fill an **anchor gap** (a board with no golden at all)
+        // before that board is migrated.  An existing golden is never
+        // overwritten (see `GoldenMode::Generate`), and a run without names
+        // is refused rather than silently capturing every skipped case.
+        let mut args: Vec<String> = Vec::new();
+        for i in 0..argc {
+            let ptr = unsafe { *argv.offset(i as isize) };
+            if ptr.is_null() {
+                break;
+            }
+            // SAFETY: ptr points to a null-terminated C string (the C-ABI
+            // contract for argv).
+            let arg = match unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str() {
+                Ok(s) => s.to_string(),
+                Err(_) => String::from("<invalid-utf8>"),
+            };
+            args.push(arg);
+        }
+
+        let mode = match parse_generate_args(&args[1..]) {
+            Ok(m) => m,
+            Err(e) => {
+                let _ = write!(std::io::stderr(), "{e}\n");
+                return 2;
+            }
+        };
+
         let mut adapter = Fceux11DirectAdapter::new();
-        let outcome = run_regression(&mut adapter, &workdir, &golden_dir);
+        let outcome = run_regression_mode(&mut adapter, &workdir, &golden_dir, &mode);
         let summary = format_summary(&outcome);
         let _ = write!(std::io::stdout(), "{}", summary);
         regression_exit_code(&outcome)
+    }
+
+    /// Parse the harness' command line.
+    ///
+    /// Only `--generate <name>...` is understood; anything else is an error,
+    /// so a typo cannot silently turn a verify run into a capture run.
+    fn parse_generate_args(args: &[String]) -> Result<GoldenMode, String> {
+        let mut names: Vec<String> = Vec::new();
+        let mut i = 0usize;
+        while i < args.len() {
+            if args[i] == "--generate" {
+                i += 1;
+                while i < args.len() && !args[i].starts_with("--") {
+                    names.push(args[i].clone());
+                    i += 1;
+                }
+                continue;
+            }
+            return Err(format!(
+                "mapper_byte_diff: unknown argument {:?} (the only argument is --generate <name>...)",
+                args[i]
+            ));
+        }
+        if names.is_empty() {
+            Ok(GoldenMode::Verify)
+        } else {
+            Ok(GoldenMode::Generate(names))
+        }
     }
 
     // Suppress unused-import warnings when only the harness entry is

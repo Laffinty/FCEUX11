@@ -635,7 +635,7 @@
     {
       "kgmqa_id": "kgmqa-025-mapper-byte-diff-cpp",
       "legacy_id": "mapper_byte_diff_test",
-      "title": "mapper 状态字节 vs golden_mapper/*.bin (175 cases / 158 unique / 152 golden)",
+      "title": "mapper 状态字节 vs golden_mapper/*.bin (176 cases / 159 unique / 154 golden)",
       "kind": [
         "harness-cpp"
       ],

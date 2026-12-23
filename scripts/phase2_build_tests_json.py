@@ -215,7 +215,7 @@ KG_CPP_HARNESS = [
      'fceux11_apu_wav_diff_test', None, 'tests', 60,
      ['apu', 'wav', 'diff'], 'blocking', None),
     ('kgmqa-025-mapper-byte-diff-cpp', 'mapper_byte_diff_test',
-     'mapper 状态字节 vs golden_mapper/*.bin (169 mapper)',
+     'mapper 状态字节 vs golden_mapper/*.bin (176 cases / 159 unique / 154 golden)',
      ['harness-cpp'], 'boards', 'internal',
      'fceux11_mapper_byte_diff_runner', None, 'tests', 60,
      ['mapper', 'diff'], 'blocking', None),
