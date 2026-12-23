@@ -62,7 +62,43 @@
 #include "ines.h"      // the iNES-side Init prototypes
 #include "unif.h"      // the UNIF-side Init prototypes
 
+// The legacy MMC3 kernel's file-scope registers (src/boards/mmc3.cpp).
+//
+// The legacy boards share EXPREGS / DRegBuf / MMC3_cmd / ... across carts,
+// so a board whose Power does NOT clear them inherits whatever the
+// previous board left behind.  A real run loads one board per process,
+// where those registers start zeroed; the probe drives 32 boards in one
+// process, so it has to reproduce that or the capture freezes the
+// previous board's leftovers as this board's initial state.
+//
+// The Rust side keeps the same values in per-context cells (fresh, zeroed
+// at every Init), so zeroing them here makes both sides start from the
+// same state.  The two PROCESS-level cells (mmc3opts / isRevB) are
+// deliberately NOT reset: they are shared by both sides by design
+// (plan Q5 = a), so both accumulate identically.
+extern uint8 MMC3_cmd;
+extern uint8 A000B;
+extern uint8 A001B;
+extern uint8 EXPREGS[8];
+extern uint8 DRegBuf[8];
+extern uint8 kt_extra;
+extern uint8 IRQCount, IRQLatch, IRQa, IRQReload;
+
 namespace extmmc3_probe {
+
+/// Zero the legacy kernel's file-scope registers (see above).
+inline void reset_legacy_registers() {
+    std::memset(EXPREGS, 0, sizeof(EXPREGS));
+    std::memset(DRegBuf, 0, sizeof(DRegBuf));
+    MMC3_cmd = 0;
+    A000B = 0;
+    A001B = 0;
+    kt_extra = 0;
+    IRQCount = 0;
+    IRQLatch = 0;
+    IRQa = 0;
+    IRQReload = 0;
+}
 
 /// One board under test.
 struct BoardCase {
@@ -204,6 +240,7 @@ inline std::vector<Write> extra_writes(const BoardCase& board) {
 /// without this read the board's only behaviour would stay unanchored.
 inline uint32_t read_probe_addr(const BoardCase& board) {
     if (board.unif && std::strcmp(board.unif, "603-5052") == 0) return 0x4020u;
+    if (board.unif && std::strcmp(board.unif, "158B") == 0) return 0x5000u;
     return 0u;
 }
 
@@ -252,6 +289,9 @@ public:
 
     /// The board's Init — the symbol the migration keeps.
     void init_board() {
+        // A fresh process starts with the kernel's registers zeroed; the
+        // probe runs many boards in one process, so it has to say so.
+        reset_legacy_registers();
         CartInfo info;
         std::memset(&info, 0, sizeof(info));
         info.mapper_number = board_.mapper_number;
