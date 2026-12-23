@@ -16,46 +16,24 @@
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
  */
 
-#include "mapinc_mmc3.h"
-#include "../unif.h"
-#include "mmc3.h"
+// SA-9602B (UNIF-only) — on the Rust MMC3 backend (external plan P2b,
+// 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P2).  The board owns the PRG wrap (a chip-selecting setprg8r
+// behind EXPREGS[1]) and a write window in $8000-$BFFF that latches its
+// own registers and then still calls the kernel's command write.  It also
+// sets the battery bit in the process cell and registers the UNIF CHR-RAM
+// as its battery buffer -- the first half lives in the Rust state machine,
+// the second (the buffer) in the bridge.
+//
+// What stays here is the Init symbol the loader calls: src/unif_bmap.h
+// ("SA-9602B") is unchanged and the board is NOT registered, so this
+// migration changes no loader behaviour.
 
-static void SA9602BPW(uint32 A, uint8 V) {
-	setprg8r(EXPREGS[1], A, V & 0x3F);
-	if (MMC3_cmd & 0x40)
-		setprg8r(0, 0x8000, ~(1));
-	else
-		setprg8r(0, 0xc000, ~(1));
-	setprg8r(0, 0xe000, ~(0));
-}
+#include "mapper_mmc3_rust.h"
 
-static DECLFW(SA9602BWrite) {
-	switch (A & 0xe001) {
-	case 0x8000: EXPREGS[0] = V; break;
-	case 0x8001:
-		if ((EXPREGS[0] & 7) < 6) {
-			EXPREGS[1] = V >> 6;
-			FixMMC3PRG(MMC3_cmd);
-		}
-		break;
-	}
-	MMC3_CMDWrite(A, V);
-}
-
-static void SA9602BPower(void) {
-	EXPREGS[0] = EXPREGS[1] = 0;
-	GenMMC3Power();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xBFFF, SA9602BWrite);
-}
-
-void SA9602B_Init(CartInfo *info) {
-	GenMMC3_Init(info, 512, 0, 0, 0);
-	pwrap = SA9602BPW;
-	mmc3opts |= 2;
-	info->addSaveGameBuf( UNIFchrrama, 32 * 1024 );
-	info->Power = SA9602BPower;
-	AddExState(EXPREGS, 2, 0, "EXPR");
-}
+void SA9602B_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardSa9602b); }

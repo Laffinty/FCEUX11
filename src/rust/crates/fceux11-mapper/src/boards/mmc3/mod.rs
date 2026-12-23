@@ -50,6 +50,9 @@ use crate::plan::{
     HANDLER_MMC3_KOF97_CMD_WRITE, HANDLER_MMC3_KOF97_IRQ_WRITE,
     HANDLER_MMC3_158B_PROT_WRITE, HANDLER_MMC3_158B_PROT_READ, HANDLER_MMC3_189_WRITE,
     HANDLER_MMC3_208_WRITE, HANDLER_MMC3_208_PROT_WRITE, HANDLER_MMC3_F15_WRITE,
+    HANDLER_MMC3_H2288_LO_WRITE, HANDLER_MMC3_H2288_HI_WRITE,
+    HANDLER_MMC3_SA9602B_WRITE, HANDLER_MMC3_SHERO_WRITE, HANDLER_MMC3_SHERO_READ,
+    HANDLER_MMC3_SL1632_WRITE,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -80,6 +83,11 @@ pub const BOARD_HKROM: u32 = 316;
 /// next free sentinel after the 306..=316 block the MMC3 family already
 /// uses (the external plan's D4 note: 302..=305 are the addrlatch pair).
 pub const BOARD_KOF97: u32 = 317;
+
+// External plan P2b: SA-9602B and SHERO are UNIF-only, so they take the
+// next free sentinels (317 is KOF97's).
+pub const BOARD_SA9602B: u32 = 318;
+pub const BOARD_SHEROES: u32 = 319;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -137,6 +145,12 @@ pub enum Board {
     M189,
     M208,
     BmcF15,
+    /// External plan P2b: h2288 (iNES 123) and SL-1632 (iNES 14) keep their
+    /// iNES numbers; SA-9602B and SHERO are UNIF-only (sentinels).
+    M123,
+    M14,
+    UnlSa9602b,
+    UnlSheroes,
 }
 
 impl Board {
@@ -191,6 +205,10 @@ impl Board {
             189 => Board::M189,
             208 => Board::M208,
             259 => Board::BmcF15,
+            123 => Board::M123,
+            14 => Board::M14,
+            BOARD_SA9602B => Board::UnlSa9602b,
+            BOARD_SHEROES => Board::UnlSheroes,
             _ => return None,
         })
     }
@@ -246,6 +264,10 @@ impl Board {
             Board::M189 => 189,
             Board::M208 => 208,
             Board::BmcF15 => 259,
+            Board::M123 => 123,
+            Board::M14 => 14,
+            Board::UnlSa9602b => BOARD_SA9602B,
+            Board::UnlSheroes => BOARD_SHEROES,
         }
     }
 
@@ -271,7 +293,8 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     4, 12, 37, 44, 45, 47, 49, 52, 76, 74, 114, 115, 118, 119, 134, 165, 191, 192, 194, 195,
     196, BOARD_UNL_MALISB, 197, 198, 205, 361, 366, 245, 249, 250, 254, 406, BOARD_TBROM,
     BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
-    BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259,
+    BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259, 123, 14,
+    BOARD_SA9602B, BOARD_SHEROES,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -357,6 +380,15 @@ pub struct Mmc3 {
     cmdin: *mut u8,
     chrr: *mut u8,
     ppuc: *mut u8,
+    /// External plan P2b: SHERO's DIPSW byte and SL-1632's named state
+    /// bytes (CHRC / PRG0 / PRG1 / BRK / MIRR / SWAP).
+    dipsw: *mut u8,
+    chrc: *mut u8,
+    p0: *mut u8,
+    p1: *mut u8,
+    bbrk: *mut u8,
+    mirr: *mut u8,
+    swap: *mut u8,
     /// Legacy's runtime-only TKSMIR[8] (never saved in a savestate).
     tksmir: UnsafeCell<[u8; 8]>,
     wram: Option<Box<[u8]>>,
@@ -422,6 +454,11 @@ impl Mmc3 {
             if battery {
                 *opts |= 2;
             }
+            // SA-9602B sets the battery bit itself (mmc3opts |= 2) instead
+            // of passing a battery argument to GenMMC3_Init.
+            if board == Board::UnlSa9602b {
+                *opts |= 2;
+            }
             if matches!(board, Board::M12 | Board::M114) {
                 *(isrevb_ptr() as *mut i32) = 0;
             }
@@ -443,6 +480,13 @@ impl Mmc3 {
         let mut cmdin: *mut u8 = core::ptr::null_mut();
         let mut chrr: *mut u8 = core::ptr::null_mut();
         let mut ppuc: *mut u8 = core::ptr::null_mut();
+        let mut dipsw: *mut u8 = core::ptr::null_mut();
+        let mut chrc: *mut u8 = core::ptr::null_mut();
+        let mut p0: *mut u8 = core::ptr::null_mut();
+        let mut p1: *mut u8 = core::ptr::null_mut();
+        let mut bbrk: *mut u8 = core::ptr::null_mut();
+        let mut mirr: *mut u8 = core::ptr::null_mut();
+        let mut swap: *mut u8 = core::ptr::null_mut();
 
         // Board extras, in legacy AddExState order.
         match board {
@@ -541,6 +585,32 @@ impl Mmc3 {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
             }
+            // External plan P2b.
+            Board::M123 => {
+                expr = add_expr_cell(&mut cells, 2)?;
+                expr_len = 2;
+            }
+            Board::UnlSa9602b => {
+                expr = add_expr_cell(&mut cells, 2)?;
+                expr_len = 2;
+            }
+            Board::UnlSheroes => {
+                expr = add_expr_cell(&mut cells, 4)?;
+                expr_len = 4;
+                dipsw = add_cell(&mut cells, b"DIPSW\0", 1)?;
+                // The board's 8 KiB CHR-RAM (legacy allocated it itself and
+                // mapped it at chip 0x10).
+                chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
+            }
+            Board::M14 => {
+                // SL-1632's six named chunks, in the legacy SFORMAT order.
+                chrc = add_cell(&mut cells, b"CHRC\0", 8)?;
+                p0 = add_cell(&mut cells, b"PRG0\0", 1)?;
+                p1 = add_cell(&mut cells, b"PRG1\0", 1)?;
+                bbrk = add_cell(&mut cells, b"BRK\0", 1)?;
+                mirr = add_cell(&mut cells, b"MIRR\0", 1)?;
+                swap = add_cell(&mut cells, b"SWAP\0", 1)?;
+            }
             Board::Gn45_361 | Board::Gn45_366 => {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
@@ -596,6 +666,13 @@ impl Mmc3 {
             cmdin,
             chrr,
             ppuc,
+            dipsw,
+            chrc,
+            p0,
+            p1,
+            bbrk,
+            mirr,
+            swap,
             tksmir: UnsafeCell::new([0u8; 8]),
             wram,
             wram_len,
@@ -701,6 +778,86 @@ impl Mmc3 {
     fn set_ppuchrbus(&self, v: u8) {
         if !self.ppuc.is_null() {
             wr(self.ppuc, v);
+        }
+    }
+
+    // ---- external plan P2b accessors --------------------------------------
+
+    /// SHERO's DIPSW byte (the value its read handler answers with).
+    fn dipsw(&self) -> u8 {
+        if self.dipsw.is_null() {
+            0
+        } else {
+            rd(self.dipsw)
+        }
+    }
+    fn set_dipsw(&self, v: u8) {
+        if !self.dipsw.is_null() {
+            wr(self.dipsw, v);
+        }
+    }
+
+    /// SL-1632's named state bytes.
+    fn sl_chrc(&self, i: usize) -> u8 {
+        if self.chrc.is_null() {
+            0
+        } else {
+            // SAFETY: the CHRC cell holds 8 bytes and i is masked to 0..7.
+            unsafe { *self.chrc.add(i & 7) }
+        }
+    }
+    fn set_sl_chrc(&self, i: usize, v: u8) {
+        if !self.chrc.is_null() {
+            // SAFETY: the CHRC cell holds 8 bytes and i is masked to 0..7.
+            unsafe { *self.chrc.add(i & 7) = v; }
+        }
+    }
+    fn sl_prg0(&self) -> u8 {
+        if self.p0.is_null() {
+            0
+        } else {
+            rd(self.p0)
+        }
+    }
+    fn set_sl_prg0(&self, v: u8) {
+        if !self.p0.is_null() {
+            wr(self.p0, v);
+        }
+    }
+    fn sl_prg1(&self) -> u8 {
+        if self.p1.is_null() {
+            0
+        } else {
+            rd(self.p1)
+        }
+    }
+    fn set_sl_prg1(&self, v: u8) {
+        if !self.p1.is_null() {
+            wr(self.p1, v);
+        }
+    }
+    fn sl_bbrk(&self) -> u8 {
+        if self.bbrk.is_null() {
+            0
+        } else {
+            rd(self.bbrk)
+        }
+    }
+    fn set_sl_bbrk(&self, v: u8) {
+        if !self.bbrk.is_null() {
+            wr(self.bbrk, v);
+        }
+    }
+    fn sl_mirr(&self) -> u8 {
+        if self.mirr.is_null() {
+            0
+        } else {
+            rd(self.mirr)
+        }
+    }
+    fn set_sl_mirr(&self, v: u8) {
+        if !self.mirr.is_null() {
+            wr(self.mirr, v);
         }
     }
 
@@ -921,6 +1078,30 @@ impl Mmc3 {
                 emit(plan, OpKind::SetPrg16, 0, 0x8000, bank & mask)?;
                 return emit(plan, OpKind::SetPrg16, 0, 0xC000, (bank & mask) | mode);
             }
+            // External plan P2b.
+            Board::M123 => {
+                let e0 = self.expr0();
+                if (e0 & 0x40) != 0 {
+                    let bank = ((e0 & 5) | ((e0 & 8) >> 2) | ((e0 & 0x20) >> 2)) as u32;
+                    if (e0 & 2) != 0 {
+                        return emit(plan, OpKind::SetPrg32, 0, 0x8000, bank >> 1);
+                    }
+                    emit(plan, OpKind::SetPrg16, 0, 0x8000, bank)?;
+                    return emit(plan, OpKind::SetPrg16, 0, 0xC000, bank);
+                }
+                (v & 0x3F) as u32
+            }
+            Board::UnlSa9602b => {
+                // setprg8r(EXPREGS[1], A, V & 0x3F), then the two fixed
+                // windows (the legacy passes ~1 / ~0, which the engine masks).
+                emit(plan, OpKind::SetPrg8r, self.expr_at(1), a, (v & 0x3F) as u32)?;
+                if (self.cmd() & 0x40) != 0 {
+                    emit(plan, OpKind::SetPrg8r, 0, 0x8000, 0xFE)?;
+                } else {
+                    emit(plan, OpKind::SetPrg8r, 0, 0xC000, 0xFE)?;
+                }
+                return emit(plan, OpKind::SetPrg8r, 0, 0xE000, 0xFF);
+            }
             _ => ((v & 0x7F) as u32) | (((self.kt_extra() & 4) as u32) << 4),
         };
         emit(plan, OpKind::SetPrg8, 0, a, bank)
@@ -1088,6 +1269,44 @@ impl Mmc3 {
                 self.fix_prg(plan, self.cmd() as i32)
             }
             Board::M249 => emit(plan, OpKind::SetChr1, 0, a, self.m249_chr_bank(v)),
+            // External plan P2b.
+            Board::UnlSheroes => {
+                let e0 = self.expr0() as u32;
+                if (e0 & 0x40) != 0 {
+                    // The whole CHR window becomes the board's CHR-RAM.
+                    return emit(plan, OpKind::SetChr8r, 0x10, 0, 0);
+                }
+                let extra = if a < 0x800 {
+                    (e0 & 8) << 5
+                } else if a < 0x1000 {
+                    (e0 & 4) << 6
+                } else if a < 0x1800 {
+                    (e0 & 1) << 8
+                } else {
+                    (e0 & 2) << 7
+                };
+                emit(plan, OpKind::SetChr1, 0, a, (v as u32) | extra)
+            }
+            Board::M14 => {
+                // SL-1632's CHR wrap: eight fixed windows, the base taken
+                // from the command register and the page bits from BRK.
+                let cbase = ((self.cmd() & 0x80) as u32) << 5;
+                let bbrk = self.sl_bbrk() as u32;
+                let page0 = (bbrk & 0x08) << 5;
+                let page1 = (bbrk & 0x20) << 3;
+                let page2 = (bbrk & 0x80) << 1;
+                let d0 = self.dreg(0) as u32;
+                let d1 = self.dreg(1) as u32;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x0000, page0 | (d0 & 0xFE))?;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x0400, page0 | d0 | 1)?;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x0800, page0 | (d1 & 0xFE))?;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x0C00, page0 | d1 | 1)?;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x1000, page1 | self.dreg(2) as u32)?;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x1400, page1 | self.dreg(3) as u32)?;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x1800, page2 | self.dreg(4) as u32)?;
+                emit(plan, OpKind::SetChr1, 0, cbase ^ 0x1c00, page2 | self.dreg(5) as u32)?;
+                Ok(())
+            }
             Board::M118 | Board::Tlsrom => self.tks_wrap(plan, a, v),
             _ => emit(plan, OpKind::SetChr1, 0, a, v as u32),
         }
@@ -1189,6 +1408,17 @@ impl Mmc3 {
                 self.set_expr_at(0, *val);
             }
             self.fix_prg(plan, self.cmd() as i32)?;
+            let a000 = self.a000();
+            return self.mwrap(plan, a000);
+        }
+
+        if self.board == Board::M14 {
+            // SL-1632's CHR wrap ignores the address it is handed, so the
+            // eight calls FixMMC3CHR makes produce the same eight ops.
+            // Emitting them once keeps the plan inside the 32-op budget;
+            // the intermediate mapping writes are unobservable (the same
+            // argument mapper 245 uses).
+            self.cwrap(plan, 0, 0)?;
             let a000 = self.a000();
             return self.mwrap(plan, a000);
         }
@@ -1705,6 +1935,66 @@ impl Mmc3 {
                     0xF000,
                 )?;
             }
+            // External plan P2b.
+            Board::M123 => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_H2288_LO_WRITE,
+                    0x5000,
+                    0x5FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_H2288_HI_WRITE,
+                    0x8000,
+                    0x9FFF,
+                )?;
+            }
+            Board::UnlSa9602b => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_SA9602B_WRITE,
+                    0x8000,
+                    0xBFFF,
+                )?;
+            }
+            Board::UnlSheroes => {
+                self.set_dipsw(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_SHERO_WRITE,
+                    0x4100,
+                    0x4100,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_SHERO_READ,
+                    0x4100,
+                    0x4100,
+                )?;
+            }
+            Board::M14 => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_SL1632_WRITE,
+                    0x4100,
+                    0xFFFF,
+                )?;
+            }
             // GenMMC3Power-only boards: M74/M76/M118/M119/M191/M192/M194/
             // M197/UNIF TBROM..HKROM (TLSROM's hooks are installed by the
             // bridge; its cwrap/mwrap are in this state machine).
@@ -1766,6 +2056,13 @@ impl Mmc3 {
                 self.set_expr_at(2, 0);
                 self.mmc3_reg_reset(plan)?;
             }
+            Board::UnlSheroes => {
+                // SHERO's Reset toggles the byte its read handler answers
+                // with (tekker ^= 0xFF).
+                self.mmc3_reg_reset(plan)?;
+                let v = self.dipsw() ^ 0xFF;
+                self.set_dipsw(v);
+            }
             _ => {
                 self.mmc3_reg_reset(plan)?;
             }
@@ -1777,9 +2074,39 @@ impl Mmc3 {
     pub fn resync_into(&self, plan: &mut Plan) -> Result<(), MapperError> {
         plan.len = 0;
         let cmd = self.cmd() as i32;
+        if self.board == Board::M14 {
+            // SL-1632 installs its own GameStateRestore: in the "BRK" mode it
+            // re-runs the kernel's fixes, otherwise it re-applies its own
+            // mapping.
+            if (self.sl_bbrk() & 2) != 0 {
+                self.fix_prg(plan, cmd)?;
+                self.fix_chr(plan, cmd)?;
+            } else {
+                self.sl_sync(plan)?;
+            }
+            return Ok(());
+        }
         self.fix_prg(plan, cmd)?;
         self.fix_chr(plan, cmd)?;
         Ok(())
+    }
+
+    /// SL-1632's Sync(): its own PRG, CHR and mirror mapping.
+    fn sl_sync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        emit(plan, OpKind::SetPrg8, 0, 0x8000, self.sl_prg0() as u32)?;
+        emit(plan, OpKind::SetPrg8, 0, 0xA000, self.sl_prg1() as u32)?;
+        emit(plan, OpKind::SetPrg8, 0, 0xC000, 0xFE)?;
+        emit(plan, OpKind::SetPrg8, 0, 0xE000, 0xFF)?;
+        for i in 0..8usize {
+            emit(
+                plan,
+                OpKind::SetChr1,
+                0,
+                (i as u32) << 10,
+                self.sl_chrc(i) as u32,
+            )?;
+        }
+        emit(plan, OpKind::SetMirror, 0, (self.sl_mirr() as u32) ^ 1, 0)
     }
 
     // ---- write handlers ----------------------------------------------------
@@ -2199,6 +2526,81 @@ impl Mmc3 {
         Ok(())
     }
 
+    // ---- external plan P2b handlers --------------------------------------
+
+    /// h2288's low write ($5000-$5FFF): only $5800-$5FFF act.
+    fn h2288_lo_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (addr & 0x800) != 0 {
+            if (addr & 1) != 0 {
+                self.set_expr_at(1, val);
+            } else {
+                self.set_expr0(val);
+            }
+            self.fix_prg(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
+    /// h2288's high write ($8000-$9FFF): the permuted command write.
+    fn h2288_hi_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr & 0x8001 {
+            0x8000 => {
+                let v = (val & 0xC0) | M114_PERM[(val & 7) as usize];
+                self.cmd_write(0x8000, v, plan)
+            }
+            0x8001 => self.cmd_write(0x8001, val, plan),
+            _ => Ok(()),
+        }
+    }
+
+    /// SA-9602B's write ($8000-$BFFF): its own latch, then the kernel's
+    /// command write.
+    fn sa9602b_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr & 0xE001 {
+            0x8000 => self.set_expr0(val),
+            0x8001 => {
+                if (self.expr0() & 7) < 6 {
+                    self.set_expr_at(1, val >> 6);
+                    self.fix_prg(plan, self.cmd() as i32)?;
+                }
+            }
+            _ => {}
+        }
+        self.cmd_write(addr, val, plan)
+    }
+
+    /// SL-1632's write ($4100-$FFFF).
+    fn sl1632_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr == 0xA131 {
+            self.set_sl_bbrk(val);
+        }
+        if (self.sl_bbrk() & 2) != 0 {
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)?;
+            if addr < 0xC000 {
+                self.cmd_write(addr, val, plan)
+            } else {
+                self.irq_write(addr, val, plan)
+            }
+        } else {
+            if (0xB000..=0xE003).contains(&addr) {
+                let ind = ((((addr & 2) | (addr >> 10)) >> 1) + 2) & 7;
+                let sar = (addr & 1) << 2;
+                let old = self.sl_chrc(ind as usize);
+                let new = (old & (0xF0 >> sar)) | ((val & 0x0F) << sar);
+                self.set_sl_chrc(ind as usize, new);
+            } else {
+                match addr & 0xF003 {
+                    0x8000 => self.set_sl_prg0(val),
+                    0xA000 => self.set_sl_prg1(val),
+                    0x9000 => self.set_sl_mirr(val & 1),
+                    _ => {}
+                }
+            }
+            self.sl_sync(plan)
+        }
+    }
+
     fn generic_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
         if (0x5000..=0x5FFF).contains(&addr) {
             self.kt008_write(addr, val, plan)?;
@@ -2399,6 +2801,35 @@ impl Mmc3 {
                 }
                 if (0xC000..=0xF000).contains(&addr) {
                     return self.kof97_irq_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P2b.
+            Board::M123 => {
+                if (0x5000..=0x5FFF).contains(&addr) {
+                    return self.h2288_lo_write(addr, val, plan);
+                }
+                if (0x8000..=0x9FFF).contains(&addr) {
+                    return self.h2288_hi_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::UnlSa9602b => {
+                if (0x8000..=0xBFFF).contains(&addr) {
+                    return self.sa9602b_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::UnlSheroes => {
+                if addr == 0x4100 {
+                    self.set_expr0(val);
+                    return self.fix_chr(plan, self.cmd() as i32);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M14 => {
+                if (0x4100..=0xFFFF).contains(&addr) {
+                    return self.sl1632_write(addr, val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

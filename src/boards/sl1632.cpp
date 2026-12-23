@@ -16,103 +16,24 @@
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
  */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
-#include "simple_carts.h"          // v1.8 Phase F
+// SL-1632 (iNES 14) — on the Rust MMC3 backend (external plan P2b,
+// 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P2).  The board owns the CHR wrap, its own PRG/CHR/mirror mapping
+// (Sync), a write window over $4100-$FFFF and its own GameStateRestore;
+// its state is six named chunks (CHRC / PRG0 / PRG1 / BRK / MIRR / SWAP).
+// Those live in the Rust state machine
+// (src/rust/crates/fceux11-mapper/src/boards/mmc3/); the engine wiring and
+// the handler tables are in src/mapper_mmc3_rust.cpp.
+//
+// What stays here is the Init symbol the loaders call: src/ines_bmap.h
+// (14) and src/unif_bmap.h ("SL1632") are unchanged.  The registration
+// moved to the bridge with the same number and the same name.
 
-static uint8 chrcmd[8], prg0, prg1, bbrk, mirr, swap;
-static SFORMAT StateRegs[] =
-{
-	{ chrcmd, 8, "CHRC" },
-	{ &prg0, 1, "PRG0" },
-	{ &prg1, 1, "PRG1" },
-	{ &bbrk, 1, "BRK" },
-	{ &mirr, 1, "MIRR" },
-	{ &swap, 1, "SWAP" },
-	{ 0 }
-};
+#include "mapper_mmc3_rust.h"
 
-static void Sync(void) {
-	int i;
-	setprg8(0x8000, prg0);
-	setprg8(0xA000, prg1);
-	setprg8(0xC000, ~1);
-	setprg8(0xE000, ~0);
-	for (i = 0; i < 8; i++)
-		setchr1(i << 10, chrcmd[i]);
-	setmirror(mirr ^ 1);
-}
-
-static void UNLSL1632CW(uint32 A, uint8 V) {
-	int cbase = (MMC3_cmd & 0x80) << 5;
-	int page0 = (bbrk & 0x08) << 5;
-	int page1 = (bbrk & 0x20) << 3;
-	int page2 = (bbrk & 0x80) << 1;
-	setchr1(cbase ^ 0x0000, page0 | (DRegBuf[0] & (~1)));
-	setchr1(cbase ^ 0x0400, page0 | DRegBuf[0] | 1);
-	setchr1(cbase ^ 0x0800, page0 | (DRegBuf[1] & (~1)));
-	setchr1(cbase ^ 0x0C00, page0 | DRegBuf[1] | 1);
-	setchr1(cbase ^ 0x1000, page1 | DRegBuf[2]);
-	setchr1(cbase ^ 0x1400, page1 | DRegBuf[3]);
-	setchr1(cbase ^ 0x1800, page2 | DRegBuf[4]);
-	setchr1(cbase ^ 0x1c00, page2 | DRegBuf[5]);
-}
-
-static DECLFW(UNLSL1632CMDWrite) {
-	if (A == 0xA131) {
-		bbrk = V;
-	}
-	if (bbrk & 2) {
-		FixMMC3PRG(MMC3_cmd);
-		FixMMC3CHR(MMC3_cmd);
-		if (A < 0xC000)
-			MMC3_CMDWrite(A, V);
-		else
-			MMC3_IRQWrite(A, V);
-	} else {
-		if ((A >= 0xB000) && (A <= 0xE003)) {
-			int ind = ((((A & 2) | (A >> 10)) >> 1) + 2) & 7;
-			int sar = ((A & 1) << 2);
-			chrcmd[ind] = (chrcmd[ind] & (0xF0 >> sar)) | ((V & 0x0F) << sar);
-		} else
-			switch (A & 0xF003) {
-			case 0x8000: prg0 = V; break;
-			case 0xA000: prg1 = V; break;
-			case 0x9000: mirr = V & 1; break;
-			}
-		Sync();
-	}
-}
-
-static void StateRestore(int version) {
-	if (bbrk & 2) {
-		FixMMC3PRG(MMC3_cmd);
-		FixMMC3CHR(MMC3_cmd);
-	} else
-		Sync();
-}
-
-static void UNLSL1632Power(void) {
-	GenMMC3Power();
-	SetWriteHandler(0x4100, 0xFFFF, UNLSL1632CMDWrite);
-}
-
-void UNLSL1632_Init(CartInfo *info) {
-	GenMMC3_Init(info, 256, 512, 0, 0);
-	cwrap = UNLSL1632CW;
-	info->Power = UNLSL1632Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
-}
-
-// v1.8 Phase F incremental.
-namespace fceu11 {
-namespace {
-static MapperEntryRegister kMapper14Register{
-    MapperEntry{14, "REX SL-1632", &UNLSL1632_Init,
-        [](Bus& bus) { return std::make_unique<Mapper14Cart>(bus); }}
-};
-}  // namespace
-}  // namespace fceu11
+void UNLSL1632_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, 14); }

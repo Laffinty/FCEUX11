@@ -241,6 +241,9 @@ inline std::vector<Write> extra_writes(const BoardCase& board) {
 inline uint32_t read_probe_addr(const BoardCase& board) {
     if (board.unif && std::strcmp(board.unif, "603-5052") == 0) return 0x4020u;
     if (board.unif && std::strcmp(board.unif, "158B") == 0) return 0x5000u;
+    // SHERO answers a read at $4100 with its DIPSW byte, which the board's
+    // Reset toggles -- so the read-back has to happen AFTER the reset.
+    if (board.unif && std::strcmp(board.unif, "SHERO") == 0) return 0x4100u;
     return 0u;
 }
 

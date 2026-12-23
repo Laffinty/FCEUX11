@@ -131,9 +131,12 @@ std::vector<Record> drive(const extmmc3_probe::BoardCase& board) {
         std::snprintf(label, sizeof(label), "write%04x", w.addr);
         steps.push_back(Record{label, driver.snapshot().text});
     }
+    driver.reset();
     // The board's own read path, when it has one the mapping snapshot
-    // cannot see (603-5052's protection register).  Read through the
-    // installed read handler, exactly as the CPU would.
+    // cannot see (603-5052's protection register, 158B's protection
+    // window, SHERO's DIPSW byte).  Read through the installed read
+    // handler, exactly as the CPU would -- AFTER the reset, because
+    // SHERO's Reset toggles the byte it answers with.
     const uint32_t probe_addr = extmmc3_probe::read_probe_addr(board);
     if (probe_addr != 0) {
         readfunc reader = GetReadHandler(static_cast<int32_t>(probe_addr));
@@ -142,7 +145,6 @@ std::vector<Record> drive(const extmmc3_probe::BoardCase& board) {
         std::snprintf(label, sizeof(label), "read%04x", probe_addr);
         steps.push_back(Record{label, extmmc3_probe::hex_byte(value)});
     }
-    driver.reset();
     steps.push_back(Record{"reset", driver.snapshot().text});
     return steps;
 }

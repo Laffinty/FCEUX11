@@ -482,12 +482,8 @@ mod tests {
             "src/boards/et-100.cpp",
             "src/boards/et-4320.cpp",
             "src/boards/fk23c.cpp",
-            "src/boards/h2288.cpp",
             "src/boards/hp10xx_hp20xx.cpp",
             "src/boards/mmc3_base_cart.cpp",
-            "src/boards/sa-9602b.cpp",
-            "src/boards/sheroes.cpp",
-            "src/boards/sl1632.cpp",
             "src/boards/super24.cpp",
             "src/boards/t-227-1.cpp",
         ];
@@ -496,7 +492,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 21 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 17 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 
@@ -519,6 +515,16 @@ mod tests {
             ("src/boards/189.cpp", "fceu11::Mmc3RustInit(info, 189)"),
             ("src/boards/208.cpp", "fceu11::Mmc3RustInit(info, 208)"),
             ("src/boards/F-15.cpp", "fceu11::Mmc3RustInit(info, 259)"),
+            ("src/boards/h2288.cpp", "fceu11::Mmc3RustInit(info, 123)"),
+            ("src/boards/sl1632.cpp", "fceu11::Mmc3RustInit(info, 14)"),
+            (
+                "src/boards/sa-9602b.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardSa9602b)",
+            ),
+            (
+                "src/boards/sheroes.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardSheroes)",
+            ),
         ] {
             let text = read_code_lines(rel);
             assert!(text.contains(needle), "{rel} lost its Rust Init trampoline");

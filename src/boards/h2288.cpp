@@ -16,66 +16,24 @@
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
  */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
-#include "simple_carts.h"          // v1.8 Phase F
+// h2288 (iNES 123) — on the Rust MMC3 backend (external plan P2b,
+// 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P2).  The board owns the PRG wrap (16 KiB / 32 KiB modes behind
+// EXPREGS[0]), a low write window in $5000-$5FFF and a high one in
+// $8000-$9FFF that permutes the command write through the M114 table.
+// Those live in the Rust state machine
+// (src/rust/crates/fceux11-mapper/src/boards/mmc3/); the engine wiring and
+// the handler tables are in src/mapper_mmc3_rust.cpp.
+//
+// What stays here is the Init symbol the loaders call: src/ines_bmap.h
+// (123) and src/unif_bmap.h ("H2288") are unchanged.  The registration
+// moved to the bridge with the same number and the same name.
 
-extern uint8 m114_perm[8];
+#include "mapper_mmc3_rust.h"
 
-static void H2288PW(uint32 A, uint8 V) {
-	if (EXPREGS[0] & 0x40) {
-		uint8 bank = (EXPREGS[0] & 5) | ((EXPREGS[0] & 8) >> 2) | ((EXPREGS[0] & 0x20) >> 2);
-		if (EXPREGS[0] & 2)
-			setprg32(0x8000, bank >> 1);
-		else{
-			setprg16(0x8000, bank);
-			setprg16(0xC000, bank);
-		}
-	} else
-		setprg8(A, V & 0x3F);
-}
-
-static DECLFW(H2288WriteHi) {
-	switch (A & 0x8001) {
-	case 0x8000: MMC3_CMDWrite(0x8000, (V & 0xC0) | (m114_perm[V & 7])); break;
-	case 0x8001: MMC3_CMDWrite(0x8001, V); break;
-	}
-}
-
-static DECLFW(H2288WriteLo) {
-	if (A & 0x800) {
-		if (A & 1)
-			EXPREGS[1] = V;
-		else
-			EXPREGS[0] = V;
-		FixMMC3PRG(MMC3_cmd);
-	}
-}
-
-static void H2288Power(void) {
-	EXPREGS[0] = EXPREGS[1] = 0;
-	GenMMC3Power();
-//	SetReadHandler(0x5000,0x5FFF,H2288Read);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x5000, 0x5FFF, H2288WriteLo);
-	SetWriteHandler(0x8000, 0x9FFF, H2288WriteHi);
-}
-
-void UNLH2288_Init(CartInfo *info) {
-	GenMMC3_Init(info, 256, 256, 0, 0);
-	pwrap = H2288PW;
-	info->Power = H2288Power;
-	AddExState(EXPREGS, 2, 0, "EXPR");
-}
-
-// v1.8 Phase F incremental.
-namespace fceu11 {
-namespace {
-static MapperEntryRegister kMapper123Register{
-    MapperEntry{123, "MMC3 PIRATE H2288", &UNLH2288_Init,
-        [](Bus& bus) { return std::make_unique<Mapper123Cart>(bus); }}
-};
-}  // namespace
-}  // namespace fceu11
+void UNLH2288_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, 123); }

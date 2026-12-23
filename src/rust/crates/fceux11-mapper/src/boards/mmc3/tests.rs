@@ -1287,3 +1287,117 @@ fn external_f15_write_needs_a001_bit7() {
     assert_eq!(plan.ops[1].kind, OpKind::SetPrg16 as u8);
     assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0x0B));
 }
+// ---------------------------------------------------------------------------
+// External plan P2b: h2288 / SA-9602B / SHERO / SL-1632.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn external_h2288_windows_and_permuted_command_write() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(123, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.len_at(9), Some(2));
+    // The power clears EXPREGS[0..1].
+    assert_eq!((m.expr0(), m.expr_at(1)), (0, 0));
+    for (aux, lo, hi) in [
+        (HANDLER_MMC3_H2288_LO_WRITE, 0x5000u32, 0x5FFFu32),
+        (HANDLER_MMC3_H2288_HI_WRITE, 0x8000, 0x9FFF),
+    ] {
+        assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+            op.kind == OpKind::InstallWrite as u8 && op.aux == aux && op.a == lo && op.b == hi
+        }));
+    }
+
+    // The low window only acts on $5800-$5FFF.
+    m.write_into(0x5000, 0x21, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0, "the low window ignores $5000-$57FF");
+    m.write_into(0x5800, 0x21, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x21);
+    m.write_into(0x5801, 0x37, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(1), 0x37);
+
+    // The high window permutes the command value through the M114 table.
+    m.set_cmd(0x00);
+    m.write_into(0x8000, 0x03, 0, &mut plan).unwrap();
+    assert_eq!(m.cmd(), M114_PERM[3], "the command value is permuted");
+}
+
+#[test]
+fn external_sa9602b_latch_and_process_cell() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(BOARD_SA9602B, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.len_at(9), Some(2));
+    // SA-9602B sets the battery bit in the process cell itself.
+    assert_eq!(unsafe { *mmc3opts_ptr() } & 2, 2);
+
+    // $8001 latches the chip select (EXPREGS[0] & 7 must be below 6).
+    m.write_into(0x8000, 0x05, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x05);
+    m.write_into(0x8001, 0xC0, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(1), 0x03, "V >> 6");
+}
+
+#[test]
+fn external_shero_chr_ram_and_dipsw_toggle() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(BOARD_SHEROES, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    // EXPR + DIPSW + CHRR, in that order.
+    assert_eq!(m.cells.len(), 12);
+    assert_eq!(m.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(m.cells.tag_at(10), Some(&b"DIPSW\0"[..]));
+    assert_eq!(m.cells.tag_at(11), Some(&b"CHRR\0"[..]));
+    assert_eq!(m.cells.len_at(9), Some(4));
+    assert_eq!(m.cells.len_at(10), Some(1));
+    assert_eq!(m.cells.len_at(11), Some(8192));
+
+    // The power clears the DIPSW byte; the Reset toggles it.
+    assert_eq!(m.dipsw(), 0);
+    m.reset_into(&mut plan).unwrap();
+    assert_eq!(m.dipsw(), 0xFF);
+    m.reset_into(&mut plan).unwrap();
+    assert_eq!(m.dipsw(), 0x00);
+}
+
+#[test]
+fn external_sl1632_named_state_and_sync() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(14, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    // The six named chunks, in the legacy SFORMAT order.
+    assert_eq!(m.cells.len(), 15);
+    assert_eq!(m.cells.tag_at(9), Some(&b"CHRC\0"[..]));
+    assert_eq!(m.cells.tag_at(10), Some(&b"PRG0\0"[..]));
+    assert_eq!(m.cells.tag_at(11), Some(&b"PRG1\0"[..]));
+    assert_eq!(m.cells.tag_at(12), Some(&b"BRK\0"[..]));
+    assert_eq!(m.cells.tag_at(13), Some(&b"MIRR\0"[..]));
+    assert_eq!(m.cells.tag_at(14), Some(&b"SWAP\0"[..]));
+    assert_eq!(m.cells.len_at(9), Some(8));
+
+    // $8000 / $A000 / $9000 latch PRG0 / PRG1 / MIRR, then Sync() maps them.
+    m.write_into(0x8000, 0x11, 0, &mut plan).unwrap();
+    m.write_into(0xA000, 0x22, 0, &mut plan).unwrap();
+    m.write_into(0x9000, 0x01, 0, &mut plan).unwrap();
+    assert_eq!((m.sl_prg0(), m.sl_prg1(), m.sl_mirr()), (0x11, 0x22, 1));
+    // Sync(): four PRG windows, eight CHR windows and the mirror.
+    assert_eq!(plan.len as usize, 13);
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 0x11));
+    assert_eq!(plan.ops[12].kind, OpKind::SetMirror as u8);
+    assert_eq!(plan.ops[12].a, 0, "mirr ^ 1");
+}

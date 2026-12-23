@@ -52,6 +52,10 @@ void Mmc3RustInit(CartInfo* info, uint32_t board);
 constexpr uint32_t kMmc3Board6035052 = 238;
 constexpr uint32_t kMmc3BoardA9746 = 219;
 constexpr uint32_t kMmc3BoardKof97 = 317;
+// External plan P2b: SA-9602B and SHERO are UNIF-only, so they take the
+// next free sentinels.
+constexpr uint32_t kMmc3BoardSa9602b = 318;
+constexpr uint32_t kMmc3BoardSheroes = 319;
 
 // Process-level cell accessors for the legacy G12 ② aliases in boards/mmc3.cpp.
 // These thin bridges are the only place the ABI's fceux11_mapper_process_cell is

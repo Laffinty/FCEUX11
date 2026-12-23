@@ -16,65 +16,24 @@
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
  */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
+// SHERO (UNIF-only) — on the Rust MMC3 backend (external plan P2b,
+// 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P2).  The board owns the CHR wrap (either the whole window
+// becomes its CHR-RAM, or four masked 1 KiB windows), an 8 KiB CHR-RAM,
+// a DIPSW byte its read handler answers with, and a Reset that toggles
+// that byte.  Those live in the Rust state machine
+// (src/rust/crates/fceux11-mapper/src/boards/mmc3/); the engine wiring and
+// the handler tables are in src/mapper_mmc3_rust.cpp.
+//
+// What stays here is the Init symbol the loader calls: src/unif_bmap.h
+// ("SHERO") is unchanged and the board is NOT registered, so this
+// migration changes no loader behaviour.
 
-static uint8 *CHRRAM;
-static FceuMallocPtr CHRRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint8 tekker;
+#include "mapper_mmc3_rust.h"
 
-static void MSHCW(uint32 A, uint8 V) {
-	if (EXPREGS[0] & 0x40)
-		setchr8r(0x10, 0);
-	else{
-		if (A < 0x800)
-			setchr1(A, V | ((EXPREGS[0] & 8) << 5));
-		else if (A < 0x1000)
-			setchr1(A, V | ((EXPREGS[0] & 4) << 6));
-		else if (A < 0x1800)
-			setchr1(A, V | ((EXPREGS[0] & 1) << 8));
-		else
-			setchr1(A, V | ((EXPREGS[0] & 2) << 7));
-	}
-}
-
-static DECLFW(MSHWrite) {
-	EXPREGS[0] = V;
-	FixMMC3CHR(MMC3_cmd);
-}
-
-static DECLFR(MSHRead) {
-	return(tekker);
-}
-
-static void MSHReset(void) {
-	MMC3RegReset();
-	tekker ^= 0xFF;
-}
-
-static void MSHPower(void) {
-	tekker = 0x00;
-	GenMMC3Power();
-	SetWriteHandler(0x4100, 0x4100, MSHWrite);
-	SetReadHandler(0x4100, 0x4100, MSHRead);
-}
-
-static void MSHClose(void) {
-	CHRRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	CHRRAM = nullptr;
-}
-
-void UNLSHeroes_Init(CartInfo *info) {
-	GenMMC3_Init(info, 256, 512, 0, 0);
-	cwrap = MSHCW;
-	info->Power = MSHPower;
-	info->Reset = MSHReset;
-	info->Close = MSHClose;
-	CHRRAM_owner = FCEU_gmalloc_unique(8192);  // v0.3.6: RAII-wrapped
-	CHRRAM = CHRRAM_owner.get();
-	SetupCartCHRMapping(0x10, CHRRAM, 8192, 1);
-	AddExState(EXPREGS, 4, 0, "EXPR");
-	AddExState(&tekker, 1, 0, "DIPSW");
-}
+void UNLSHeroes_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardSheroes); }

@@ -193,6 +193,15 @@ pub const HANDLER_MMC3_208_WRITE: u8 = 63;
 pub const HANDLER_MMC3_208_PROT_WRITE: u8 = 64;
 pub const HANDLER_MMC3_F15_WRITE: u8 = 65;
 
+// External MMC3-derived boards (external plan P2b, group 2 remainder):
+// 66..=71.
+pub const HANDLER_MMC3_H2288_LO_WRITE: u8 = 66;
+pub const HANDLER_MMC3_H2288_HI_WRITE: u8 = 67;
+pub const HANDLER_MMC3_SA9602B_WRITE: u8 = 68;
+pub const HANDLER_MMC3_SHERO_WRITE: u8 = 69;
+pub const HANDLER_MMC3_SHERO_READ: u8 = 70;
+pub const HANDLER_MMC3_SL1632_WRITE: u8 = 71;
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -638,6 +647,30 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_MMC3_F15_WRITE",
                 HANDLER_MMC3_F15_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_H2288_LO_WRITE",
+                HANDLER_MMC3_H2288_LO_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_H2288_HI_WRITE",
+                HANDLER_MMC3_H2288_HI_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_SA9602B_WRITE",
+                HANDLER_MMC3_SA9602B_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_SHERO_WRITE",
+                HANDLER_MMC3_SHERO_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_SHERO_READ",
+                HANDLER_MMC3_SHERO_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_SL1632_WRITE",
+                HANDLER_MMC3_SL1632_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
