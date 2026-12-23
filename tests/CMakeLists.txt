@@ -336,6 +336,13 @@ if(FCEUX11_BUILD_TESTS)
     # (tests/fixtures/golden_extmmc3_fingerprint.txt).
     fceux11_add_test_executable(fceux11_mapper_extmmc3_fingerprint_test
         f11qa/boards/mapper_extmmc3_fingerprint_test.cpp
+        # The probe header carries the board list, the hex address parser and
+        # the read-back probes.  It has to be a LISTED dependency: without
+        # it ninja does not rebuild the target when only the header
+        # changes, and the test silently runs a stale binary (found
+        # 2026-12-23: a re-capture "did not take effect" because the
+        # binary was from before the header edit).
+        f11qa/boards/mapper_extmmc3_probe.h
         git_info_stub.cpp
     )
     add_test(NAME mapper_extmmc3_fingerprint_test
