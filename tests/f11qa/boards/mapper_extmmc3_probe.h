@@ -204,6 +204,7 @@ inline std::vector<Write> extra_writes(const BoardCase& board) {
 /// without this read the board's only behaviour would stay unanchored.
 inline uint32_t read_probe_addr(const BoardCase& board) {
     if (board.unif && std::strcmp(board.unif, "603-5052") == 0) return 0x4020u;
+    if (board.unif && std::strcmp(board.unif, "158B") == 0) return 0x5000u;
     return 0u;
 }
 
