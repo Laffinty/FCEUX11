@@ -411,8 +411,8 @@ mod tests {
 
     /// MMC3 P3/P4: all 41 Init boards are single-topology Rust boards; the
     /// legacy kernel survives only for the external .cpp files that have
-    /// not been migrated yet (G7: 28 before the external plan's P1,
-    /// 25 after it).
+    /// not been migrated yet (G7: 28 before the external plan's P1, 25
+    /// after P1, 21 after P2's first batch).
     #[test]
     fn p3_mmc3_is_rust_backed_and_the_kernel_serves_the_unmigrated_external_files() {
         let legacy = read_code_lines("src/boards/mmc3.cpp");
@@ -463,24 +463,20 @@ mod tests {
             })
             .collect();
         callers.sort();
-        // G7 ② (external plan P1, 2026-12-23): the callers are the 25
-        // external files that have NOT been migrated yet.  The list is
+        // G7 ② (external plan P1/P2, 2026-12-23): the callers are the
+        // external files that have NOT been migrated yet (28 -> 25 -> 21).  The list is
         // explicit -- a bare count would let a migrated file slip back in
         // unnoticed while a different file left the family (plan §五
         // M-G7-1 / M-G7-2 / M-G7-3).
         const EXPECTED_CALLERS: &[&str] = &[
             "src/boards/121.cpp",
-            "src/boards/158B.cpp",
             "src/boards/187.cpp",
-            "src/boards/189.cpp",
             "src/boards/199.cpp",
-            "src/boards/208.cpp",
             "src/boards/411120-c.cpp",
             "src/boards/8237.cpp",
             "src/boards/830118C.cpp",
             "src/boards/8in1.cpp",
             "src/boards/BMW8544.cpp",
-            "src/boards/F-15.cpp",
             "src/boards/bs4xxxr.cpp",
             "src/boards/coolboy.cpp",
             "src/boards/et-100.cpp",
@@ -500,7 +496,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 25 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 21 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 
@@ -519,6 +515,10 @@ mod tests {
                 "src/boards/kof97.cpp",
                 "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardKof97)",
             ),
+            ("src/boards/158B.cpp", "fceu11::Mmc3RustInit(info, 258)"),
+            ("src/boards/189.cpp", "fceu11::Mmc3RustInit(info, 189)"),
+            ("src/boards/208.cpp", "fceu11::Mmc3RustInit(info, 208)"),
+            ("src/boards/F-15.cpp", "fceu11::Mmc3RustInit(info, 259)"),
         ] {
             let text = read_code_lines(rel);
             assert!(text.contains(needle), "{rel} lost its Rust Init trampoline");

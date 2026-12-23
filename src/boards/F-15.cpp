@@ -22,41 +22,26 @@
  *
  * CHR - MMC3 stock regs
  * PRG - MMC3 regs disabled, area 6000-7FFF used instead
- *		 011xxxxxxxxxxxxx addr mask,
+ * 		 011xxxxxxxxxxxxx addr mask,
  *       ----APPp reg bits mask
  *       A - higher 128K PRG bank select/32K bank mode override
  *       PP - bank number in 32K mode
  *       PPp - bank number in 16K mode
- * initial state of extra regs is undefined, A001 enables/disables the 6000 area
- */
+ * initial state of extra regs is undefined, A001 enables/disables the 6000 area */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
+// F-15 — on the Rust MMC3 backend (external plan P2, 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P2).  The board owns the PRG wrap (16 KiB windows behind
+// EXPREGS[0]) and the $6000-$7FFF area that A001 bit 7 enables.  Those
+// live in the Rust state machine
+// (src/rust/crates/fceux11-mapper/src/boards/mmc3/); the engine wiring and
+// the handler tables are in src/mapper_mmc3_rust.cpp.
+//
+// What stays here is the Init symbol the loaders call: src/ines_bmap.h
+// (259) and src/unif_bmap.h ("F-15") are unchanged, and the board is NOT
+// registered, so this migration changes no loader behaviour.
 
-static void BMCF15PW(uint32 A, uint8 V) {
-	uint32 bank = EXPREGS[0] & 0xF;
-	uint32 mode = (EXPREGS[0] & 8) >> 3;
-	uint32 mask = ~(mode);
-	setprg16(0x8000, (bank & mask));
-	setprg16(0xC000, (bank & mask) | mode);
-}
+#include "mapper_mmc3_rust.h"
 
-static DECLFW(BMCF15Write) {
-	if (A001B & 0x80) {
-		EXPREGS[0] = V & 0xF;
-		FixMMC3PRG(MMC3_cmd);
-	}
-}
-
-static void BMCF15Power(void) {
-	GenMMC3Power();
-	SetWriteHandler(0x6000, 0x7FFF, BMCF15Write);
-	SetWriteHandler(0x6000, 0x7FFF, BMCF15Write);
-}
-
-void BMCF15_Init(CartInfo *info) {
-	GenMMC3_Init(info, 256, 256, 0, 0);
-	pwrap = BMCF15PW;
-	info->Power = BMCF15Power;
-	AddExState(EXPREGS, 1, 0, "EXPR");
-}
+void BMCF15_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, 259); }

@@ -121,6 +121,12 @@ constexpr BoardProfile kProfiles[] = {
     {fceu11::kMmc3BoardA9746, 128, 256, 0, false, "mapper 219 (a9746)"},
     {fceu11::kMmc3Board6035052, 128, 256, 0, false, "603-5052"},
     {kSentinelKof97, 128, 256, 0, false, "UNIF KOF97"},
+    // External plan P2 (group 2): each board calls GenMMC3_Init with these
+    // sizes and replaces the PRG wrap.
+    {258, 128, 128, 0, false, "158B"},
+    {189, 256, 256, 0, false, "mapper 189"},
+    {208, 128, 256, 0, false, "mapper 208"},
+    {259, 256, 256, 0, false, "F-15"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -233,6 +239,13 @@ void Mmc3RustA9746Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_
 void Mmc3RustKof97CmdWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_KOF97_CMD_WRITE); }
 void Mmc3RustKof97IrqWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_KOF97_IRQ_WRITE); }
 
+// External plan P2 (group 2): the four boards' own write handlers.
+void Mmc3Rust158BProtWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_158B_PROT_WRITE); }
+void Mmc3Rust189Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_189_WRITE); }
+void Mmc3Rust208Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_208_WRITE); }
+void Mmc3Rust208ProtWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_208_PROT_WRITE); }
+void Mmc3RustF15Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_F15_WRITE); }
+
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
 uint8_t Mmc3RustM12Read(uint32 A) {
@@ -261,6 +274,13 @@ uint8_t Mmc3Rust6035052Read(uint32 A) {
     (void)A;
     return g_expr ? g_expr[0] : 0;
 }
+// 158B answers reads in $5000-$5FFF with the CPU data bus OR the board's
+// own table (a constant, not state -- the state is Rust-owned).
+uint8_t Mmc3Rust158BProtRead(uint32 A) {
+    static const uint8 kLut[8] = {0x00, 0x00, 0x00, 0x01, 0x02, 0x04, 0x0F, 0x00};
+    const uint8_t db = g_cpu.native_layout().DB;
+    return static_cast<uint8_t>(db | kLut[A & 7]);
+}
 uint8_t Mmc3RustMmc6Read(uint32 A) {
     if (!g_state.wram) return 0;
     return g_state.wram[A & 0x3FFu];
@@ -272,6 +292,7 @@ const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_M254_WRAM_READ, Mmc3RustM254WramRead},
     {FCEUX11_MAPPER_HANDLER_MMC3_MMC6_READ, Mmc3RustMmc6Read},
     {FCEUX11_MAPPER_HANDLER_MMC3_6035052_READ, Mmc3Rust6035052Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_158B_PROT_READ, Mmc3Rust158BProtRead},
 };
 
 const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
@@ -306,6 +327,11 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_A9746_WRITE, Mmc3RustA9746Write},
     {FCEUX11_MAPPER_HANDLER_MMC3_KOF97_CMD_WRITE, Mmc3RustKof97CmdWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_KOF97_IRQ_WRITE, Mmc3RustKof97IrqWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_158B_PROT_WRITE, Mmc3Rust158BProtWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_189_WRITE, Mmc3Rust189Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_208_WRITE, Mmc3Rust208Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_208_PROT_WRITE, Mmc3Rust208ProtWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_F15_WRITE, Mmc3RustF15Write},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
@@ -495,6 +521,9 @@ MMC3_RUST_ENTRY(kMapper118RustRegister, 118, "TSKROM", TKSROM_Init)
 MMC3_RUST_ENTRY(kMapper119RustRegister, 119, "MMC3 BMC Pirate 119", Mapper119_Init)
 MMC3_RUST_ENTRY(kMapper134RustRegister, 134, "MMC3 BMC Pirate 134", Mapper134_Init)
 MMC3_RUST_ENTRY(kMapper165RustRegister, 165, "MMC3 BMC Pirate 165", Mapper165_Init)
+// External plan P2: mapper 189 used to register itself from boards/189.cpp
+// with a legacy Cart; the number and the (empty) name are unchanged.
+MMC3_RUST_ENTRY(kMapper189RustRegister, 189, "", Mapper189_Init)
 MMC3_RUST_ENTRY(kMapper191RustRegister, 191, "TW MMC3+VRAM Rev. A", Mapper191_Init)
 MMC3_RUST_ENTRY(kMapper192RustRegister, 192, "MMC3 BMC Pirate 192", Mapper192_Init)
 MMC3_RUST_ENTRY(kMapper194RustRegister, 194, "MMC3 BMC Pirate 194", Mapper194_Init)

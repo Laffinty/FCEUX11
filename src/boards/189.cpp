@@ -16,40 +16,22 @@
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
  */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
-#include "simple_carts.h"          // v1.8 Phase F
+// 189 — on the Rust MMC3 backend (external plan P2, 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P2).  The board owns the PRG wrap (a 32 KiB window behind
+// EXPREGS[0]) and a write window in $4120-$7FFF that replaces the
+// kernel's $5000-$5FFF window.  Those live in the Rust state machine
+// (src/rust/crates/fceux11-mapper/src/boards/mmc3/); the engine wiring and
+// the handler tables are in src/mapper_mmc3_rust.cpp.
+//
+// The registration moved with it: mapper 189 used to register itself here
+// with a legacy Cart; it is now in src/mapper_mmc3_rust.cpp with the same
+// number and the same (empty) name, and the Cart is the family's Rust one.
 
-static void M189PW(uint32 A, uint8 V) {
-	setprg32(0x8000, EXPREGS[0] & 7);
-}
+#include "mapper_mmc3_rust.h"
 
-static DECLFW(M189Write) {
-	EXPREGS[0] = V | (V >> 4); //actually, there is a two versions of 189 mapper with hi or lo bits bankswitching.
-	FixMMC3PRG(MMC3_cmd);
-}
-
-static void M189Power(void) {
-	EXPREGS[0] = EXPREGS[1] = 0;
-	GenMMC3Power();
-	SetWriteHandler(0x4120, 0x7FFF, M189Write);
-}
-
-void Mapper189_Init(CartInfo *info) {
-	GenMMC3_Init(info, 256, 256, 0, 0);
-	pwrap = M189PW;
-	info->Power = M189Power;
-	AddExState(EXPREGS, 2, 0, "EXPR");
-}
-
-// v1.8 Phase F incremental.
-namespace fceu11 {
-namespace {
-static MapperEntryRegister kMapper189Register{
-    MapperEntry{189, "", &Mapper189_Init,
-        [](Bus& bus) { return std::make_unique<Mapper189Cart>(bus); }}
-};
-}  // namespace
-}  // namespace fceu11
+void Mapper189_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, 189); }

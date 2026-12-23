@@ -48,6 +48,8 @@ use crate::plan::{
     HANDLER_MMC3_M12_READ, HANDLER_MMC3_M12_WRITE, HANDLER_MMC3_M134_WRITE,
     HANDLER_MMC3_6035052_WRITE, HANDLER_MMC3_6035052_READ, HANDLER_MMC3_A9746_WRITE,
     HANDLER_MMC3_KOF97_CMD_WRITE, HANDLER_MMC3_KOF97_IRQ_WRITE,
+    HANDLER_MMC3_158B_PROT_WRITE, HANDLER_MMC3_158B_PROT_READ, HANDLER_MMC3_189_WRITE,
+    HANDLER_MMC3_208_WRITE, HANDLER_MMC3_208_PROT_WRITE, HANDLER_MMC3_F15_WRITE,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -129,6 +131,12 @@ pub enum Board {
     Unl6035052,
     UnlA9746,
     UnlKof97,
+    /// External plan P2 (group 2, one wrap override): 158B (iNES 258),
+    /// 189 (iNES 189), 208 (iNES 208) and F-15 (iNES 259).
+    Unl158B,
+    M189,
+    M208,
+    BmcF15,
 }
 
 impl Board {
@@ -179,6 +187,10 @@ impl Board {
             238 => Board::Unl6035052,
             219 => Board::UnlA9746,
             BOARD_KOF97 => Board::UnlKof97,
+            258 => Board::Unl158B,
+            189 => Board::M189,
+            208 => Board::M208,
+            259 => Board::BmcF15,
             _ => return None,
         })
     }
@@ -230,6 +242,10 @@ impl Board {
             Board::Unl6035052 => 238,
             Board::UnlA9746 => 219,
             Board::UnlKof97 => BOARD_KOF97,
+            Board::Unl158B => 258,
+            Board::M189 => 189,
+            Board::M208 => 208,
+            Board::BmcF15 => 259,
         }
     }
 
@@ -255,12 +271,32 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     4, 12, 37, 44, 45, 47, 49, 52, 76, 74, 114, 115, 118, 119, 134, 165, 191, 192, 194, 195,
     196, BOARD_UNL_MALISB, 197, 198, 205, 361, 366, 245, 249, 250, 254, 406, BOARD_TBROM,
     BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
-    BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97,
+    BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
 /// for external board h2288.cpp; this is the family-private copy).
 const M114_PERM: [u8; 8] = [0, 3, 1, 5, 6, 7, 2, 4];
+
+/// Mapper 208's protection xor table (the legacy `lut[256]`).
+const M208_LUT: [u8; 256] = [
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x49, 0x19, 0x09, 0x59, 0x49, 0x19, 0x09,
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x51, 0x41, 0x11, 0x01, 0x51, 0x41, 0x11, 0x01,
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x49, 0x19, 0x09, 0x59, 0x49, 0x19, 0x09,
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x51, 0x41, 0x11, 0x01, 0x51, 0x41, 0x11, 0x01,
+    0x00, 0x10, 0x40, 0x50, 0x00, 0x10, 0x40, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x08, 0x18, 0x48, 0x58, 0x08, 0x18, 0x48, 0x58, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x10, 0x40, 0x50, 0x00, 0x10, 0x40, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x08, 0x18, 0x48, 0x58, 0x08, 0x18, 0x48, 0x58, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x58, 0x48, 0x18, 0x08, 0x58, 0x48, 0x18, 0x08,
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x50, 0x40, 0x10, 0x00, 0x50, 0x40, 0x10, 0x00,
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x58, 0x48, 0x18, 0x08, 0x58, 0x48, 0x18, 0x08,
+    0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x59, 0x50, 0x40, 0x10, 0x00, 0x50, 0x40, 0x10, 0x00,
+    0x01, 0x11, 0x41, 0x51, 0x01, 0x11, 0x41, 0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x09, 0x19, 0x49, 0x59, 0x09, 0x19, 0x49, 0x59, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x11, 0x41, 0x51, 0x01, 0x11, 0x41, 0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x09, 0x19, 0x49, 0x59, 0x09, 0x19, 0x49, 0x59, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
 
 /// Family view of the ABI spec.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -487,6 +523,23 @@ impl Mmc3 {
             Board::Unl6035052 | Board::UnlA9746 => {
                 expr = add_expr_cell(&mut cells, 6)?;
                 expr_len = 6;
+            }
+            // External plan P2 (group 2).
+            Board::Unl158B => {
+                expr = add_expr_cell(&mut cells, 8)?;
+                expr_len = 8;
+            }
+            Board::M189 => {
+                expr = add_expr_cell(&mut cells, 2)?;
+                expr_len = 2;
+            }
+            Board::M208 => {
+                expr = add_expr_cell(&mut cells, 6)?;
+                expr_len = 6;
+            }
+            Board::BmcF15 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
             }
             Board::Gn45_361 | Board::Gn45_366 => {
                 expr = add_expr_cell(&mut cells, 1)?;
@@ -839,6 +892,35 @@ impl Mmc3 {
             }
             Board::M245 => ((v & 0x3F) as u32) | (((self.expr0() & 2) as u32) << 5),
             Board::M249 => self.m249_prg_bank(v),
+            // External plan P2 (group 2): each board replaces the PRG wrap.
+            Board::Unl158B => {
+                let e0 = self.expr0();
+                if (e0 & 0x80) != 0 {
+                    let bank = (e0 & 7) as u32;
+                    if (e0 & 0x20) != 0 {
+                        // 32 KiB mode.
+                        return emit(plan, OpKind::SetPrg32, 0, 0x8000, bank >> 1);
+                    }
+                    // 16 KiB mode: two windows, so the arm leaves the match.
+                    emit(plan, OpKind::SetPrg16, 0, 0x8000, bank)?;
+                    return emit(plan, OpKind::SetPrg16, 0, 0xC000, bank);
+                }
+                (v & 0x0F) as u32
+            }
+            Board::M189 => {
+                return emit(plan, OpKind::SetPrg32, 0, 0x8000, (self.expr0() & 7) as u32)
+            }
+            Board::M208 => {
+                return emit(plan, OpKind::SetPrg32, 0, 0x8000, self.expr_at(5) as u32)
+            }
+            Board::BmcF15 => {
+                let e0 = self.expr0() as u32;
+                let bank = e0 & 0x0F;
+                let mode = (e0 & 8) >> 3;
+                let mask = !mode;
+                emit(plan, OpKind::SetPrg16, 0, 0x8000, bank & mask)?;
+                return emit(plan, OpKind::SetPrg16, 0, 0xC000, (bank & mask) | mode);
+            }
             _ => ((v & 0x7F) as u32) | (((self.kt_extra() & 4) as u32) << 4),
         };
         emit(plan, OpKind::SetPrg8, 0, a, bank)
@@ -1495,6 +1577,77 @@ impl Mmc3 {
                     0xFFFF,
                 )?;
             }
+            // External plan P2 (group 2).
+            Board::Unl158B => {
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_158B_PROT_WRITE,
+                    0x5000,
+                    0x5FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_158B_PROT_READ,
+                    0x5000,
+                    0x5FFF,
+                )?;
+            }
+            Board::M189 => {
+                // M189Power clears EXPREGS[0..1] before the kernel's power.
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_189_WRITE,
+                    0x4120,
+                    0x7FFF,
+                )?;
+            }
+            Board::M208 => {
+                // M208Power sets EXPREGS[5] = 3 before the kernel's power.
+                self.set_expr_at(5, 3);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_208_WRITE,
+                    0x4800,
+                    0x4FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_208_WRITE,
+                    0x6800,
+                    0x6FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_208_PROT_WRITE,
+                    0x5000,
+                    0x5FFF,
+                )?;
+                // Legacy also calls SetReadHandler(0x5800, 0x5FFF, ...) -- an
+                // INVERTED range, so the engine installs nothing.  The read
+                // path is therefore not installed here either.
+            }
+            Board::BmcF15 => {
+                self.gen_power(plan)?;
+                // Legacy installs this same window twice; one is enough.
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_F15_WRITE,
+                    0x6000,
+                    0x7FFF,
+                )?;
+            }
             // External MMC3-derived boards (external plan P1).
             Board::Unl6035052 => {
                 // UNL6035052Power: GenMMC3Power, then the board's own write
@@ -1999,6 +2152,53 @@ impl Mmc3 {
         self.irq_write(a, v, plan)
     }
 
+    // ---- external plan P2 (group 2) handlers ------------------------------
+
+    /// 158B's protection write: EXPREGS[A & 7] = V, and a write to index 0
+    /// re-runs the PRG fix.  Legacy also printed "UNK PROT WRITE" for
+    /// index 7 -- a debug line, not a mapping decision, so it is dropped
+    /// (registered in the plan).
+    fn m158b_prot_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr_at((addr & 7) as usize, val);
+        if (addr & 7) == 0 {
+            self.fix_prg(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
+    /// 189's write: EXPREGS[0] = V | (V >> 4), then the PRG fix.
+    fn m189_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr0(val | (val >> 4));
+        self.fix_prg(plan, self.cmd() as i32)
+    }
+
+    /// 208's write: EXPREGS[5] = (V & 1) | ((V >> 3) & 2), then the PRG fix.
+    fn m208_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr_at(5, (val & 1) | ((val >> 3) & 2));
+        self.fix_prg(plan, self.cmd() as i32)
+    }
+
+    /// 208's protection write: below $5800 it stores the xor key, above it
+    /// it stores V ^ lut[EXPREGS[4]] into EXPREGS[A & 3].
+    fn m208_prot_write(&self, addr: u32, val: u8) {
+        if addr <= 0x57FF {
+            self.set_expr_at(4, val);
+        } else {
+            let key = self.expr_at(4) as usize;
+            let stored = val ^ M208_LUT[key];
+            self.set_expr_at((addr & 3) as usize, stored);
+        }
+    }
+
+    /// F-15's write: only A001 bit 7 enables the $6000-$7FFF area.
+    fn f15_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.a001() & 0x80) != 0 {
+            self.set_expr0(val & 0x0F);
+            self.fix_prg(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
     fn generic_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
         if (0x5000..=0x5FFF).contains(&addr) {
             self.kt008_write(addr, val, plan)?;
@@ -2144,6 +2344,35 @@ impl Mmc3 {
                 }
                 if (0xC000..=0xFFFF).contains(&addr) {
                     return self.m406_irq_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P2 (group 2).
+            Board::Unl158B => {
+                if (0x5000..=0x5FFF).contains(&addr) {
+                    return self.m158b_prot_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M189 => {
+                if (0x4120..=0x7FFF).contains(&addr) {
+                    return self.m189_write(val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M208 => {
+                if (0x4800..=0x4FFF).contains(&addr) || (0x6800..=0x6FFF).contains(&addr) {
+                    return self.m208_write(val, plan);
+                }
+                if (0x5000..=0x5FFF).contains(&addr) {
+                    self.m208_prot_write(addr, val);
+                    return Ok(());
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::BmcF15 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.f15_write(val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

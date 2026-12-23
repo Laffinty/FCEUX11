@@ -1137,3 +1137,153 @@ fn external_kof97_permutation_matches_legacy() {
     m.write_into(0xF000, 0x00, 0, &mut plan).unwrap();
     assert_eq!(m.irqa(), 1);
 }
+// ---------------------------------------------------------------------------
+// External plan P2 (group 2): 158B / 189 / 208 / F-15.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn external_158b_protection_register_and_modes() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(258, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.len_at(9), Some(8));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_158B_PROT_WRITE
+            && op.a == 0x5000
+            && op.b == 0x5FFF
+    }));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallRead as u8
+            && op.aux == HANDLER_MMC3_158B_PROT_READ
+            && op.a == 0x5000
+            && op.b == 0x5FFF
+    }));
+
+    // A write to $5000 lands in EXPREGS[0] and re-runs the PRG fix.
+    m.write_into(0x5000, 0x03, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x03);
+    assert!(plan.len > 0, "the index-0 write re-runs the PRG fix");
+    // Any other index only stores the byte.
+    m.write_into(0x5007, 0x5A, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(7), 0x5A);
+
+    // 32 KiB mode (EXPREGS[0] bit 7): one SetPrg32.
+    m.set_cmd(0x06);
+    m.set_expr0(0x82);
+    m.write_into(0x8001, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg32 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 1), "bank 2 >> 1");
+
+    // 16 KiB mode (bit 7 clear): the plain 8 KiB window.
+    m.set_expr0(0x02);
+    m.write_into(0x8001, 0x07, 0, &mut plan).unwrap();
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 7));
+}
+
+#[test]
+fn external_189_write_and_wrap() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(189, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.len_at(9), Some(2));
+    // The power clears EXPREGS[0..1].
+    assert_eq!((m.expr0(), m.expr_at(1)), (0, 0));
+    // The write window $4120-$7FFF replaces the kernel's $5000-$5FFF window.
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_189_WRITE
+            && op.a == 0x4120
+            && op.b == 0x7FFF
+    }));
+
+    // The write stores V | (V >> 4).
+    m.write_into(0x5000, 0x21, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x23);
+
+    // The wrap is a 32 KiB window behind EXPREGS[0] & 7.
+    m.set_cmd(0x06);
+    m.write_into(0x8001, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg32 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 3));
+}
+
+#[test]
+fn external_208_write_and_protection() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(208, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.len_at(9), Some(6));
+    // The power seeds EXPREGS[5] = 3.
+    assert_eq!(m.expr_at(5), 3);
+    for (lo, hi) in [(0x4800u32, 0x4FFFu32), (0x6800, 0x6FFF)] {
+        assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+            op.kind == OpKind::InstallWrite as u8
+                && op.aux == HANDLER_MMC3_208_WRITE
+                && op.a == lo
+                && op.b == hi
+        }));
+    }
+    // Legacy's read window is inverted ($5800-$5FFF), so nothing is installed.
+    assert!(!plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::InstallRead as u8 && op.a == 0x5800));
+
+    // The bank write: EXPREGS[5] = (V & 1) | ((V >> 3) & 2).
+    m.write_into(0x4800, 0x09, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(5), 1);
+
+    // The protection write: below $5800 it stores the xor key, above it the
+    // xor'ed value.
+    m.write_into(0x5000, 0x12, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(4), 0x12);
+    m.write_into(0x5801, 0x34, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(1), 0x34 ^ M208_LUT[0x12]);
+}
+
+#[test]
+fn external_f15_write_needs_a001_bit7() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(259, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.len_at(9), Some(1));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_F15_WRITE
+            && op.a == 0x6000
+            && op.b == 0x7FFF
+    }));
+
+    // Without A001 bit 7 the write is ignored.
+    m.write_into(0x6000, 0x0A, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0);
+    m.set_a001(0x80);
+    m.write_into(0x6000, 0x0A, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x0A);
+
+    // The wrap: two 16 KiB windows, the second one offset by the mode bit.
+    m.set_cmd(0x06);
+    m.set_expr0(0x0B);
+    m.write_into(0x8001, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg16 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 0x0A));
+    assert_eq!(plan.ops[1].kind, OpKind::SetPrg16 as u8);
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0x0B));
+}
