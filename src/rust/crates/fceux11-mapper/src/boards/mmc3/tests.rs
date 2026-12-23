@@ -1172,9 +1172,9 @@ fn external_158b_protection_register_and_modes() {
     m.write_into(0x5007, 0x5A, 0, &mut plan).unwrap();
     assert_eq!(m.expr_at(7), 0x5A);
 
-    // 32 KiB mode (EXPREGS[0] bit 7): one SetPrg32.
+    // 32 KiB mode (EXPREGS[0] bit 7 AND bit 5): one SetPrg32.
     m.set_cmd(0x06);
-    m.set_expr0(0x82);
+    m.set_expr0(0xA2);
     m.write_into(0x8001, 0x00, 0, &mut plan).unwrap();
     assert_eq!(plan.ops[0].kind, OpKind::SetPrg32 as u8);
     assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 1), "bank 2 >> 1");
