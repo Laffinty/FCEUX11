@@ -330,6 +330,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_addrlatch_fingerprint_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # external MMC3 board plan P0 — the 22 board files that had no
+    # golden_mapper/*.bin at all, against the behavioural fingerprint
+    # captured from the legacy implementation
+    # (tests/fixtures/golden_extmmc3_fingerprint.txt).
+    fceux11_add_test_executable(fceux11_mapper_extmmc3_fingerprint_test
+        f11qa/boards/mapper_extmmc3_fingerprint_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_extmmc3_fingerprint_test
+             COMMAND fceux11_mapper_extmmc3_fingerprint_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test

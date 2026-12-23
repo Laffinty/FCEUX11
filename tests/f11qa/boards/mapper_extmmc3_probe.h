@@ -1,0 +1,306 @@
+/* FCE Ultra - NES/Famicom Emulator
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+// mapper_extmmc3_probe.h — the external MMC3-derived boards' fingerprint probe.
+//
+// The external boards (the 28 files that still call the legacy MMC3 kernel)
+// have almost no anchors: six of them have a golden_mapper/*.bin, seven
+// have a mapper_byte_diff case, and the rest have nothing but a load
+// assertion.  The plan (docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md,
+// section 4 P0) therefore requires an anchor to be captured from the legacy
+// implementation before any of them is migrated.
+//
+// This probe is that capture.  It drives a board the way the loader does —
+// the board's own *_Init symbol, then its Power, then a fixed write
+// sequence, then its Reset — and records the resulting bus state.
+//
+// What the probe records per step:
+//   * the 16 CPU pages of $8000-$FFFF (2 KiB each) as the CONTENT the page
+//     maps to (not a pointer — a pointer leaks the heap layout),
+//   * the 8 PPU CHR pages ($0000-$1FFF, 1 KiB each) the same way,
+//   * the CHR-RAM flag of every chip, as a 32-bit mask.
+//
+// The content is made identifiable by the fill pattern: the probe's own PRG
+// buffer has one distinct byte per 8 KiB bank and its CHR buffer one distinct
+// byte per 1 KiB page.  A page that does not point into the probe's buffer
+// (the board mapped its own CHR-RAM, or the window is unmapped) is recorded
+// as "----".  That makes the fingerprint independent of the engine's pointer
+// arithmetic and of the board's own buffer addresses — it pins the mapping
+// decision, which is exactly what a migration has to preserve.
+//
+// The probe calls the board's public Init symbol, which the migration keeps
+// (the plan's constraint 7: the board-level Init symbols are kept): a
+// fingerprint captured here therefore stays comparable after the board moves
+// to Rust.
+
+#ifndef FCEUX11_MAPPER_EXTMMC3_PROBE_H
+#define FCEUX11_MAPPER_EXTMMC3_PROBE_H
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "types.h"
+#include "fceu.h"      // GetWriteHandler
+#include "bus.h"       // fceu11::g_bus
+#include "cart.h"      // CartInfo
+#include "ines.h"      // the iNES-side Init prototypes
+#include "unif.h"      // the UNIF-side Init prototypes
+
+namespace extmmc3_probe {
+
+/// One board under test.
+struct BoardCase {
+    const char* mapper;         // the iNES mapper number as text, "-" when none
+    int         mapper_number;  // the same number as an int (0 when there is none)
+    const char* unif;           // the UNIF board name (nullptr when it has none)
+    const char* name;           // a human-readable label
+    void      (*init)(CartInfo*);  // the board's Init symbol
+    const char* writes;         // the board-specific writes ("addr:value;...")
+};
+
+/// The boards the external MMC3 family is made of.
+///
+/// The list is the 22 board files that had no golden_mapper/*.bin at all
+/// (the plan's section 2.4 list), with the multi-Init files expanded
+/// (8237 x2, bs4xxxr x2, coolboy x3, fk23c x2) => 28 Init entries, plus
+/// the six Init entries whose only anchor was the 16-byte **cart** body
+/// (189 / 121 / 187 / H2288 / FK23C / FK23CA): that body pins the cart, not
+/// the board's mapping decisions, so those boards get a mapping-level
+/// anchor here as well => 32 Init entries.
+///
+/// 116 (UNLSL12_Init) is deliberately not here: it is not one of the 28
+/// legacy-kernel callers, it has its own VRC2/MMC3/MMC1 implementation, and
+/// it already has both a golden and two byte-diff cases.
+inline const std::vector<BoardCase>& boards() {
+    static const std::vector<BoardCase> kBoards = {
+        // --- group 1: no wrap override (P1) --------------------------------
+        {"238", 238, "603-5052", "603-5052", UNL6035052_Init, "4020:01"},
+        {"219", 219, nullptr,   "a9746",     UNLA9746_Init,   "8000:01"},
+        {"-",   0,   "KOF97",   "KOF97",     UNLKOF97_Init,   "8000:01;C000:01"},
+        // --- group 2: one wrap override (P2) -------------------------------
+        {"258", 258, "158B",    "158B",      UNL158B_Init,    "5000:01"},
+        {"189", 189, nullptr,   "mapper 189", Mapper189_Init,  "5000:01"},
+        {"208", 208, nullptr,   "mapper 208", Mapper208_Init,  "4800:01;6800:01;5000:01"},
+        {"259", 259, "F-15",    "F-15",      BMCF15_Init,     "6000:01"},
+        {"123", 123, "H2288",   "H2288",     UNLH2288_Init,   "5000:01"},
+        {"-",   0,   "SA-9602B", "SA-9602B", SA9602B_Init,   "8000:01"},
+        {"-",   0,   "SHERO",   "SHERO",     UNLSHeroes_Init, "4100:01"},
+        {"14",  14,  "SL1632",  "SL1632",    UNLSL1632_Init,  "4100:01"},
+        // --- group 3: two or three wrap overrides (P3) ---------------------
+        {"121", 121, nullptr,   "mapper 121", Mapper121_Init, "5000:01"},
+        {"187", 187, nullptr,   "mapper 187", Mapper187_Init, "5000:01;8000:02"},
+        {"199", 199, nullptr,   "mapper 199", Mapper199_Init, "8000:01"},
+        {"-",   0,   "411120-C", "411120-C", BMC411120C_Init, "6000:01"},
+        {"215", 215, "8237",    "8237",      UNL8237_Init,    "5000:01"},
+        {"215", 215, "8237A",   "8237A",     UNL8237A_Init,   "5000:01"},
+        {"-",   0,   "830118C", "830118C",   BMC830118C_Init, "6800:01"},
+        {"-",   0,   "8-IN-1",  "8-IN-1",    BMC8IN1_Init,    "8000:01"},
+        {"-",   0,   "DRAGONFIGHTER", "DRAGONFIGHTER", UNLBMW8544_Init, "6000:01"},
+        {"-",   0,   "BS-400R", "BS-400R",   BS400R_Init,     "6000:01;8000:01"},
+        {"-",   0,   "BS-4040R", "BS-4040R", BS4040R_Init,   "6000:01;8000:01"},
+        {"-",   0,   "COOLBOY", "COOLBOY",   COOLBOY_Init,    "5000:01;6000:01"},
+        {"-",   0,   "MINDKIDS", "MINDKIDS", MINDKIDS_Init,  "5000:01;6000:01"},
+        {"268", 268, nullptr,   "mapper 268 (AA6023)", AA6023_Init, "5000:01;6000:01"},
+        {"-",   0,   "10-24-C-A1", "10-24-C-A1", BMC1024CA1_Init, "6000:01"},
+        {"-",   0,   "81-01-31-C", "81-01-31-C", BMC810131C_Init, "6000:01"},
+        {"176", 176, "FK23C",   "FK23C",     BMCFK23C_Init,   "5000:01"},
+        {"176", 176, "FK23CA",  "FK23CA",    BMCFK23CA_Init,  "5000:01"},
+        {"260", 260, "HPxx",    "HPxx",      BMCHPxx_Init,    "5000:01"},
+        {"-",   0,   "Super24in1SC03", "Super24in1SC03", Super24_Init, "5000:01"},
+        {"-",   0,   "T-227-1", "T-227-1",   BMCT2271_Init,  "6000:01"},
+    };
+    return kBoards;
+}
+
+/// One CPU write.
+struct Write {
+    uint32_t addr;
+    uint8_t  value;
+};
+
+/// The write every board gets, on top of its own writes.
+///
+/// These are the MMC3 register writes: the command register, three data
+/// registers and the two IRQ registers.  A board that installs its own
+/// handler over one of these windows gets its own handler called instead —
+/// which is the point: the probe must observe what the board actually does.
+inline const std::vector<Write>& base_writes() {
+    static const std::vector<Write> kWrites = {
+        {0x8000, 0x46},   // CMD: PRG mode 1, CHR mode 0, IRQ disable
+        {0x8001, 0x0A},   // PRG bank 10
+        {0x8002, 0x01},   // CHR bank 1
+        {0x8003, 0x02},   // CHR bank 2
+        {0xC000, 0x06},   // IRQ latch
+        {0xC001, 0x00},   // IRQ reload
+    };
+    return kWrites;
+}
+
+/// The board-specific writes, parsed from the board's `writes` string.
+inline std::vector<Write> extra_writes(const BoardCase& board) {
+    std::vector<Write> out;
+    const char* p = board.writes;
+    while (p && *p) {
+        uint32_t addr = 0;
+        while (*p >= '0' && *p <= '9') {
+            addr = addr * 10 + static_cast<uint32_t>(*p - '0');
+            ++p;
+        }
+        if (*p != ':') break;
+        ++p;
+        uint32_t value = 0;
+        while (*p >= '0' && *p <= '9') {
+            value = value * 10 + static_cast<uint32_t>(*p - '0');
+            ++p;
+        }
+        out.push_back(Write{addr, static_cast<uint8_t>(value)});
+        if (*p == ';') ++p;
+    }
+    return out;
+}
+
+/// The bus state after one step, as a compact string.
+struct Snapshot {
+    std::string text;
+};
+
+/// Drives one board over the fixed sequence and records the bus state.
+class Driver {
+public:
+    /// The PRG buffer: one distinct byte per 8 KiB bank.
+    ///
+    /// 512 KiB (64 banks) is enough for every board in the family: the
+    /// largest one asks the kernel for 2 MiB, but the kernel's own mask
+    /// (PRGmask8[0] &= (prg >> 13) - 1) never lets a board reach past
+    /// 64 banks of an 8 KiB-granular window.
+    static constexpr size_t kPrgSize = 512 * 1024;
+    /// The CHR buffer: one distinct byte per 1 KiB page (256 pages).
+    static constexpr size_t kChrSize = 256 * 1024;
+
+    explicit Driver(const BoardCase& board)
+        : board_(board), prg_(kPrgSize, 0), chr_(kChrSize, 0) {
+        for (size_t i = 0; i < kPrgSize / 0x2000; ++i) {
+            std::memset(prg_.data() + i * 0x2000, static_cast<int>(0x40 + (i & 0x3F)), 0x2000);
+        }
+        for (size_t i = 0; i < kChrSize / 0x400; ++i) {
+            std::memset(chr_.data() + i * 0x400, static_cast<int>(i & 0xFF), 0x400);
+        }
+    }
+
+    /// Prepare the bus the way the loader does before a board Init runs.
+    void setup_bus() {
+        SetupCartPRGMapping(0, prg_.data(), static_cast<int>(kPrgSize), 0);
+        SetupCartCHRMapping(0, chr_.data(), static_cast<int>(kChrSize), 0);
+    }
+
+    /// The board's Init — the symbol the migration keeps.
+    void init_board() {
+        CartInfo info;
+        std::memset(&info, 0, sizeof(info));
+        info.mapper_number = board_.mapper_number;
+        info.mirror = 0;
+        // A board whose battery flag is on calls info.addSaveGameBuf, which
+        // is a CartInfo member and therefore always callable.
+        info.battery = (board_.mapper_number == 199) ? 1 : 0;
+        board_.init(&info);
+        info_ = info;
+        has_info_ = true;
+    }
+
+    void power() {
+        if (has_info_ && info_.Power) info_.Power();
+    }
+
+    /// Simulate a CPU write: the board's own handler if it installed one at
+    /// that address, the engine's CartBW otherwise.
+    void cpu_write(uint32_t addr, uint8_t value) {
+        writefunc w = GetWriteHandler(addr);
+        if (w) w(addr, value);
+    }
+
+    void reset() {
+        if (has_info_ && info_.Reset) info_.Reset();
+    }
+
+    /// The bus state right now.
+    ///
+    /// The CPU pages are read through the engine's own addressing rule
+    /// (page[A >> 11][A], see CartBR), the CHR pages through the PPU's
+    /// (vpage[A >> 10][A]).  What is recorded is the CONTENT the page maps
+    /// to, not its address.
+    Snapshot snapshot() const {
+        Snapshot s;
+        s.text.reserve(16 * 4 + 8 * 4 + 8);
+        for (int i = 16; i < 32; ++i) {           // $8000-$FFFF
+            const uint32_t a = static_cast<uint32_t>(i) << 11;
+            append_content(s.text, fceu11::g_bus.page()[i], a, prg_.data(), kPrgSize);
+        }
+        for (int i = 0; i < 8; ++i) {            // $0000-$1FFF
+            const uint32_t a = static_cast<uint32_t>(i) << 10;
+            append_content(s.text, fceu11::g_bus.vpage()[i], a, chr_.data(), kChrSize);
+        }
+        // The CHR-RAM flags of every chip: a board that maps its own CHR-RAM
+        // (199, et-100, et-4320, sheroes, super24, FK23CA) shows up here.
+        uint32_t mask = 0;
+        for (int i = 0; i < 32; ++i) {
+            if (fceu11::g_bus.chr_ram()[i]) mask |= (1u << i);
+        }
+        append_hex(s.text, mask, 8);
+        return s;
+    }
+
+    const BoardCase& board() const { return board_; }
+
+private:
+    static char hex(uint32_t v) {
+        return static_cast<char>(v < 10 ? ('0' + v) : ('a' + (v - 10)));
+    }
+
+    /// Append the content the page maps to, or "----" when the page does
+    /// not point into the probe's buffer.
+    static void append_content(std::string& out, const uint8_t* page, uint32_t addr,
+                               const uint8_t* base, size_t size) {
+        if (!page) {
+            out.append("----");
+            return;
+        }
+        const uint8_t* p = page + addr;
+        if (p < base || p >= base + size) {
+            out.append("----");
+            return;
+        }
+        append_hex(out, *p, 2);
+    }
+
+    static void append_hex(std::string& out, uint32_t value, int digits) {
+        for (int i = digits - 1; i >= 0; --i) {
+            out.push_back(hex((value >> (i * 4)) & 0xF));
+        }
+    }
+
+    BoardCase board_;
+    CartInfo  info_{};
+    bool      has_info_ = false;
+    std::vector<uint8_t> prg_;
+    std::vector<uint8_t> chr_;
+};
+
+}  // namespace extmmc3_probe
+
+#endif  // FCEUX11_MAPPER_EXTMMC3_PROBE_H
