@@ -20,48 +20,21 @@
  * 8-in-1  Rockin' Kats, Snake, (PCB marked as "8 in 1"), similar to 12IN1,
  * but with MMC3 on board, all games are hacked the same, Snake is buggy too!
  *
- * no reset-citcuit, so selected game can be reset, but to change it you must use power
- *
- */
+ * no reset-citcuit, so selected game can be reset, but to change it you must use power */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
+// 8-IN-1 — on the Rust MMC3 backend (external plan P3, 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P3).  The board owns the PRG and CHR wraps and a write window over
+// $8000-$FFFF that latches its register (bit 12 of the address) or falls
+// through to the kernel's command / IRQ handlers.  Those live in the Rust
+// state machine (src/rust/crates/fceux11-mapper/src/boards/mmc3/); the
+// engine wiring and the handler tables are in src/mapper_mmc3_rust.cpp.
+//
+// What stays here is the Init symbol the loader calls: src/unif_bmap.h
+// ("8-IN-1") is unchanged and the board is NOT registered, so this
+// migration changes no loader behaviour.
 
-static void BMC8IN1CW(uint32 A, uint8 V) {
-	setchr1(A, ((EXPREGS[0] & 0xC) << 5) | (V & 0x7F));
-}
+#include "mapper_mmc3_rust.h"
 
-static void BMC8IN1PW(uint32 A, uint8 V) {
-	if(EXPREGS[0] & 0x10) {		// MMC3 mode
-		setprg8(A, ((EXPREGS[0] & 0xC) << 2) | (V & 0xF));
-	} else {
-		setprg32(0x8000, EXPREGS[0] & 0xF);
-	}
-}
-
-static DECLFW(BMC8IN1Write) {
-	if(A & 0x1000) {
-		EXPREGS[0] = V;
-		FixMMC3PRG(MMC3_cmd);
-		FixMMC3CHR(MMC3_cmd);
-	} else {
-		if(A < 0xC000)
-			MMC3_CMDWrite(A, V);
-		else
-			MMC3_IRQWrite(A, V);
-	}
-}
-
-static void BMC8IN1Power(void) {
-	EXPREGS[0] = 0;
-	GenMMC3Power();
-	SetWriteHandler(0x8000, 0xFFFF, BMC8IN1Write);
-}
-
-void BMC8IN1_Init(CartInfo *info) {
-	GenMMC3_Init(info, 128, 128, 0, 0);
-	cwrap = BMC8IN1CW;
-	pwrap = BMC8IN1PW;
-	info->Power = BMC8IN1Power;
-	AddExState(EXPREGS, 1, 0, "EXPR");
-}
+void BMC8IN1_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, fceu11::kMmc3Board8in1); }

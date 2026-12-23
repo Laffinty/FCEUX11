@@ -52,7 +52,7 @@ use crate::plan::{
     HANDLER_MMC3_208_WRITE, HANDLER_MMC3_208_PROT_WRITE, HANDLER_MMC3_F15_WRITE,
     HANDLER_MMC3_H2288_LO_WRITE, HANDLER_MMC3_H2288_HI_WRITE,
     HANDLER_MMC3_SA9602B_WRITE, HANDLER_MMC3_SHERO_WRITE, HANDLER_MMC3_SHERO_READ,
-    HANDLER_MMC3_SL1632_WRITE,
+    HANDLER_MMC3_SL1632_WRITE, HANDLER_MMC3_8IN1_WRITE, HANDLER_MMC3_830118C_WRITE,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -88,6 +88,10 @@ pub const BOARD_KOF97: u32 = 317;
 // next free sentinels (317 is KOF97's).
 pub const BOARD_SA9602B: u32 = 318;
 pub const BOARD_SHEROES: u32 = 319;
+
+// External plan P3 (group 3): 8-IN-1 and 830118C are UNIF-only.
+pub const BOARD_8IN1: u32 = 320;
+pub const BOARD_830118C: u32 = 321;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -151,6 +155,9 @@ pub enum Board {
     M14,
     UnlSa9602b,
     UnlSheroes,
+    /// External plan P3 (group 3): UNIF-only boards.
+    Unl8in1,
+    Unl830118C,
 }
 
 impl Board {
@@ -209,6 +216,8 @@ impl Board {
             14 => Board::M14,
             BOARD_SA9602B => Board::UnlSa9602b,
             BOARD_SHEROES => Board::UnlSheroes,
+            BOARD_8IN1 => Board::Unl8in1,
+            BOARD_830118C => Board::Unl830118C,
             _ => return None,
         })
     }
@@ -268,6 +277,8 @@ impl Board {
             Board::M14 => 14,
             Board::UnlSa9602b => BOARD_SA9602B,
             Board::UnlSheroes => BOARD_SHEROES,
+            Board::Unl8in1 => BOARD_8IN1,
+            Board::Unl830118C => BOARD_830118C,
         }
     }
 
@@ -294,7 +305,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     196, BOARD_UNL_MALISB, 197, 198, 205, 361, 366, 245, 249, 250, 254, 406, BOARD_TBROM,
     BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
     BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259, 123, 14,
-    BOARD_SA9602B, BOARD_SHEROES,
+    BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -601,6 +612,14 @@ impl Mmc3 {
                 // The board's 8 KiB CHR-RAM (legacy allocated it itself and
                 // mapped it at chip 0x10).
                 chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
+            }
+            Board::Unl8in1 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::Unl830118C => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
             }
             Board::M14 => {
                 // SL-1632's six named chunks, in the legacy SFORMAT order.
@@ -1091,6 +1110,31 @@ impl Mmc3 {
                 }
                 (v & 0x3F) as u32
             }
+            // External plan P3 (group 3).
+            Board::Unl8in1 => {
+                if (self.expr0() & 0x10) != 0 {
+                    // MMC3 mode.
+                    let bank = (((self.expr0() & 0x0C) as u32) << 2) | (v & 0x0F) as u32;
+                    return emit(plan, OpKind::SetPrg8, 0, a, bank);
+                }
+                return emit(plan, OpKind::SetPrg32, 0, 0x8000, (self.expr0() & 0x0F) as u32);
+            }
+            Board::Unl830118C => {
+                let e0 = self.expr0() as u32;
+                if (e0 & 0x0C) == 0x0C {
+                    if a == 0x8000 {
+                        emit(plan, OpKind::SetPrg8, 0, a, (v & 0x0F) as u32 | ((e0 & 0x0C) << 2))?;
+                        return emit(plan, OpKind::SetPrg8, 0, 0xC000, (v & 0x0F) as u32 | 0x32);
+                    } else if a == 0xA000 {
+                        emit(plan, OpKind::SetPrg8, 0, a, (v & 0x0F) as u32 | ((e0 & 0x0C) << 2))?;
+                        return emit(plan, OpKind::SetPrg8, 0, 0xE000, (v & 0x0F) as u32 | 0x32);
+                    }
+                    // No other window is touched in this mode.
+                    return Ok(());
+                }
+                // The default path: the caller emits the 8 KiB window.
+                (v & 0x0F) as u32 | ((e0 & 0x0C) << 2)
+            }
             Board::UnlSa9602b => {
                 // setprg8r(EXPREGS[1], A, V & 0x3F), then the two fixed
                 // windows (the legacy passes ~1 / ~0, which the engine masks).
@@ -1287,6 +1331,21 @@ impl Mmc3 {
                 };
                 emit(plan, OpKind::SetChr1, 0, a, (v as u32) | extra)
             }
+            // External plan P3 (group 3).
+            Board::Unl8in1 => emit(
+                plan,
+                OpKind::SetChr1,
+                0,
+                a,
+                (((self.expr0() & 0x0C) as u32) << 5) | (v & 0x7F) as u32,
+            ),
+            Board::Unl830118C => emit(
+                plan,
+                OpKind::SetChr1,
+                0,
+                a,
+                (v & 0x7F) as u32 | (((self.expr0() & 0x0C) as u32) << 5),
+            ),
             Board::M14 => {
                 // SL-1632's CHR wrap: eight fixed windows, the base taken
                 // from the command register and the page bits from BRK.
@@ -1935,6 +1994,29 @@ impl Mmc3 {
                     0xF000,
                 )?;
             }
+            // External plan P3 (group 3).
+            Board::Unl8in1 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_8IN1_WRITE,
+                    0x8000,
+                    0xFFFF,
+                )?;
+            }
+            Board::Unl830118C => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_830118C_WRITE,
+                    0x6800,
+                    0x68FF,
+                )?;
+            }
             // External plan P2b.
             Board::M123 => {
                 self.set_expr_at(0, 0);
@@ -2054,6 +2136,11 @@ impl Mmc3 {
             Board::Gn45_361 | Board::Gn45_366 => {
                 self.set_expr_at(0, 0);
                 self.set_expr_at(2, 0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::Unl830118C => {
+                // 830118C clears its register before the kernel's reset.
+                self.set_expr0(0);
                 self.mmc3_reg_reset(plan)?;
             }
             Board::UnlSheroes => {
@@ -2601,6 +2688,31 @@ impl Mmc3 {
         }
     }
 
+    // ---- external plan P3 (group 3) handlers ------------------------------
+
+    /// 8-IN-1's write window covers $8000-$FFFF: a write with bit 12 set
+    /// latches the board's register, everything else goes to the kernel's
+    /// command / IRQ handlers.
+    fn m8in1_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (addr & 0x1000) != 0 {
+            self.set_expr0(val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)?;
+            Ok(())
+        } else if addr < 0xC000 {
+            self.cmd_write(addr, val, plan)
+        } else {
+            self.irq_write(addr, val, plan)
+        }
+    }
+
+    /// 830118C's low write window ($6800-$68FF) latches its register.
+    fn m830118c_write(&self, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.set_expr0(val);
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
     fn generic_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
         if (0x5000..=0x5FFF).contains(&addr) {
             self.kt008_write(addr, val, plan)?;
@@ -2830,6 +2942,19 @@ impl Mmc3 {
             Board::M14 => {
                 if (0x4100..=0xFFFF).contains(&addr) {
                     return self.sl1632_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P3 (group 3).
+            Board::Unl8in1 => {
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.m8in1_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::Unl830118C => {
+                if (0x6800..=0x68FF).contains(&addr) {
+                    return self.m830118c_write(val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

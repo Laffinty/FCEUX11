@@ -134,6 +134,9 @@ constexpr BoardProfile kProfiles[] = {
     {14, 256, 512, 0, false, "REX SL-1632"},
     {kSentinelSa9602b, 512, 0, 0, false, "UNIF SA-9602B"},
     {kSentinelSheroes, 256, 512, 0, false, "UNIF SHERO"},
+    // External plan P3 (group 3).
+    {fceu11::kMmc3Board8in1, 128, 128, 0, false, "UNIF 8-IN-1"},
+    {fceu11::kMmc3Board830118C, 128, 128, 8, false, "UNIF 830118C"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -261,6 +264,10 @@ void Mmc3RustSa9602bWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPE
 void Mmc3RustSheroWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_SHERO_WRITE); }
 void Mmc3RustSl1632Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_SL1632_WRITE); }
 
+// External plan P3 (group 3).
+void Mmc3Rust8in1Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_8IN1_WRITE); }
+void Mmc3Rust830118cWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_830118C_WRITE); }
+
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
 uint8_t Mmc3RustM12Read(uint32 A) {
@@ -358,6 +365,8 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_SA9602B_WRITE, Mmc3RustSa9602bWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_SHERO_WRITE, Mmc3RustSheroWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_SL1632_WRITE, Mmc3RustSl1632Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_8IN1_WRITE, Mmc3Rust8in1Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_830118C_WRITE, Mmc3Rust830118cWrite},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,

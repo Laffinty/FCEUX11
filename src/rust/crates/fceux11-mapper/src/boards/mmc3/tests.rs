@@ -1287,6 +1287,48 @@ fn external_f15_write_needs_a001_bit7() {
     assert_eq!(plan.ops[1].kind, OpKind::SetPrg16 as u8);
     assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0x0B));
 }
+#[test]
+fn external_group3_boards_state_and_windows() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // 8-IN-1: one EXPR byte, a write window over $8000-$FFFF.
+    let mut m8 = Mmc3::new(spec(BOARD_8IN1, 0)).unwrap();
+    m8.power_into(&mut plan).unwrap();
+    assert_eq!(m8.cells.len(), 10);
+    assert_eq!(m8.cells.len_at(9), Some(1));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_8IN1_WRITE
+            && op.a == 0x8000
+            && op.b == 0xFFFF
+    }));
+    // A write with bit 12 set latches the register.
+    m8.write_into(0x9000, 0x14, 0, &mut plan).unwrap();
+    assert_eq!(m8.expr0(), 0x14);
+    // Without bit 12 the kernel's command handler sees the write.
+    m8.set_cmd(0x00);
+    m8.write_into(0x8001, 0x07, 0, &mut plan).unwrap();
+    assert_eq!(m8.dreg(0), 0x07, "cmd & 7 selects the data register");
+
+    // 830118C: one EXPR byte, a low write window in $6800-$68FF.
+    let mut m83 = Mmc3::new(spec(BOARD_830118C, 0)).unwrap();
+    m83.power_into(&mut plan).unwrap();
+    assert_eq!(m83.cells.len(), 10);
+    assert_eq!(m83.cells.len_at(9), Some(1));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_830118C_WRITE
+            && op.a == 0x6800
+            && op.b == 0x68FF
+    }));
+    // The window latches the register; the Reset clears it again.
+    m83.write_into(0x6800, 0x0C, 0, &mut plan).unwrap();
+    assert_eq!(m83.expr0(), 0x0C);
+    m83.reset_into(&mut plan).unwrap();
+    assert_eq!(m83.expr0(), 0);
+}
 // ---------------------------------------------------------------------------
 // External plan P2b: h2288 / SA-9602B / SHERO / SL-1632.
 // ---------------------------------------------------------------------------
