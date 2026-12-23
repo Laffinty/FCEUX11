@@ -1014,3 +1014,126 @@ fn reset_semantics_cover_clear_toggle_and_counter() {
     gn.reset_into(&mut plan).unwrap();
     assert_eq!((gn.expr0(), gn.expr_at(2)), (0, 0));
 }
+// ---------------------------------------------------------------------------
+// External MMC3-derived boards (external plan P1): the three group-1 boards.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn external_6035052_protection_register_matches_legacy() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(238, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    // AddExState(EXPREGS, 6, 0, "EXPR") -> one EXPR cell after the nine
+    // generic MMC3 cells.
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(m.cells.len_at(9), Some(6));
+    assert_eq!(m.cells.capacity_at(9), Some(8));
+    // The board installs its own window AFTER the kernel's, so $4020-$7FFF
+    // (which contains the KT-008 window $5000-$5FFF) is the board's.
+    let installs: Vec<(u8, u32, u32)> = plan.ops[..plan.len as usize]
+        .iter()
+        .filter(|op| op.kind == OpKind::InstallWrite as u8)
+        .map(|op| (op.aux, op.a, op.b))
+        .collect();
+    assert!(
+        installs.contains(&(HANDLER_MMC3_6035052_WRITE, 0x4020, 0x7FFF)),
+        "the board's write window is not installed: {installs:?}"
+    );
+    assert!(
+        plan.ops[..plan.len as usize]
+            .iter()
+            .any(|op| op.kind == OpKind::InstallRead as u8
+                && op.aux == HANDLER_MMC3_6035052_READ
+                && op.a == 0x4020
+                && op.b == 0x7FFF),
+        "the board's read window is not installed"
+    );
+
+    // lut[V & 3] = {0x00, 0x02, 0x02, 0x03}
+    for (value, want) in [(0x00u8, 0x00u8), (0x01, 0x02), (0x02, 0x02), (0x03, 0x03)] {
+        m.write_into(0x4020, value, 0, &mut plan).unwrap();
+        assert_eq!(m.expr0(), want, "write {value:#04x}");
+    }
+    // $5000-$5FFF belongs to the board as well, so the KT-008 hack must not
+    // run on it.
+    m.write_into(0x5000, 0x02, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x02);
+    assert_eq!(m.kt_extra(), 0, "the KT-008 handler must not run on 603-5052");
+}
+
+#[test]
+fn external_a9746_decoder_matches_legacy() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(219, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 10);
+    assert_eq!(m.cells.len_at(9), Some(6));
+    // The board replaces the kernel's command window.
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_A9746_WRITE
+            && op.a == 0x8000
+            && op.b == 0xBFFF
+    }));
+
+    // $8000 -> EXPREGS[1] = V, EXPREGS[0] = 0.
+    m.write_into(0x8000, 0x26, 0, &mut plan).unwrap();
+    assert_eq!((m.expr0(), m.expr_at(1)), (0, 0x26));
+    // $8002 -> EXPREGS[0] = V, EXPREGS[1] = 0.
+    m.write_into(0x8002, 0x23, 0, &mut plan).unwrap();
+    assert_eq!((m.expr0(), m.expr_at(1)), (0x23, 0));
+    // $8001 with EXPREGS[0] == 0x23 -> setprg8($E000, bits_rev).
+    m.write_into(0x8001, 0x04, 0, &mut plan).unwrap();
+    assert_eq!(plan.ops[0].kind, OpKind::SetPrg8 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0xE000, 0x08));
+    // $8001 with EXPREGS[1] == 0x09 -> setchr1($0000, EXPREGS[2] | (V >> 1)).
+    m.write_into(0x8000, 0x09, 0, &mut plan).unwrap();
+    assert_eq!((m.expr0(), m.expr_at(1)), (0, 0x09));
+    m.write_into(0x8001, 0x06, 0, &mut plan).unwrap();
+    assert_eq!(plan.ops[0].kind, OpKind::SetChr1 as u8);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x0000, 0x03));
+}
+
+#[test]
+fn external_kof97_permutation_matches_legacy() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(BOARD_KOF97, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    // KOF97 registers no EXPR chunk.
+    assert_eq!(m.cells.len(), 9);
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_KOF97_CMD_WRITE
+            && op.a == 0x8000
+            && op.b == 0xA000
+    }));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_KOF97_IRQ_WRITE
+            && op.a == 0xC000
+            && op.b == 0xF000
+    }));
+
+    // V = (V & 0xD8) | ((V & 0x20) >> 4) | ((V & 4) << 3) | ((V & 2) >> 1)
+    //     | ((V & 1) << 2): 0x46 -> 0x61.
+    m.write_into(0x8000, 0x46, 0, &mut plan).unwrap();
+    assert_eq!(m.cmd(), 0x61);
+    // $9000 folds onto $8001 (a data write into DRegBuf[cmd & 7]).
+    m.write_into(0x9000, 0x0A, 0, &mut plan).unwrap();
+    assert_eq!(m.dreg(1), 0x09, "0x0A -> 0x09");
+    // $D000 folds onto $C001 (reload) and $F000 onto $E001 (enable).
+    m.write_into(0xD000, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m.irqr(), 1);
+    m.write_into(0xF000, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m.irqa(), 1);
+}

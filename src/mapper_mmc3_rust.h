@@ -43,6 +43,16 @@ namespace fceu11 {
 // Shared entry point for every migrated MMC3 board.
 void Mmc3RustInit(CartInfo* info, uint32_t board);
 
+// Board codes of the external MMC3-derived boards migrated by the
+// external plan's P1 (2026-12-23).  603-5052 keeps its iNES number
+// (238) and a9746 keeps its own (219); KOF97 has no iNES mapper number
+// (UNIF board name only) and takes the next free sentinel after the
+// family's 306..=316 block.  The Rust side owns the same numbers
+// (boards/mmc3/mod.rs: BOARD_KOF97).
+constexpr uint32_t kMmc3Board6035052 = 238;
+constexpr uint32_t kMmc3BoardA9746 = 219;
+constexpr uint32_t kMmc3BoardKof97 = 317;
+
 // Process-level cell accessors for the legacy G12 ② aliases in boards/mmc3.cpp.
 // These thin bridges are the only place the ABI's fceux11_mapper_process_cell is
 // called for this family (G2: ABI calls stay in the bridge).

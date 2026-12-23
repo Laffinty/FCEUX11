@@ -18,58 +18,21 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#include "mapinc_bus.h"
-#include "mmc3.h"
+// a9746 (iNES 219) — on the Rust MMC3 backend (external plan P1,
+// 2026-12-23).
+//
+// Plan: docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md
+// (§四 P1).  The board replaces the kernel's command window with its own
+// $8000-$BFFF decoder: it latches two bytes and then sets the PRG and
+// CHR banks directly, never through the kernel's wraps.  That decoder
+// and the power/reset bodies now live in the Rust state machine
+// (src/rust/crates/fceux11-mapper/src/boards/mmc3/); the engine wiring
+// and the handler tables are in src/mapper_mmc3_rust.cpp.
+//
+// What stays here is the Init symbol the loaders call: src/ines_bmap.h
+// (219) is unchanged.  The board is NOT registered (it is still in the
+// A1 sweep list), so this migration changes no loader behaviour.
 
-static DECLFW(UNLA9746Write) {
-//   FCEU_printf("write raw %04x:%02x\n",A,V);
-	switch (A & 0xE003) {
-	case 0x8000: EXPREGS[1] = V; EXPREGS[0] = 0; break;
-	case 0x8002: EXPREGS[0] = V; EXPREGS[1] = 0; break;
-	case 0x8001:
-	{
-		uint8 bits_rev = ((V & 0x20) >> 5) | ((V & 0x10) >> 3) | ((V & 0x08) >> 1) | ((V & 0x04) << 1);
-		switch (EXPREGS[0]) {
-		case 0x26: setprg8(0x8000, bits_rev); break;
-		case 0x25: setprg8(0xA000, bits_rev); break;
-		case 0x24: setprg8(0xC000, bits_rev); break;
-		case 0x23: setprg8(0xE000, bits_rev); break;
-		}
-		switch (EXPREGS[1]) {
-		case 0x0a:
-		case 0x08: EXPREGS[2] = (V << 4); break;
-		case 0x09: setchr1(0x0000, EXPREGS[2] | (V >> 1)); break;
-		case 0x0b: setchr1(0x0400, EXPREGS[2] | (V >> 1) | 1);  break;
-		case 0x0c:
-		case 0x0e: EXPREGS[2] = (V << 4);  break;
-		case 0x0d: setchr1(0x0800, EXPREGS[2] | (V >> 1));  break;
-		case 0x0f: setchr1(0x0c00, EXPREGS[2] | (V >> 1) | 1);  break;
-		case 0x10:
-		case 0x12: EXPREGS[2] = (V << 4);  break;
-		case 0x11: setchr1(0x1000, EXPREGS[2] | (V >> 1)); break;
-		case 0x14:
-		case 0x16: EXPREGS[2] = (V << 4);  break;
-		case 0x15: setchr1(0x1400, EXPREGS[2] | (V >> 1));  break;
-		case 0x18:
-		case 0x1a: EXPREGS[2] = (V << 4);  break;
-		case 0x19: setchr1(0x1800, EXPREGS[2] | (V >> 1));  break;
-		case 0x1c:
-		case 0x1e: EXPREGS[2] = (V << 4);  break;
-		case 0x1d: setchr1(0x1c00, EXPREGS[2] | (V >> 1));  break;
-		}
-	}
-	break;
-	}
-}
+#include "mapper_mmc3_rust.h"
 
-static void UNLA9746Power(void) {
-	GenMMC3Power();
-	SetWriteHandler(0x8000, 0xbfff, UNLA9746Write);
-}
-
-void UNLA9746_Init(CartInfo *info) {
-	GenMMC3_Init(info, 128, 256, 0, 0);
-	info->Power = UNLA9746Power;
-	AddExState(EXPREGS, 6, 0, "EXPR");
-}
-
+void UNLA9746_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardA9746); }

@@ -176,6 +176,15 @@ pub const HANDLER_MMC3_M115_READ: u8 = 52;
 pub const HANDLER_MMC3_M254_WRAM_READ: u8 = 53;
 pub const HANDLER_MMC3_MMC6_READ: u8 = 54;
 
+// External MMC3-derived boards (external plan P1, 2026-12-23): the three
+// group-1 boards' own handlers. 55..=59 are additive -- no existing id
+// changes, and the C++ side asserts every id (mapper_rust_exec.cpp).
+pub const HANDLER_MMC3_6035052_WRITE: u8 = 55;
+pub const HANDLER_MMC3_6035052_READ: u8 = 56;
+pub const HANDLER_MMC3_A9746_WRITE: u8 = 57;
+pub const HANDLER_MMC3_KOF97_CMD_WRITE: u8 = 58;
+pub const HANDLER_MMC3_KOF97_IRQ_WRITE: u8 = 59;
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -578,6 +587,26 @@ mod tests {
             ("FCEUX11_MAPPER_HANDLER_MMC3_M115_READ", HANDLER_MMC3_M115_READ as u32),
             ("FCEUX11_MAPPER_HANDLER_MMC3_M254_WRAM_READ", HANDLER_MMC3_M254_WRAM_READ as u32),
             ("FCEUX11_MAPPER_HANDLER_MMC3_MMC6_READ", HANDLER_MMC3_MMC6_READ as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_6035052_WRITE",
+                HANDLER_MMC3_6035052_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_6035052_READ",
+                HANDLER_MMC3_6035052_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_A9746_WRITE",
+                HANDLER_MMC3_A9746_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_KOF97_CMD_WRITE",
+                HANDLER_MMC3_KOF97_CMD_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_KOF97_IRQ_WRITE",
+                HANDLER_MMC3_KOF97_IRQ_WRITE as u32,
+            ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

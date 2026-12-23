@@ -152,26 +152,67 @@ inline const std::vector<Write>& base_writes() {
     return kWrites;
 }
 
+/// One hex digit, or -1 when the character is not a hex digit.
+inline int hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
 /// The board-specific writes, parsed from the board's `writes` string.
+///
+/// The addresses and the values are HEX ("4020:01" means $4020 <- 1),
+/// like every other address in this family.  P0's first version parsed
+/// them as DECIMAL, which turned "4020" into $0FB4 and dropped every
+/// write whose address contained a hex letter (KOF97's "C000:01").  The
+/// extra writes then landed outside the board's own window, so the anchor
+/// did not exercise the handler it was written for -- and 603-5052's
+/// protection register was never touched at all.
 inline std::vector<Write> extra_writes(const BoardCase& board) {
     std::vector<Write> out;
     const char* p = board.writes;
     while (p && *p) {
         uint32_t addr = 0;
-        while (*p >= '0' && *p <= '9') {
-            addr = addr * 10 + static_cast<uint32_t>(*p - '0');
+        int digits = 0;
+        while (hex_value(*p) >= 0) {
+            addr = addr * 16 + static_cast<uint32_t>(hex_value(*p));
             ++p;
+            ++digits;
         }
-        if (*p != ':') break;
+        if (digits == 0 || *p != ':') break;
         ++p;
         uint32_t value = 0;
-        while (*p >= '0' && *p <= '9') {
-            value = value * 10 + static_cast<uint32_t>(*p - '0');
+        digits = 0;
+        while (hex_value(*p) >= 0) {
+            value = value * 16 + static_cast<uint32_t>(hex_value(*p));
             ++p;
+            ++digits;
         }
+        if (digits == 0) break;
         out.push_back(Write{addr, static_cast<uint8_t>(value)});
         if (*p == ';') ++p;
     }
+    return out;
+}
+
+/// The address the probe reads back through the board's OWN read handler,
+/// or 0 when the board has no read path the mapping snapshot cannot see.
+///
+/// 603-5052 answers reads in $4020-$7FFF with its protection register
+/// (EXPREGS[0]).  That register is invisible in the page/CHR snapshot, so
+/// without this read the board's only behaviour would stay unanchored.
+inline uint32_t read_probe_addr(const BoardCase& board) {
+    if (board.unif && std::strcmp(board.unif, "603-5052") == 0) return 0x4020u;
+    return 0u;
+}
+
+/// One byte as two hex digits.
+inline std::string hex_byte(uint8_t value) {
+    static const char kDigits[] = "0123456789abcdef";
+    std::string out(2, '0');
+    out[0] = kDigits[(value >> 4) & 0x0F];
+    out[1] = kDigits[value & 0x0F];
     return out;
 }
 

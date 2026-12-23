@@ -72,6 +72,8 @@ constexpr uint32_t kSentinelTsrom = 313;
 constexpr uint32_t kSentinelTlsrom = 314;
 constexpr uint32_t kSentinelTqrom = 315;
 constexpr uint32_t kSentinelHkrom = 316;
+// KOF97 (external plan P1): UNIF-only, so it takes the next free sentinel.
+constexpr uint32_t kSentinelKof97 = fceu11::kMmc3BoardKof97;
 
 struct BoardProfile {
     uint32_t code;
@@ -114,6 +116,11 @@ constexpr BoardProfile kProfiles[] = {
     {361, 128, 128, 8, false, "GN-45 (361)"},
     {366, 128, 128, 8, false, "GN-45 (366)"},
     {406, 512, 256, 0, false, "mapper 406"},
+    // External MMC3-derived boards (external plan P1): all three call
+    // GenMMC3_Init(info, 128, 256, 0, 0).
+    {fceu11::kMmc3BoardA9746, 128, 256, 0, false, "mapper 219 (a9746)"},
+    {fceu11::kMmc3Board6035052, 128, 256, 0, false, "603-5052"},
+    {kSentinelKof97, 128, 256, 0, false, "UNIF KOF97"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -219,6 +226,13 @@ void Mmc3RustMmc6Write(uint32 A, uint8 V) {
     if (g_state.wram) g_state.wram[A & 0x3FFu] = V;
 }
 
+// External MMC3-derived boards (external plan P1): the three group-1
+// boards' own write handlers.
+void Mmc3Rust6035052Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_6035052_WRITE); }
+void Mmc3RustA9746Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_A9746_WRITE); }
+void Mmc3RustKof97CmdWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_KOF97_CMD_WRITE); }
+void Mmc3RustKof97IrqWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_KOF97_IRQ_WRITE); }
+
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
 uint8_t Mmc3RustM12Read(uint32 A) {
@@ -242,6 +256,11 @@ uint8_t Mmc3RustM254WramRead(uint32 A) {
     const uint8_t v = g_state.wram[off];
     return g_expr[0] ? v : static_cast<uint8_t>(v ^ g_expr[1]);
 }
+// 603-5052 answers reads in $4020-$7FFF with its protection register.
+uint8_t Mmc3Rust6035052Read(uint32 A) {
+    (void)A;
+    return g_expr ? g_expr[0] : 0;
+}
 uint8_t Mmc3RustMmc6Read(uint32 A) {
     if (!g_state.wram) return 0;
     return g_state.wram[A & 0x3FFu];
@@ -252,6 +271,7 @@ const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_M115_READ, Mmc3RustM115Read},
     {FCEUX11_MAPPER_HANDLER_MMC3_M254_WRAM_READ, Mmc3RustM254WramRead},
     {FCEUX11_MAPPER_HANDLER_MMC3_MMC6_READ, Mmc3RustMmc6Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_6035052_READ, Mmc3Rust6035052Read},
 };
 
 const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
@@ -282,6 +302,10 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_M406_CMD_WRITE, Mmc3RustM406CmdWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_M406_IRQ_WRITE, Mmc3RustM406IrqWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_MMC6_WRITE, Mmc3RustMmc6Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_6035052_WRITE, Mmc3Rust6035052Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_A9746_WRITE, Mmc3RustA9746Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_KOF97_CMD_WRITE, Mmc3RustKof97CmdWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_KOF97_IRQ_WRITE, Mmc3RustKof97IrqWrite},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,

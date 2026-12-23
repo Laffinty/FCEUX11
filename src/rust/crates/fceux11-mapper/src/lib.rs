@@ -410,9 +410,11 @@ mod tests {
     }
 
     /// MMC3 P3/P4: all 41 Init boards are single-topology Rust boards; the
-    /// legacy kernel survives only for the 28 external .cpp files (G7).
+    /// legacy kernel survives only for the external .cpp files that have
+    /// not been migrated yet (G7: 28 before the external plan's P1,
+    /// 25 after it).
     #[test]
-    fn p3_mmc3_is_rust_backed_and_the_kernel_serves_28_external_files() {
+    fn p3_mmc3_is_rust_backed_and_the_kernel_serves_the_unmigrated_external_files() {
         let legacy = read_code_lines("src/boards/mmc3.cpp");
         for needle in [
             "void GenMMC3_Init(",
@@ -461,12 +463,93 @@ mod tests {
             })
             .collect();
         callers.sort();
+        // G7 ② (external plan P1, 2026-12-23): the callers are the 25
+        // external files that have NOT been migrated yet.  The list is
+        // explicit -- a bare count would let a migrated file slip back in
+        // unnoticed while a different file left the family (plan §五
+        // M-G7-1 / M-G7-2 / M-G7-3).
+        const EXPECTED_CALLERS: &[&str] = &[
+            "src/boards/121.cpp",
+            "src/boards/158B.cpp",
+            "src/boards/187.cpp",
+            "src/boards/189.cpp",
+            "src/boards/199.cpp",
+            "src/boards/208.cpp",
+            "src/boards/411120-c.cpp",
+            "src/boards/8237.cpp",
+            "src/boards/830118C.cpp",
+            "src/boards/8in1.cpp",
+            "src/boards/BMW8544.cpp",
+            "src/boards/F-15.cpp",
+            "src/boards/bs4xxxr.cpp",
+            "src/boards/coolboy.cpp",
+            "src/boards/et-100.cpp",
+            "src/boards/et-4320.cpp",
+            "src/boards/fk23c.cpp",
+            "src/boards/h2288.cpp",
+            "src/boards/hp10xx_hp20xx.cpp",
+            "src/boards/mmc3_base_cart.cpp",
+            "src/boards/sa-9602b.cpp",
+            "src/boards/sheroes.cpp",
+            "src/boards/sl1632.cpp",
+            "src/boards/super24.cpp",
+            "src/boards/t-227-1.cpp",
+        ];
+        let mut expected: Vec<String> =
+            EXPECTED_CALLERS.iter().map(|s| s.to_string()).collect();
+        expected.sort();
         assert_eq!(
-            callers.len(),
-            28,
-            "legacy MMC3 kernel callers must be the 28 external files: {callers:?}"
+            callers, expected,
+            "legacy MMC3 kernel callers must be exactly the 25 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
+
+        // The three P1 boards are Rust-backed: their files keep only the
+        // Init trampoline, and no legacy kernel call is left in them.
+        for (rel, needle) in [
+            (
+                "src/boards/603-5052.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3Board6035052)",
+            ),
+            (
+                "src/boards/a9746.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardA9746)",
+            ),
+            (
+                "src/boards/kof97.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardKof97)",
+            ),
+        ] {
+            let text = read_code_lines(rel);
+            assert!(text.contains(needle), "{rel} lost its Rust Init trampoline");
+            let code = strip_cpp_comments(&text);
+            for token in &tokens {
+                assert_eq!(
+                    word_hits(&code, *token),
+                    0,
+                    "{rel} still calls the legacy MMC3 kernel: {token}"
+                );
+            }
+        }
+    }
+/// M-G7-3: the G7 guard must stay an EXPLICIT list of files, not a bare
+    /// count.  A count alone would let a migrated file slip back in while a
+    /// different file left the family -- and the guard would still be green.
+    #[test]
+    fn the_mmc3_guard_keeps_its_explicit_caller_list() {
+        let me = read_code_lines("src/rust/crates/fceux11-mapper/src/lib.rs");
+        assert!(
+            me.contains("EXPECTED_CALLERS"),
+            "the G7 guard must keep its explicit caller list"
+        );
+        // The needle is assembled at run time: writing it out in full
+        // would put the very string the meta-guard looks for into this
+        // file, and the guard would then always be red.
+        let bare_count = format!("callers.{}()", "len");
+        assert!(
+            !me.contains(&bare_count),
+            "the G7 guard must not fall back to a bare caller count"
+        );
     }
     /// G12 ②: the legacy mmc3.cpp statics alias the Rust process cells.
     #[test]

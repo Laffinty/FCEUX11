@@ -46,6 +46,8 @@ use crate::plan::{
     HANDLER_MMC3_IRQ_WRITE, HANDLER_MMC3_KT008_WRITE, HANDLER_MMC3_M114_EX_WRITE,
     HANDLER_MMC3_M114_WRITE, HANDLER_MMC3_M115_READ, HANDLER_MMC3_M115_WRITE,
     HANDLER_MMC3_M12_READ, HANDLER_MMC3_M12_WRITE, HANDLER_MMC3_M134_WRITE,
+    HANDLER_MMC3_6035052_WRITE, HANDLER_MMC3_6035052_READ, HANDLER_MMC3_A9746_WRITE,
+    HANDLER_MMC3_KOF97_CMD_WRITE, HANDLER_MMC3_KOF97_IRQ_WRITE,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -71,6 +73,11 @@ pub const BOARD_TSROM: u32 = 313;
 pub const BOARD_TLSROM: u32 = 314;
 pub const BOARD_TQROM: u32 = 315;
 pub const BOARD_HKROM: u32 = 316;
+
+/// KOF97 has no iNES mapper number (UNIF board name only), so it takes the
+/// next free sentinel after the 306..=316 block the MMC3 family already
+/// uses (the external plan's D4 note: 302..=305 are the addrlatch pair).
+pub const BOARD_KOF97: u32 = 317;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -117,6 +124,11 @@ pub enum Board {
     Tlsrom,
     Tqrom,
     Hkrom,
+    /// External MMC3-derived boards (external plan P1): 603-5052 (iNES 238,
+    /// UNIF "603-5052"), a9746 (iNES 219) and KOF97 (UNIF-only sentinel).
+    Unl6035052,
+    UnlA9746,
+    UnlKof97,
 }
 
 impl Board {
@@ -164,6 +176,9 @@ impl Board {
             BOARD_TLSROM => Board::Tlsrom,
             BOARD_TQROM => Board::Tqrom,
             BOARD_HKROM => Board::Hkrom,
+            238 => Board::Unl6035052,
+            219 => Board::UnlA9746,
+            BOARD_KOF97 => Board::UnlKof97,
             _ => return None,
         })
     }
@@ -212,6 +227,9 @@ impl Board {
             Board::Tlsrom => BOARD_TLSROM,
             Board::Tqrom => BOARD_TQROM,
             Board::Hkrom => BOARD_HKROM,
+            Board::Unl6035052 => 238,
+            Board::UnlA9746 => 219,
+            Board::UnlKof97 => BOARD_KOF97,
         }
     }
 
@@ -237,7 +255,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     4, 12, 37, 44, 45, 47, 49, 52, 76, 74, 114, 115, 118, 119, 134, 165, 191, 192, 194, 195,
     196, BOARD_UNL_MALISB, 197, 198, 205, 361, 366, 245, 249, 250, 254, 406, BOARD_TBROM,
     BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
-    BOARD_TQROM, BOARD_HKROM,
+    BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -462,6 +480,13 @@ impl Mmc3 {
             Board::M205 => {
                 expr = add_expr_cell(&mut cells, 2)?;
                 expr_len = 2;
+            }
+            // External MMC3-derived boards (external plan P1): 603-5052 and
+            // a9746 both register "EXPR" with six bytes
+            // (AddExState(EXPREGS, 6, 0, "EXPR")).
+            Board::Unl6035052 | Board::UnlA9746 => {
+                expr = add_expr_cell(&mut cells, 6)?;
+                expr_len = 6;
             }
             Board::Gn45_361 | Board::Gn45_366 => {
                 expr = add_expr_cell(&mut cells, 1)?;
@@ -1470,6 +1495,63 @@ impl Mmc3 {
                     0xFFFF,
                 )?;
             }
+            // External MMC3-derived boards (external plan P1).
+            Board::Unl6035052 => {
+                // UNL6035052Power: GenMMC3Power, then the board's own write
+                // and read window over $4020-$7FFF.  That window REPLACES the
+                // kernel's KT-008 hack window ($5000-$5FFF), because legacy
+                // installs it after GenMMC3Power; the same order is kept.
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_6035052_WRITE,
+                    0x4020,
+                    0x7FFF,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallRead,
+                    HANDLER_MMC3_6035052_READ,
+                    0x4020,
+                    0x7FFF,
+                )?;
+            }
+            Board::UnlA9746 => {
+                // UNLA9746Power: GenMMC3Power, then the board's own write
+                // window over $8000-$BFFF.  It REPLACES the kernel's MMC3
+                // command window: this board never calls MMC3_CMDWrite.
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_A9746_WRITE,
+                    0x8000,
+                    0xBFFF,
+                )?;
+            }
+            Board::UnlKof97 => {
+                // UNLKOF97Power: GenMMC3Power, then the board's own command
+                // window over $8000-$A000 and its own IRQ window over
+                // $C000-$F000.  The rest of the kernel's windows stay:
+                // $A000-$BFFF is still MMC3_CMDWrite and $F000-$FFFF is
+                // still MMC3_IRQWrite.
+                self.gen_power(plan)?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_KOF97_CMD_WRITE,
+                    0x8000,
+                    0xA000,
+                )?;
+                emit(
+                    plan,
+                    OpKind::InstallWrite,
+                    HANDLER_MMC3_KOF97_IRQ_WRITE,
+                    0xC000,
+                    0xF000,
+                )?;
+            }
             // GenMMC3Power-only boards: M74/M76/M118/M119/M191/M192/M194/
             // M197/UNIF TBROM..HKROM (TLSROM's hooks are installed by the
             // bridge; its cwrap/mwrap are in this state machine).
@@ -1829,6 +1911,94 @@ impl Mmc3 {
         self.irq_write(a, val, plan)
     }
 
+    // ---- external MMC3-derived board handlers (external plan P1) ---------
+
+    /// UNL6035052ProtWrite: EXPREGS[0] = lut[V & 3], lut = {0,2,2,3}.
+    /// The register is what the board's read handler answers with, so it is
+    /// the board's only observable state.
+    fn e6035052_write(&self, val: u8) {
+        const LUT: [u8; 4] = [0x00, 0x02, 0x02, 0x03];
+        self.set_expr0(LUT[(val & 3) as usize]);
+    }
+
+    /// UNLA9746Write: the board's own command decoder. It never calls
+    /// MMC3_CMDWrite -- the PRG and CHR banks are set directly.
+    fn a9746_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr & 0xE003 {
+            0x8000 => {
+                self.set_expr_at(1, val);
+                self.set_expr0(0);
+            }
+            0x8002 => {
+                self.set_expr0(val);
+                self.set_expr_at(1, 0);
+            }
+            0x8001 => {
+                let bits_rev = ((val & 0x20) >> 5)
+                    | ((val & 0x10) >> 3)
+                    | ((val & 0x08) >> 1)
+                    | ((val & 0x04) << 1);
+                match self.expr0() {
+                    0x26 => emit(plan, OpKind::SetPrg8, 0, 0x8000, bits_rev as u32)?,
+                    0x25 => emit(plan, OpKind::SetPrg8, 0, 0xA000, bits_rev as u32)?,
+                    0x24 => emit(plan, OpKind::SetPrg8, 0, 0xC000, bits_rev as u32)?,
+                    0x23 => emit(plan, OpKind::SetPrg8, 0, 0xE000, bits_rev as u32)?,
+                    _ => {}
+                }
+                let chr_base = self.expr_at(2) as u32;
+                let half = (val >> 1) as u32;
+                match self.expr_at(1) {
+                    0x0a | 0x08 | 0x0c | 0x0e | 0x10 | 0x12 | 0x14 | 0x16 | 0x18 | 0x1a
+                    | 0x1c | 0x1e => {
+                        self.set_expr_at(2, val.wrapping_shl(4));
+                    }
+                    0x09 => emit(plan, OpKind::SetChr1, 0, 0x0000, chr_base | half)?,
+                    0x0b => emit(plan, OpKind::SetChr1, 0, 0x0400, chr_base | half | 1)?,
+                    0x0d => emit(plan, OpKind::SetChr1, 0, 0x0800, chr_base | half)?,
+                    0x0f => emit(plan, OpKind::SetChr1, 0, 0x0c00, chr_base | half | 1)?,
+                    0x11 => emit(plan, OpKind::SetChr1, 0, 0x1000, chr_base | half)?,
+                    0x15 => emit(plan, OpKind::SetChr1, 0, 0x1400, chr_base | half)?,
+                    0x19 => emit(plan, OpKind::SetChr1, 0, 0x1800, chr_base | half)?,
+                    0x1d => emit(plan, OpKind::SetChr1, 0, 0x1c00, chr_base | half | 1)?,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// KOF97's value permutation, used by both of its write handlers:
+    /// V = (V & 0xD8) | ((V & 0x20) >> 4) | ((V & 4) << 3) | ((V & 2) >> 1)
+    /// | ((V & 1) << 2).
+    fn kof97_value(val: u8) -> u8 {
+        (val & 0xD8)
+            | ((val & 0x20) >> 4)
+            | ((val & 4) << 3)
+            | ((val & 2) >> 1)
+            | ((val & 1) << 2)
+    }
+
+    /// UNLKOF97CMDWrite: permute the value, fold $9000 onto $8001, then the
+    /// kernel's MMC3 command handler.
+    fn kof97_cmd_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        let v = Self::kof97_value(val);
+        let a = if addr == 0x9000 { 0x8001 } else { addr };
+        self.cmd_write(a, v, plan)
+    }
+
+    /// UNLKOF97IRQWrite: permute the value, fold $D000 onto $C001 and $F000
+    /// onto $E001, then the kernel's MMC3 IRQ handler.
+    fn kof97_irq_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        let v = Self::kof97_value(val);
+        let a = match addr {
+            0xD000 => 0xC001,
+            0xF000 => 0xE001,
+            _ => addr,
+        };
+        self.irq_write(a, v, plan)
+    }
+
     fn generic_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
         if (0x5000..=0x5FFF).contains(&addr) {
             self.kt008_write(addr, val, plan)?;
@@ -1974,6 +2144,32 @@ impl Mmc3 {
                 }
                 if (0xC000..=0xFFFF).contains(&addr) {
                     return self.m406_irq_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External MMC3-derived boards (external plan P1).
+            Board::Unl6035052 => {
+                // The board's window covers $4020-$7FFF, which includes the
+                // kernel's KT-008 window: legacy replaces it, so the KT-008
+                // handler never runs on this board.
+                if (0x4020..=0x7FFF).contains(&addr) {
+                    self.e6035052_write(val);
+                    return Ok(());
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::UnlA9746 => {
+                if (0x8000..=0xBFFF).contains(&addr) {
+                    return self.a9746_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::UnlKof97 => {
+                if (0x8000..=0xA000).contains(&addr) {
+                    return self.kof97_cmd_write(addr, val, plan);
+                }
+                if (0xC000..=0xF000).contains(&addr) {
+                    return self.kof97_irq_write(addr, val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

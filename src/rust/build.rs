@@ -338,6 +338,13 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M115_READ 52\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_M254_WRAM_READ 53\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_MMC6_READ 54\n");
+    // External MMC3-derived boards (external plan P1): the three group-1
+    // boards' own handlers.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_6035052_WRITE 55\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_6035052_READ 56\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_A9746_WRITE 57\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_KOF97_CMD_WRITE 58\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_KOF97_IRQ_WRITE 59\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 5\n");
     // P1-d events and hook variant ids.
