@@ -147,6 +147,8 @@ constexpr BoardProfile kProfiles[] = {
     {fceu11::kMmc3BoardSuper24, 128, 256, 0, false, "UNIF Super24in1SC03"},
     {fceu11::kMmc3Board8237, 256, 256, 0, false, "UNIF 8237"},
     {fceu11::kMmc3Board8237A, 256, 256, 0, false, "UNIF 8237A"},
+    // External plan P3c.
+    {fceu11::kMmc3BoardHpxx, 256, 256, 8, false, "UNIF HPxx"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -172,6 +174,7 @@ fceu11::mapper_bridge::HookHolder g_hooks;
 uint8_t* g_chrr = nullptr;
 uint8_t* g_expr = nullptr;   // Rust-owned EXPREGS cell backing buffer (capacity 8)
 uint8_t* g_dipsw = nullptr;  // SHERO's DIPSW byte (Rust-owned cell)
+uint8_t* g_dpsw = nullptr;   // hp10xx's DPSW byte (Rust-owned cell)
 uint32_t g_chrr_len = 0;
 
 // Test hook: one byte of the Rust-owned EXPR cell (the legacy global no
@@ -296,6 +299,11 @@ void Mmc3RustSuper24Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPE
 void Mmc3Rust8237Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_8237_WRITE); }
 void Mmc3Rust8237ExWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE); }
 
+// External plan P3c.
+void Mmc3RustHpxxWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_HPXX_WRITE); }
+void Mmc3RustHpxxHiWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_HPXX_HI_WRITE); }
+uint8_t Mmc3RustHpxxRead(uint32 A) { (void)A; return g_dpsw ? *g_dpsw : 0; }
+
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
 uint8_t Mmc3RustM12Read(uint32 A) {
@@ -362,6 +370,7 @@ const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_SHERO_READ, Mmc3RustSheroRead},
     {FCEUX11_MAPPER_HANDLER_MMC3_M121_READ, Mmc3Rust121Read},
     {FCEUX11_MAPPER_HANDLER_MMC3_M187_READ, Mmc3Rust187Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_HPXX_READ, Mmc3RustHpxxRead},
 };
 
 const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
@@ -419,6 +428,8 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_SUPER24_WRITE, Mmc3RustSuper24Write},
     {FCEUX11_MAPPER_HANDLER_MMC3_8237_WRITE, Mmc3Rust8237Write},
     {FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE, Mmc3Rust8237ExWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_HPXX_WRITE, Mmc3RustHpxxWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_HPXX_HI_WRITE, Mmc3RustHpxxHiWrite},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
@@ -535,6 +546,7 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     }
     g_expr = find_cell(init, "EXPR", nullptr);
     g_dipsw = find_cell(init, "DIPSW", nullptr);
+    g_dpsw = find_cell(init, "DPSW", nullptr);
     mapper_bridge::register_cells(init);
     // SA-9602B registers the UNIF CHR-RAM as its battery buffer (its Init
     // does mmc3opts |= 2 and addSaveGameBuf(UNIFchrrama, 32 * 1024)).

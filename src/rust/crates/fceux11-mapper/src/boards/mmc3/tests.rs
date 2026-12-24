@@ -1288,6 +1288,33 @@ fn external_f15_write_needs_a001_bit7() {
     assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0x0B));
 }
 #[test]
+fn external_p3c_hpxx_state_and_windows() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(BOARD_HPXX, 0)).unwrap();
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 13);
+    assert_eq!(m.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(m.cells.len_at(9), Some(8));
+    assert_eq!(m.cells.tag_at(10), Some(&b"UCHR\0"[..]));
+    assert_eq!(m.cells.tag_at(11), Some(&b"DPSW\0"[..]));
+    assert_eq!(m.cells.tag_at(12), Some(&b"LOCK\0"[..]));
+    // The low write latches EXPREGS[A & 3]; bit 7 of the value locks.
+    m.write_into(0x5001, 0x22, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(1), 0x22);
+    assert_eq!(m.lock(), 0);
+    m.write_into(0x5002, 0x80, 0, &mut plan).unwrap();
+    assert_eq!(m.lock(), 0x80);
+    m.write_into(0x5000, 0x11, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(0), 0, "the lock blocks the low writes");
+    // The Reset clears the lock and advances the DPSW byte.
+    m.reset_into(&mut plan).unwrap();
+    assert_eq!(m.lock(), 0);
+    assert_eq!(m.dpsw(), 1);
+}
+#[test]
 fn external_p3b2_boards_state_and_windows() {
     let _l = lock();
     let _g = ProcGuard::new();

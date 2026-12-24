@@ -223,6 +223,11 @@ pub const HANDLER_MMC3_SUPER24_WRITE: u8 = 84;
 pub const HANDLER_MMC3_8237_WRITE: u8 = 85;
 pub const HANDLER_MMC3_8237_EX_WRITE: u8 = 86;
 
+// External MMC3-derived boards (external plan P3c): 87..=89.
+pub const HANDLER_MMC3_HPXX_WRITE: u8 = 87;
+pub const HANDLER_MMC3_HPXX_HI_WRITE: u8 = 88;
+pub const HANDLER_MMC3_HPXX_READ: u8 = 89;
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -738,6 +743,12 @@ mod tests {
                 "FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE",
                 HANDLER_MMC3_8237_EX_WRITE as u32,
             ),
+            ("FCEUX11_MAPPER_HANDLER_MMC3_HPXX_WRITE", HANDLER_MMC3_HPXX_WRITE as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_HPXX_HI_WRITE",
+                HANDLER_MMC3_HPXX_HI_WRITE as u32,
+            ),
+            ("FCEUX11_MAPPER_HANDLER_MMC3_HPXX_READ", HANDLER_MMC3_HPXX_READ as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

@@ -58,6 +58,7 @@ use crate::plan::{
     HANDLER_MMC3_M121_READ, HANDLER_MMC3_M187_READ,
     HANDLER_MMC3_411120C_WRITE, HANDLER_MMC3_1024CA1_WRITE, HANDLER_MMC3_SUPER24_WRITE,
     HANDLER_MMC3_8237_WRITE, HANDLER_MMC3_8237_EX_WRITE,
+    HANDLER_MMC3_HPXX_WRITE, HANDLER_MMC3_HPXX_HI_WRITE, HANDLER_MMC3_HPXX_READ,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -104,6 +105,9 @@ pub const BOARD_1024CA1: u32 = 323;
 pub const BOARD_SUPER24: u32 = 324;
 pub const BOARD_8237: u32 = 325;
 pub const BOARD_8237A: u32 = 326;
+
+// External plan P3c: hp10xx (UNIF HPxx) is UNIF-only.
+pub const BOARD_HPXX: u32 = 327;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -180,6 +184,8 @@ pub enum Board {
     UnlSuper24,
     Unl8237,
     Unl8237A,
+    /// External plan P3c: UNIF-only board.
+    UnlHpxx,
 }
 
 impl Board {
@@ -248,6 +254,7 @@ impl Board {
             BOARD_SUPER24 => Board::UnlSuper24,
             BOARD_8237 => Board::Unl8237,
             BOARD_8237A => Board::Unl8237A,
+            BOARD_HPXX => Board::UnlHpxx,
             _ => return None,
         })
     }
@@ -317,6 +324,7 @@ impl Board {
             Board::UnlSuper24 => BOARD_SUPER24,
             Board::Unl8237 => BOARD_8237,
             Board::Unl8237A => BOARD_8237A,
+            Board::UnlHpxx => BOARD_HPXX,
         }
     }
 
@@ -344,7 +352,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
     BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259, 123, 14,
     BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C, 121, 187, 199,
-    BOARD_411120C, BOARD_1024CA1, BOARD_SUPER24, BOARD_8237, BOARD_8237A,
+    BOARD_411120C, BOARD_1024CA1, BOARD_SUPER24, BOARD_8237, BOARD_8237A, BOARD_HPXX,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -446,6 +454,10 @@ pub struct Mmc3 {
     reset_flag: UnsafeCell<u8>,
     /// External plan P3b2: super24 three state bytes (tag BIG2).
     big2: *mut u8,
+    /// External plan P3c: hp10xx's UCHR, DPSW and LOCK bytes.
+    unromchr: *mut u8,
+    dpsw: *mut u8,
+    lock: *mut u8,
     wram: Option<Box<[u8]>>,
     wram_len: u32,
     battery: bool,
@@ -543,6 +555,9 @@ impl Mmc3 {
         let mut mirr: *mut u8 = core::ptr::null_mut();
         let mut swap: *mut u8 = core::ptr::null_mut();
         let mut big2: *mut u8 = core::ptr::null_mut();
+        let mut unromchr: *mut u8 = core::ptr::null_mut();
+        let mut dpsw: *mut u8 = core::ptr::null_mut();
+        let mut lock: *mut u8 = core::ptr::null_mut();
 
         // Board extras, in legacy AddExState order.
         match board {
@@ -676,6 +691,13 @@ impl Mmc3 {
                 expr_len = 3;
             }
             // External plan P3b2.
+            Board::UnlHpxx => {
+                expr = add_expr_cell(&mut cells, 8)?;
+                expr_len = 8;
+                unromchr = add_cell(&mut cells, b"UCHR\0", 1)?;
+                dpsw = add_cell(&mut cells, b"DPSW\0", 1)?;
+                lock = add_cell(&mut cells, b"LOCK\0", 1)?;
+            }
             Board::Unl411120c => {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
@@ -777,6 +799,9 @@ impl Mmc3 {
             tksmir: UnsafeCell::new([0u8; 8]),
             reset_flag: UnsafeCell::new(0),
             big2,
+            unromchr,
+            dpsw,
+            lock,
             wram,
             wram_len,
             battery,
@@ -882,6 +907,27 @@ impl Mmc3 {
         if !self.ppuc.is_null() {
             wr(self.ppuc, v);
         }
+    }
+
+    // ---- external plan P3c accessors --------------------------------------
+
+    fn unromchr(&self) -> u8 {
+        if self.unromchr.is_null() { 0 } else { rd(self.unromchr) }
+    }
+    fn set_unromchr(&self, v: u8) {
+        if !self.unromchr.is_null() { wr(self.unromchr, v); }
+    }
+    fn dpsw(&self) -> u8 {
+        if self.dpsw.is_null() { 0 } else { rd(self.dpsw) }
+    }
+    fn set_dpsw(&self, v: u8) {
+        if !self.dpsw.is_null() { wr(self.dpsw, v); }
+    }
+    fn lock(&self) -> u8 {
+        if self.lock.is_null() { 0 } else { rd(self.lock) }
+    }
+    fn set_lock(&self, v: u8) {
+        if !self.lock.is_null() { wr(self.lock, v); }
     }
 
     // ---- external plan P3b2 accessors -------------------------------------
@@ -1235,6 +1281,25 @@ impl Mmc3 {
                 }
                 (v & 0x3F) as u32
             }
+            // External plan P3c.
+            Board::UnlHpxx => {
+                let e0 = self.expr_at(0);
+                let e1 = self.expr_at(1);
+                if (e0 & 4) != 0 {
+                    if (e0 & 0x0F) == 4 {
+                        emit(plan, OpKind::SetPrg16, 0, 0x8000, (e1 & 0x1F) as u32)?;
+                        return emit(plan, OpKind::SetPrg16, 0, 0xC000, (e1 & 0x1F) as u32);
+                    }
+                    return emit(plan, OpKind::SetPrg32, 0, 0x8000, ((e1 & 0x1F) >> 1) as u32);
+                }
+                let (base, mask): (u32, u32) = if (e0 & 2) != 0 {
+                    ((e1 & 0x18) as u32, 0x0F)
+                } else {
+                    ((e1 & 0x10) as u32, 0x1F)
+                };
+                emit(plan, OpKind::SetPrg8, 0, a, ((v as u32) & mask) | (base << 1))?;
+                return emit(plan, OpKind::SetPrg8r, 0x10, 0x6000, (self.a001() & 3) as u32);
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 let e0 = self.expr0();
@@ -1538,6 +1603,26 @@ impl Mmc3 {
                 };
                 emit(plan, OpKind::SetChr1, 0, a, (v as u32) | extra)
             }
+            // External plan P3c.
+            Board::UnlHpxx => {
+                let e0 = self.expr_at(0);
+                if (e0 & 4) != 0 {
+                    let e2 = self.expr_at(2);
+                    let u = self.unromchr();
+                    let val = match e0 & 3 {
+                        0 | 1 => (e2 & 0x3F) as u32,
+                        2 => ((e2 & 0x3E) | (u & 1)) as u32,
+                        _ => ((e2 & 0x3C) | (u & 3)) as u32,
+                    };
+                    return emit(plan, OpKind::SetChr8, 0, val, 0);
+                }
+                let (base, mask): (u32, u32) = if (e0 & 1) != 0 {
+                    ((self.expr_at(2) & 0x30) as u32, 0x7F)
+                } else {
+                    ((self.expr_at(2) & 0x20) as u32, 0xFF)
+                };
+                emit(plan, OpKind::SetChr1, 0, a, ((v as u32) & mask) | (base << 3))
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 emit(plan, OpKind::SetChr1, 0, a, (v as u32) | (((self.expr0() & 3) as u32) << 7))
@@ -1647,6 +1732,15 @@ impl Mmc3 {
         if self.board.is_tks() {
             // GENNOMWRAP: state only, no mirror write.
             return Ok(());
+        }
+        if self.board == Board::UnlHpxx {
+            // hp10xx: in the UOROM mode the mirror comes from unromchr,
+            // otherwise it latches A000B first.
+            if (self.expr_at(0) & 4) != 0 {
+                return emit(plan, OpKind::SetMirror, 0, (((self.unromchr() >> 2) & 1) ^ 1) as u32, 0);
+            }
+            self.set_a000(v);
+            return emit(plan, OpKind::SetMirror, 0, ((self.a000() & 1) ^ 1) as u32, 0);
         }
         if self.board == Board::M199 {
             // 199's wrap takes the raw two-bit mode (V, H, 0, 1).
@@ -2284,6 +2378,24 @@ impl Mmc3 {
                     0xF000,
                 )?;
             }
+            // External plan P3c.
+            Board::UnlHpxx => {
+                // The legacy runs GenMMC3Power, clears its registers and
+                // re-runs both fixes: the final state equals the fixes with
+                // the registers cleared, and the intermediate fixes are
+                // overwritten.  Clearing first keeps the plan inside the
+                // 32-op budget (the duplicate fixes would be 16 more ops).
+                self.set_dpsw(0);
+                self.set_lock(0);
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.set_expr_at(2, 0);
+                self.set_expr_at(3, 0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallRead, HANDLER_MMC3_HPXX_READ, 0x5000, 0x5FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_HPXX_WRITE, 0x5000, 0x5FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_HPXX_HI_WRITE, 0x8000, 0xFFFF)?;
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 self.set_expr0(0);
@@ -2478,6 +2590,18 @@ impl Mmc3 {
             Board::Gn45_361 | Board::Gn45_366 => {
                 self.set_expr_at(0, 0);
                 self.set_expr_at(2, 0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::UnlHpxx => {
+                let d = (self.dpsw() + 1) & 0x0F;
+                self.set_dpsw(d);
+                self.set_lock(0);
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.set_expr_at(2, 0);
+                self.set_expr_at(3, 0);
+                // MMC3RegReset already runs both fixes; the legacy's
+                // explicit repeats are the same ops again (32-op budget).
                 self.mmc3_reg_reset(plan)?;
             }
             Board::Unl411120c => {
@@ -3085,6 +3209,24 @@ impl Mmc3 {
         emit(plan, OpKind::SetChr1r, chip(e3), 0x0C00, e3)
     }
 
+    // ---- external plan P3c handlers --------------------------------------
+
+    /// hp10xx's high write ($8000-$FFFF): in the UOROM mode it is just the
+    /// CHR latch; otherwise the kernel command / IRQ write plus the fixes.
+    fn hpxx_hi_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.expr_at(0) & 4) != 0 {
+            self.set_unromchr(val);
+            return self.fix_chr(plan, self.cmd() as i32);
+        }
+        if addr < 0xC000 {
+            self.cmd_write(addr, val, plan)?;
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)
+        } else {
+            self.irq_write(addr, val, plan)
+        }
+    }
+
     // ---- external plan P3b2 handlers --------------------------------------
 
     /// 10-24-C-A1's write ($6000-$7FFF): the multicart register, or the
@@ -3505,6 +3647,22 @@ impl Mmc3 {
             Board::M14 => {
                 if (0x4100..=0xFFFF).contains(&addr) {
                     return self.sl1632_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P3c.
+            Board::UnlHpxx => {
+                if (0x5000..=0x5FFF).contains(&addr) {
+                    if self.lock() == 0 {
+                        self.set_expr_at((addr & 3) as usize, val);
+                        self.set_lock(val & 0x80);
+                        self.fix_prg(plan, self.cmd() as i32)?;
+                        return self.fix_chr(plan, self.cmd() as i32);
+                    }
+                    return Ok(());
+                }
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.hpxx_hi_write(addr, val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

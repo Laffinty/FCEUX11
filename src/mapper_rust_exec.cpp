@@ -156,6 +156,10 @@ static_assert(FCEUX11_MAPPER_HANDLER_MMC3_1024CA1_WRITE == 83, "FCEUX11_MAPPER_H
 static_assert(FCEUX11_MAPPER_HANDLER_MMC3_SUPER24_WRITE == 84, "FCEUX11_MAPPER_HANDLER_MMC3_SUPER24_WRITE must stay 84");
 static_assert(FCEUX11_MAPPER_HANDLER_MMC3_8237_WRITE == 85, "FCEUX11_MAPPER_HANDLER_MMC3_8237_WRITE must stay 85");
 static_assert(FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE == 86, "FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE must stay 86");
+// External MMC3-derived boards (external plan P3c): frozen handler ids 87..=89.
+static_assert(FCEUX11_MAPPER_HANDLER_MMC3_HPXX_WRITE == 87, "FCEUX11_MAPPER_HANDLER_MMC3_HPXX_WRITE must stay 87");
+static_assert(FCEUX11_MAPPER_HANDLER_MMC3_HPXX_HI_WRITE == 88, "FCEUX11_MAPPER_HANDLER_MMC3_HPXX_HI_WRITE must stay 88");
+static_assert(FCEUX11_MAPPER_HANDLER_MMC3_HPXX_READ == 89, "FCEUX11_MAPPER_HANDLER_MMC3_HPXX_READ must stay 89");
 
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.

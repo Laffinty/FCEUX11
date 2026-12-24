@@ -475,7 +475,6 @@ mod tests {
             "src/boards/coolboy.cpp",
             "src/boards/et-4320.cpp",
             "src/boards/fk23c.cpp",
-            "src/boards/hp10xx_hp20xx.cpp",
             "src/boards/mmc3_base_cart.cpp",
             "src/boards/t-227-1.cpp",
         ];
@@ -484,7 +483,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 8 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 7 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 
@@ -543,6 +542,10 @@ mod tests {
             (
                 "src/boards/8237.cpp",
                 "fceu11::Mmc3RustInit(info, fceu11::kMmc3Board8237)",
+            ),
+            (
+                "src/boards/hp10xx_hp20xx.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardHpxx)",
             ),
         ] {
             let text = read_code_lines(rel);
