@@ -206,6 +206,16 @@ pub const HANDLER_MMC3_SL1632_WRITE: u8 = 71;
 pub const HANDLER_MMC3_8IN1_WRITE: u8 = 72;
 pub const HANDLER_MMC3_830118C_WRITE: u8 = 73;
 
+// External MMC3-derived boards (external plan P3b): 74..=79.
+pub const HANDLER_MMC3_M121_WRITE: u8 = 74;
+pub const HANDLER_MMC3_M121_LO_WRITE: u8 = 75;
+pub const HANDLER_MMC3_M187_LO_WRITE: u8 = 76;
+pub const HANDLER_MMC3_M187_8000_WRITE: u8 = 77;
+pub const HANDLER_MMC3_M187_8001_WRITE: u8 = 78;
+pub const HANDLER_MMC3_M199_WRITE: u8 = 79;
+pub const HANDLER_MMC3_M121_READ: u8 = 80;
+pub const HANDLER_MMC3_M187_READ: u8 = 81;
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -684,6 +694,23 @@ mod tests {
                 "FCEUX11_MAPPER_HANDLER_MMC3_830118C_WRITE",
                 HANDLER_MMC3_830118C_WRITE as u32,
             ),
+            ("FCEUX11_MAPPER_HANDLER_MMC3_M121_WRITE", HANDLER_MMC3_M121_WRITE as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_M121_LO_WRITE",
+                HANDLER_MMC3_M121_LO_WRITE as u32,
+            ),
+            ("FCEUX11_MAPPER_HANDLER_MMC3_M187_LO_WRITE", HANDLER_MMC3_M187_LO_WRITE as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_M187_8000_WRITE",
+                HANDLER_MMC3_M187_8000_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_MMC3_M187_8001_WRITE",
+                HANDLER_MMC3_M187_8001_WRITE as u32,
+            ),
+            ("FCEUX11_MAPPER_HANDLER_MMC3_M199_WRITE", HANDLER_MMC3_M199_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_MMC3_M121_READ", HANDLER_MMC3_M121_READ as u32),
+            ("FCEUX11_MAPPER_HANDLER_MMC3_M187_READ", HANDLER_MMC3_M187_READ as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

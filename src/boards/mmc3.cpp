@@ -426,10 +426,6 @@ extern void UNLSL12Power(void);
 
 namespace fceu11 {
 
-void Mapper199Cart::on_power() noexcept {
-	M199Power();
-}
-
 void Mapper116Cart::on_power() noexcept {
 	UNLSL12Power();
 }
@@ -442,10 +438,8 @@ static MapperEntryRegister kMapper116Register{
     MapperEntry{116, "MMC1/MMC3/VRC PIRATE", &UNLSL12_Init,
         [](Bus& bus) { return std::make_unique<Mapper116Cart>(bus); }}
 };
-static MapperEntryRegister kMapper199Register{
-    MapperEntry{199, "Waixing DBZ variant", &Mapper199_Init,
-        [](Bus& bus) { return std::make_unique<Mapper199Cart>(bus); }}
-};
+// External plan P3b: mapper 199 is registered from the bridge and served by
+// the Rust cart (the legacy Mapper199Cart registration lived here).
 
 }  // namespace
 

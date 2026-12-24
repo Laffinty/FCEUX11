@@ -53,6 +53,9 @@ use crate::plan::{
     HANDLER_MMC3_H2288_LO_WRITE, HANDLER_MMC3_H2288_HI_WRITE,
     HANDLER_MMC3_SA9602B_WRITE, HANDLER_MMC3_SHERO_WRITE, HANDLER_MMC3_SHERO_READ,
     HANDLER_MMC3_SL1632_WRITE, HANDLER_MMC3_8IN1_WRITE, HANDLER_MMC3_830118C_WRITE,
+    HANDLER_MMC3_M121_WRITE, HANDLER_MMC3_M121_LO_WRITE, HANDLER_MMC3_M187_LO_WRITE,
+    HANDLER_MMC3_M187_8000_WRITE, HANDLER_MMC3_M187_8001_WRITE, HANDLER_MMC3_M199_WRITE,
+    HANDLER_MMC3_M121_READ, HANDLER_MMC3_M187_READ,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -158,6 +161,10 @@ pub enum Board {
     /// External plan P3 (group 3): UNIF-only boards.
     Unl8in1,
     Unl830118C,
+    /// External plan P3b (group 3): 121, 187 and 199 keep their iNES numbers.
+    M121,
+    M187,
+    M199,
 }
 
 impl Board {
@@ -218,6 +225,9 @@ impl Board {
             BOARD_SHEROES => Board::UnlSheroes,
             BOARD_8IN1 => Board::Unl8in1,
             BOARD_830118C => Board::Unl830118C,
+            121 => Board::M121,
+            187 => Board::M187,
+            199 => Board::M199,
             _ => return None,
         })
     }
@@ -279,6 +289,9 @@ impl Board {
             Board::UnlSheroes => BOARD_SHEROES,
             Board::Unl8in1 => BOARD_8IN1,
             Board::Unl830118C => BOARD_830118C,
+            Board::M121 => 121,
+            Board::M187 => 187,
+            Board::M199 => 199,
         }
     }
 
@@ -305,7 +318,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     196, BOARD_UNL_MALISB, 197, 198, 205, 361, 366, 245, 249, 250, 254, 406, BOARD_TBROM,
     BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
     BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259, 123, 14,
-    BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C,
+    BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C, 121, 187, 199,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -620,6 +633,21 @@ impl Mmc3 {
             Board::Unl830118C => {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
+            }
+            // External plan P3b.
+            Board::M121 => {
+                expr = add_expr_cell(&mut cells, 8)?;
+                expr_len = 8;
+            }
+            Board::M187 => {
+                expr = add_expr_cell(&mut cells, 3)?;
+                expr_len = 3;
+            }
+            Board::M199 => {
+                // The legacy registers the 8 KiB CHR-RAM chunk first, then EXPR.
+                chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
+                expr = add_expr_cell(&mut cells, 4)?;
+                expr_len = 4;
             }
             Board::M14 => {
                 // SL-1632's six named chunks, in the legacy SFORMAT order.
@@ -1110,6 +1138,39 @@ impl Mmc3 {
                 }
                 (v & 0x3F) as u32
             }
+            // External plan P3b.
+            Board::M121 => {
+                let add = (((self.expr_at(3) & 0x80) as u32) >> 2);
+                if (self.expr_at(5) & 0x3F) != 0 {
+                    emit(plan, OpKind::SetPrg8, 0, a, (v & 0x1F) as u32 | add)?;
+                    emit(plan, OpKind::SetPrg8, 0, 0xE000, self.expr_at(0) as u32 | add)?;
+                    emit(plan, OpKind::SetPrg8, 0, 0xC000, self.expr_at(1) as u32 | add)?;
+                    return emit(plan, OpKind::SetPrg8, 0, 0xA000, self.expr_at(2) as u32 | add);
+                }
+                (v & 0x1F) as u32 | add
+            }
+            Board::M187 => {
+                let e0 = self.expr_at(0);
+                if (e0 & 0x80) != 0 {
+                    let bank = (e0 & 0x1F) as u32;
+                    if (e0 & 0x20) != 0 {
+                        if (e0 & 0x40) != 0 {
+                            return emit(plan, OpKind::SetPrg32, 0, 0x8000, bank >> 2);
+                        }
+                        return emit(plan, OpKind::SetPrg32, 0, 0x8000, bank >> 1);
+                    }
+                    emit(plan, OpKind::SetPrg16, 0, 0x8000, bank)?;
+                    return emit(plan, OpKind::SetPrg16, 0, 0xC000, bank);
+                }
+                (v & 0x3F) as u32
+            }
+            Board::M199 => {
+                let e0 = self.expr_at(0) as u32;
+                let e1 = self.expr_at(1) as u32;
+                emit(plan, OpKind::SetPrg8, 0, a, v as u32)?;
+                emit(plan, OpKind::SetPrg8, 0, 0xC000, e0)?;
+                return emit(plan, OpKind::SetPrg8, 0, 0xE000, e1);
+            }
             // External plan P3 (group 3).
             Board::Unl8in1 => {
                 if (self.expr0() & 0x10) != 0 {
@@ -1331,6 +1392,27 @@ impl Mmc3 {
                 };
                 emit(plan, OpKind::SetChr1, 0, a, (v as u32) | extra)
             }
+            // External plan P3b.
+            Board::M121 => {
+                // The legacy checks PRGsize[0] == CHRsize[0] for the A9713
+                // multigame extension; this board's Init fixes 128 KiB PRG
+                // and 256 KiB CHR, so that branch can never be taken here.
+                if (a & 0x1000) == (((self.cmd() & 0x80) as u32) << 5) {
+                    return emit(plan, OpKind::SetChr1, 0, a, (v as u32) | 0x100);
+                }
+                emit(plan, OpKind::SetChr1, 0, a, v as u32)
+            }
+            Board::M187 => {
+                if (a & 0x1000) == (((self.cmd() & 0x80) as u32) << 5) {
+                    return emit(plan, OpKind::SetChr1, 0, a, (v as u32) | 0x100);
+                }
+                emit(plan, OpKind::SetChr1, 0, a, v as u32)
+            }
+            Board::M199 => {
+                let chip = if (v as u32) < 8 { 0x10u8 } else { 0x00u8 };
+                emit(plan, OpKind::SetChr1r, chip, a, v as u32)?;
+                return self.m199_fixed_chr(plan);
+            }
             // External plan P3 (group 3).
             Board::Unl8in1 => emit(
                 plan,
@@ -1386,6 +1468,10 @@ impl Mmc3 {
         if self.board.is_tks() {
             // GENNOMWRAP: state only, no mirror write.
             return Ok(());
+        }
+        if self.board == Board::M199 {
+            // 199's wrap takes the raw two-bit mode (V, H, 0, 1).
+            return emit(plan, OpKind::SetMirror, 0, (v & 3) as u32, 0);
         }
         emit(plan, OpKind::SetMirror, 0, ((v & 1) ^ 1) as u32, 0)
     }
@@ -1467,6 +1553,31 @@ impl Mmc3 {
                 self.set_expr_at(0, *val);
             }
             self.fix_prg(plan, self.cmd() as i32)?;
+            let a000 = self.a000();
+            return self.mwrap(plan, a000);
+        }
+
+        if self.board == Board::M199 {
+            // 199's CHR wrap re-writes four fixed windows on every call and
+            // its first window follows (A, V): the eight calls FixMMC3CHR
+            // makes would need 40 ops, over the 32-op budget.  The four
+            // fixed windows are identical each time (and they overwrite the
+            // first four variable windows), so emit the variable windows
+            // 4..7 once each and then the fixed four -- 8 ops in total.
+            for (i, val) in vals.iter().enumerate() {
+                if i < 4 {
+                    continue;
+                }
+                let chip = if (*val as u32) < 8 { 0x10u8 } else { 0x00u8 };
+                emit(
+                    plan,
+                    OpKind::SetChr1r,
+                    chip,
+                    cbase ^ Self::CHR_FIX_OFFSETS[i],
+                    *val as u32,
+                )?;
+            }
+            self.m199_fixed_chr(plan)?;
             let a000 = self.a000();
             return self.mwrap(plan, a000);
         }
@@ -1993,6 +2104,32 @@ impl Mmc3 {
                     0xC000,
                     0xF000,
                 )?;
+            }
+            // External plan P3b.
+            Board::M121 => {
+                self.set_expr_at(3, 0x80);
+                self.set_expr_at(5, 0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallRead, HANDLER_MMC3_M121_READ, 0x5000, 0x5FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_M121_LO_WRITE, 0x5000, 0x5FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_M121_WRITE, 0x8000, 0x9FFF)?;
+            }
+            Board::M187 => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(1, 0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallRead, HANDLER_MMC3_M187_READ, 0x5000, 0x5FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_M187_LO_WRITE, 0x5000, 0x6FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_M187_8000_WRITE, 0x8000, 0x8000)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_M187_8001_WRITE, 0x8001, 0x8001)?;
+            }
+            Board::M199 => {
+                self.set_expr_at(0, 0xFE);
+                self.set_expr_at(1, 0xFF);
+                self.set_expr_at(2, 1);
+                self.set_expr_at(3, 3);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_M199_WRITE, 0x8000, 0xFFFF)?;
             }
             // External plan P3 (group 3).
             Board::Unl8in1 => {
@@ -2713,6 +2850,118 @@ impl Mmc3 {
         self.fix_chr(plan, self.cmd() as i32)
     }
 
+    /// 199's four fixed CHR windows (they do not follow (A, V)).
+    fn m199_fixed_chr(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        let d0 = self.dreg(0) as u32;
+        let d1 = self.dreg(1) as u32;
+        let e2 = self.expr_at(2) as u32;
+        let e3 = self.expr_at(3) as u32;
+        let chip = |val: u32| if val < 8 { 0x10u8 } else { 0x00u8 };
+        emit(plan, OpKind::SetChr1r, chip(d0), 0x0000, d0)?;
+        emit(plan, OpKind::SetChr1r, chip(e2), 0x0400, e2)?;
+        emit(plan, OpKind::SetChr1r, chip(d1), 0x0800, d1)?;
+        emit(plan, OpKind::SetChr1r, chip(e3), 0x0C00, e3)
+    }
+
+    // ---- external plan P3b handlers ---------------------------------------
+
+    /// 121's Sync(): decode EXPREGS[5] into the bank latches.
+    fn m121_sync(&self) {
+        match self.expr_at(5) & 0x3F {
+            0x20 | 0x29 | 0x2B | 0x3C | 0x3F => {
+                self.set_expr_at(7, 1);
+                self.set_expr_at(0, self.expr_at(6));
+            }
+            0x26 => {
+                self.set_expr_at(7, 0);
+                self.set_expr_at(0, self.expr_at(6));
+            }
+            0x2C => {
+                self.set_expr_at(7, 1);
+                if self.expr_at(6) != 0 {
+                    self.set_expr_at(0, self.expr_at(6));
+                }
+            }
+            0x28 => {
+                self.set_expr_at(7, 0);
+                self.set_expr_at(1, self.expr_at(6));
+            }
+            0x2A => {
+                self.set_expr_at(7, 0);
+                self.set_expr_at(2, self.expr_at(6));
+            }
+            0x2F => {}
+            _ => self.set_expr_at(5, 0),
+        }
+    }
+
+    /// 121's write ($8000-$9FFF): the board's own command handler.
+    fn m121_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr & 0xE003 {
+            0x8000 => {
+                self.cmd_write(addr, val, plan)?;
+                self.fix_prg(plan, self.cmd() as i32)
+            }
+            0x8001 => {
+                let rev = ((val & 1) << 5)
+                    | ((val & 2) << 3)
+                    | ((val & 4) << 1)
+                    | ((val & 8) >> 1)
+                    | ((val & 0x10) >> 3)
+                    | ((val & 0x20) >> 5);
+                self.set_expr_at(6, rev);
+                if self.expr_at(7) == 0 {
+                    self.m121_sync();
+                }
+                self.cmd_write(addr, val, plan)?;
+                self.fix_prg(plan, self.cmd() as i32)
+            }
+            0x8003 => {
+                self.set_expr_at(5, val);
+                self.m121_sync();
+                self.cmd_write(0x8000, val, plan)?;
+                self.fix_prg(plan, self.cmd() as i32)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// 121's low write ($5000-$5FFF): the protection array and the A9713
+    /// extension latch.
+    fn m121_lo_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        const PROT: [u8; 4] = [0x83, 0x83, 0x42, 0x00];
+        self.set_expr_at(4, PROT[(val & 3) as usize]);
+        if (addr & 0x5180) == 0x5180 {
+            self.set_expr_at(3, val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
+    /// 187's low write ($5000-$6FFF): only $5000 / $6000 latch.
+    fn m187_lo_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr == 0x5000 || addr == 0x6000 {
+            self.set_expr_at(0, val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
+    /// 199's write ($8000-$FFFF): the DBZ-expanded registers on $8001 when
+    /// the command register has bit 3 set, otherwise the kernel handlers.
+    fn m199_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr == 0x8001 && (self.cmd() & 8) != 0 {
+            self.set_expr_at((self.cmd() & 3) as usize, val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)
+        } else if addr < 0xC000 {
+            self.cmd_write(addr, val, plan)
+        } else {
+            self.irq_write(addr, val, plan)
+        }
+    }
+
     fn generic_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
         if (0x5000..=0x5FFF).contains(&addr) {
             self.kt008_write(addr, val, plan)?;
@@ -2942,6 +3191,38 @@ impl Mmc3 {
             Board::M14 => {
                 if (0x4100..=0xFFFF).contains(&addr) {
                     return self.sl1632_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P3b.
+            Board::M121 => {
+                if (0x5000..=0x5FFF).contains(&addr) {
+                    return self.m121_lo_write(addr, val, plan);
+                }
+                if (0x8000..=0x9FFF).contains(&addr) {
+                    return self.m121_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M187 => {
+                if (0x5000..=0x6FFF).contains(&addr) {
+                    return self.m187_lo_write(addr, val, plan);
+                }
+                if addr == 0x8000 {
+                    self.set_expr_at(1, 1);
+                    return self.cmd_write(addr, val, plan);
+                }
+                if addr == 0x8001 {
+                    if self.expr_at(1) != 0 {
+                        return self.cmd_write(addr, val, plan);
+                    }
+                    return Ok(());
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::M199 => {
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.m199_write(addr, val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

@@ -137,6 +137,10 @@ constexpr BoardProfile kProfiles[] = {
     // External plan P3 (group 3).
     {fceu11::kMmc3Board8in1, 128, 128, 0, false, "UNIF 8-IN-1"},
     {fceu11::kMmc3Board830118C, 128, 128, 8, false, "UNIF 830118C"},
+    // External plan P3b.
+    {121, 128, 256, 8, false, "MMC3 PIRATE PROT. A"},
+    {187, 256, 256, 0, false, "mapper 187"},
+    {199, 512, 256, 8, true, "Waixing DBZ variant"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -163,6 +167,9 @@ uint8_t* g_chrr = nullptr;
 uint8_t* g_expr = nullptr;   // Rust-owned EXPREGS cell backing buffer (capacity 8)
 uint8_t* g_dipsw = nullptr;  // SHERO's DIPSW byte (Rust-owned cell)
 uint32_t g_chrr_len = 0;
+
+// Test hook: one byte of the Rust-owned EXPR cell (the legacy global no
+// longer receives a migrated board's seeds).
 // Reused across calls: every Rust entry point resets len at its start.
 // Single-threaded emulator path, like the legacy mapper statics.
 Plan g_plan{};
@@ -268,6 +275,14 @@ void Mmc3RustSl1632Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER
 void Mmc3Rust8in1Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_8IN1_WRITE); }
 void Mmc3Rust830118cWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_830118C_WRITE); }
 
+// External plan P3b.
+void Mmc3Rust121Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M121_WRITE); }
+void Mmc3Rust121LoWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M121_LO_WRITE); }
+void Mmc3Rust187LoWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M187_LO_WRITE); }
+void Mmc3Rust187W8000(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M187_8000_WRITE); }
+void Mmc3Rust187W8001(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M187_8001_WRITE); }
+void Mmc3Rust199Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M199_WRITE); }
+
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
 uint8_t Mmc3RustM12Read(uint32 A) {
@@ -303,6 +318,17 @@ uint8_t Mmc3Rust158BProtRead(uint32 A) {
     const uint8_t db = g_cpu.native_layout().DB;
     return static_cast<uint8_t>(db | kLut[A & 7]);
 }
+// 121 / 187 answer reads in $5000-$5FFF from a small constant table
+// indexed by their own EXPR latch.
+uint8_t Mmc3Rust121Read(uint32 A) {
+    (void)A;
+    return g_expr ? g_expr[4] : 0;
+}
+uint8_t Mmc3Rust187Read(uint32 A) {
+    (void)A;
+    static const uint8 k187Prot[4] = {0x83, 0x83, 0x42, 0x00};
+    return k187Prot[g_expr ? (g_expr[1] & 3) : 0];
+}
 // SHERO answers a read at $4100 with its DIPSW byte.
 uint8_t Mmc3RustSheroRead(uint32 A) {
     (void)A;
@@ -321,6 +347,8 @@ const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_6035052_READ, Mmc3Rust6035052Read},
     {FCEUX11_MAPPER_HANDLER_MMC3_158B_PROT_READ, Mmc3Rust158BProtRead},
     {FCEUX11_MAPPER_HANDLER_MMC3_SHERO_READ, Mmc3RustSheroRead},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M121_READ, Mmc3Rust121Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M187_READ, Mmc3Rust187Read},
 };
 
 const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
@@ -367,6 +395,12 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_SL1632_WRITE, Mmc3RustSl1632Write},
     {FCEUX11_MAPPER_HANDLER_MMC3_8IN1_WRITE, Mmc3Rust8in1Write},
     {FCEUX11_MAPPER_HANDLER_MMC3_830118C_WRITE, Mmc3Rust830118cWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M121_WRITE, Mmc3Rust121Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M121_LO_WRITE, Mmc3Rust121LoWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M187_LO_WRITE, Mmc3Rust187LoWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M187_8000_WRITE, Mmc3Rust187W8000},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M187_8001_WRITE, Mmc3Rust187W8001},
+    {FCEUX11_MAPPER_HANDLER_MMC3_M199_WRITE, Mmc3Rust199Write},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
@@ -425,6 +459,10 @@ void do_close_hooks() {
 }
 
 }  // namespace
+
+uint8 fceu11::Mmc3RustExprByte(int i) {
+    return (g_expr && i >= 0 && i < 8) ? g_expr[i] : 0;
+}
 
 void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     mapper_bridge::release(g_state);
@@ -569,6 +607,11 @@ MMC3_RUST_ENTRY(kMapper189RustRegister, 189, "", Mapper189_Init)
 // from their own board files; the numbers and the names are unchanged.
 MMC3_RUST_ENTRY(kMapper123RustRegister, 123, "MMC3 PIRATE H2288", UNLH2288_Init)
 MMC3_RUST_ENTRY(kMapper14RustRegister, 14, "REX SL-1632", UNLSL1632_Init)
+// External plan P3b: 121 / 187 / 199 used to register from their own files
+// (199 from mmc3.cpp); the numbers and names are unchanged.
+MMC3_RUST_ENTRY(kMapper121RustRegister, 121, "MMC3 PIRATE PROT. A", Mapper121_Init)
+MMC3_RUST_ENTRY(kMapper187RustRegister, 187, "", Mapper187_Init)
+MMC3_RUST_ENTRY(kMapper199RustRegister, 199, "Waixing DBZ variant", Mapper199_Init)
 MMC3_RUST_ENTRY(kMapper191RustRegister, 191, "TW MMC3+VRAM Rev. A", Mapper191_Init)
 MMC3_RUST_ENTRY(kMapper192RustRegister, 192, "MMC3 BMC Pirate 192", Mapper192_Init)
 MMC3_RUST_ENTRY(kMapper194RustRegister, 194, "MMC3 BMC Pirate 194", Mapper194_Init)

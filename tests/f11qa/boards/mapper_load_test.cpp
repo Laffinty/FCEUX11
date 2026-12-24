@@ -17,6 +17,7 @@
 #include "ppu.h"             // NTARAM -- mapper 218's CHR-RAM -> NTARAM mapping lock
 #include "boards/registry.h"
 #include "boards/mmc3.h"
+#include "mapper_mmc3_rust.h"   // Mmc3RustExprByte (P3b1: mapper 199 is Rust-backed)
 #include "bus.h"                    // g_bus.prg_size/chr_ptr (P2 mapper-4/165 probes)
 #include "emufile.h"     // EMUFILE_MEMORY (A2/A-1 savestate cell observation)
 #include "state.h"       // FCEUSS_SaveMS
@@ -123,14 +124,19 @@ static bool check_mapper199_power(const char* path) {
         return false;
     }
     const uint8_t expected[4] = { 0xFE, 0xFF, 0x01, 0x03 };
-    printf("      EXPREGS = %02X %02X %02X %02X\n",
-           EXPREGS[0], EXPREGS[1], EXPREGS[2], EXPREGS[3]);
+    // External plan P3b1: mapper 199 is Rust-backed now, so its seeds land
+    // in the Rust-owned EXPR cell rather than the legacy global.
+    uint8_t got[4];
+    for (int i = 0; i < 4; ++i) {
+        got[i] = fceu11::Mmc3RustExprByte(i);
+    }
+    printf("      EXPREGS = %02X %02X %02X %02X\n", got[0], got[1], got[2], got[3]);
     bool ok = true;
     for (int i = 0; i < 4; ++i) {
-        if (EXPREGS[i] != expected[i]) {
+        if (got[i] != expected[i]) {
             printf("FAIL: %s: EXPREGS[%d] is 0x%02X, expected 0x%02X -- "
                    "mapper 199's own power function did not run\n",
-                   path, i, EXPREGS[i], expected[i]);
+                   path, i, got[i], expected[i]);
             ok = false;
         }
     }

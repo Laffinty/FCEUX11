@@ -1288,6 +1288,61 @@ fn external_f15_write_needs_a001_bit7() {
     assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0x0B));
 }
 #[test]
+fn external_p3b_boards_state_and_windows() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // 121: EXPR 8; the power seeds EXPREGS[3] = 0x80 and clears [5].
+    let mut m121 = Mmc3::new(spec(121, 0)).unwrap();
+    m121.power_into(&mut plan).unwrap();
+    assert_eq!(m121.cells.len(), 10);
+    assert_eq!(m121.cells.len_at(9), Some(8));
+    assert_eq!((m121.expr_at(3), m121.expr_at(5)), (0x80, 0));
+    // The low write latches the protection table indexed by V & 3.
+    m121.write_into(0x5000, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(m121.expr_at(4), 0x83);
+    m121.write_into(0x5000, 0x02, 0, &mut plan).unwrap();
+    assert_eq!(m121.expr_at(4), 0x42);
+    // $8003 latches EXPREGS[5] and Sync()s.
+    m121.set_cmd(0x00);
+    m121.write_into(0x8003, 0x28, 0, &mut plan).unwrap();
+    assert_eq!(m121.expr_at(5), 0x28);
+    assert_eq!(m121.expr_at(7), 0);
+    assert_eq!(m121.expr_at(1), m121.expr_at(6));
+
+    // 187: EXPR 3; $8000 enables $8001, $8001 is ignored before that.
+    let mut m187 = Mmc3::new(spec(187, 0)).unwrap();
+    m187.power_into(&mut plan).unwrap();
+    assert_eq!(m187.cells.len(), 10);
+    assert_eq!(m187.cells.len_at(9), Some(3));
+    m187.set_cmd(0x00);
+    m187.write_into(0x8001, 0x07, 0, &mut plan).unwrap();
+    assert_eq!(m187.dreg(0), 0, "$8001 is gated by EXPREGS[1]");
+    m187.write_into(0x8000, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m187.expr_at(1), 1);
+    assert_eq!(m187.cmd(), 0x00);
+    m187.write_into(0x8001, 0x07, 0, &mut plan).unwrap();
+    assert_eq!(m187.dreg(0), 0x07);
+
+    // 199: CHRR 8192 then EXPR 4; the power seeds 0xFE / 0xFF / 1 / 3.
+    let mut m199 = Mmc3::new(spec(199, 0)).unwrap();
+    m199.power_into(&mut plan).unwrap();
+    assert_eq!(m199.cells.len(), 11);
+    assert_eq!(m199.cells.tag_at(9), Some(&b"CHRR\0"[..]));
+    assert_eq!(m199.cells.tag_at(10), Some(&b"EXPR\0"[..]));
+    assert_eq!(m199.cells.len_at(9), Some(8192));
+    assert_eq!(m199.cells.len_at(10), Some(4));
+    assert_eq!(
+        (m199.expr_at(0), m199.expr_at(1), m199.expr_at(2), m199.expr_at(3)),
+        (0xFE, 0xFF, 1, 3)
+    );
+    // cmd & 8 on $8001 writes the DBZ-expanded register instead of DRegBuf.
+    m199.set_cmd(0x08);
+    m199.write_into(0x8001, 0x5A, 0, &mut plan).unwrap();
+    assert_eq!(m199.expr_at(0), 0x5A, "cmd & 3 selects the expanded register");
+}
+#[test]
 fn external_group3_boards_state_and_windows() {
     let _l = lock();
     let _g = ProcGuard::new();

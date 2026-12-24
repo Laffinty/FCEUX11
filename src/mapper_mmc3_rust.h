@@ -43,6 +43,10 @@ namespace fceu11 {
 // Shared entry point for every migrated MMC3 board.
 void Mmc3RustInit(CartInfo* info, uint32_t board);
 
+// Test hook: one byte of the Rust-owned EXPR cell (the legacy global no
+// longer receives a migrated board's seeds).
+uint8 Mmc3RustExprByte(int i);
+
 // Board codes of the external MMC3-derived boards migrated by the
 // external plan's P1 (2026-12-23).  603-5052 keeps its iNES number
 // (238) and a9746 keeps its own (219); KOF97 has no iNES mapper number

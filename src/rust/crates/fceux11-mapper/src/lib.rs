@@ -427,7 +427,8 @@ mod tests {
             "void GenMMC3Restore(",
             "uint8 m114_perm[8]",
             "kMapper116Register",
-            "kMapper199Register",
+            // kMapper199Register moved to the bridge in P3b1 (mapper 199 is
+            // Rust-backed now); the label is no longer a legacy symbol.
         ] {
             assert!(legacy.contains(needle), "legacy mmc3.cpp lost: {needle}");
         }
@@ -469,9 +470,6 @@ mod tests {
         // unnoticed while a different file left the family (plan §五
         // M-G7-1 / M-G7-2 / M-G7-3).
         const EXPECTED_CALLERS: &[&str] = &[
-            "src/boards/121.cpp",
-            "src/boards/187.cpp",
-            "src/boards/199.cpp",
             "src/boards/411120-c.cpp",
             "src/boards/8237.cpp",
             "src/boards/BMW8544.cpp",
@@ -490,7 +488,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 15 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 12 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 
@@ -531,6 +529,9 @@ mod tests {
                 "src/boards/830118C.cpp",
                 "fceu11::Mmc3RustInit(info, fceu11::kMmc3Board830118C)",
             ),
+            ("src/boards/121.cpp", "fceu11::Mmc3RustInit(info, 121)"),
+            ("src/boards/187.cpp", "fceu11::Mmc3RustInit(info, 187)"),
+            ("src/boards/199.cpp", "fceu11::Mmc3RustInit(info, 199)"),
         ] {
             let text = read_code_lines(rel);
             assert!(text.contains(needle), "{rel} lost its Rust Init trampoline");
