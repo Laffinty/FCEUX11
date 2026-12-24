@@ -86,6 +86,13 @@ extern uint8 IRQCount, IRQLatch, IRQa, IRQReload;
 
 namespace extmmc3_probe {
 
+/// The low-area read handler the probe installs: a defined value for boards
+/// whose read handler peeks at the bus.
+inline uint8 read_lo(uint32 A) {
+    (void)A;
+    return 0;
+}
+
 /// Zero the legacy kernel's file-scope registers (see above).
 inline void reset_legacy_registers() {
     std::memset(EXPREGS, 0, sizeof(EXPREGS));
@@ -159,7 +166,7 @@ inline const std::vector<BoardCase>& boards() {
         {"176", 176, "FK23CA",  "FK23CA",    BMCFK23CA_Init,  "5000:01"},
         {"260", 260, "HPxx",    "HPxx",      BMCHPxx_Init,    "5000:01"},
         {"-",   0,   "Super24in1SC03", "Super24in1SC03", Super24_Init, "5000:01"},
-        {"-",   0,   "T-227-1", "T-227-1",   BMCT2271_Init,  "6000:01"},
+        {"-",   0,   "T-227-1", "T-227-1",   BMCT2271_Init,  "6040:01"},
     };
     return kBoards;
 }
@@ -244,6 +251,14 @@ inline uint32_t read_probe_addr(const BoardCase& board) {
     // SHERO answers a read at $4100 with its DIPSW byte, which the board's
     // Reset toggles -- so the read-back has to happen AFTER the reset.
     if (board.unif && std::strcmp(board.unif, "SHERO") == 0) return 0x4100u;
+    // External plan P3 (group 3): the remaining boards with a read handler
+    // the mapping snapshot cannot see.  Matched by name, because 121 / 187
+    // have no UNIF board name.
+    if (std::strcmp(board.name, "mapper 121") == 0) return 0x5000u;
+    if (std::strcmp(board.name, "mapper 187") == 0) return 0x5000u;
+    if (std::strcmp(board.name, "DRAGONFIGHTER") == 0) return 0x6000u;
+    if (std::strcmp(board.name, "HPxx") == 0) return 0x5000u;
+    if (std::strcmp(board.name, "T-227-1") == 0) return 0x8000u;
     return 0u;
 }
 
@@ -288,6 +303,10 @@ public:
     void setup_bus() {
         SetupCartPRGMapping(0, prg_.data(), static_cast<int>(kPrgSize), 0);
         SetupCartCHRMapping(0, chr_.data(), static_cast<int>(kChrSize), 0);
+        // A board's read handler may read the low bus itself (BMW8544 reads
+        // $6a / $ff): give those pages a defined handler so the read-back
+        // probe gets a deterministic value instead of calling a null one.
+        SetReadHandler(0x0000, 0x1FFF, read_lo);
     }
 
     /// The board's Init — the symbol the migration keeps.
