@@ -141,6 +141,12 @@ constexpr BoardProfile kProfiles[] = {
     {121, 128, 256, 8, false, "MMC3 PIRATE PROT. A"},
     {187, 256, 256, 0, false, "mapper 187"},
     {199, 512, 256, 8, true, "Waixing DBZ variant"},
+    // External plan P3b2.
+    {fceu11::kMmc3Board411120c, 128, 128, 8, false, "UNIF 411120-C"},
+    {fceu11::kMmc3Board1024ca1, 256, 256, 8, false, "UNIF 10-24-C-A1"},
+    {fceu11::kMmc3BoardSuper24, 128, 256, 0, false, "UNIF Super24in1SC03"},
+    {fceu11::kMmc3Board8237, 256, 256, 0, false, "UNIF 8237"},
+    {fceu11::kMmc3Board8237A, 256, 256, 0, false, "UNIF 8237A"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -283,6 +289,13 @@ void Mmc3Rust187W8000(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HA
 void Mmc3Rust187W8001(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M187_8001_WRITE); }
 void Mmc3Rust199Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_M199_WRITE); }
 
+// External plan P3b2.
+void Mmc3Rust411120cWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_411120C_WRITE); }
+void Mmc3Rust1024ca1Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_1024CA1_WRITE); }
+void Mmc3RustSuper24Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_SUPER24_WRITE); }
+void Mmc3Rust8237Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_8237_WRITE); }
+void Mmc3Rust8237ExWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE); }
+
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
 uint8_t Mmc3RustM12Read(uint32 A) {
@@ -401,6 +414,11 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_M187_8000_WRITE, Mmc3Rust187W8000},
     {FCEUX11_MAPPER_HANDLER_MMC3_M187_8001_WRITE, Mmc3Rust187W8001},
     {FCEUX11_MAPPER_HANDLER_MMC3_M199_WRITE, Mmc3Rust199Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_411120C_WRITE, Mmc3Rust411120cWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_1024CA1_WRITE, Mmc3Rust1024ca1Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_SUPER24_WRITE, Mmc3RustSuper24Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_8237_WRITE, Mmc3Rust8237Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE, Mmc3Rust8237ExWrite},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,

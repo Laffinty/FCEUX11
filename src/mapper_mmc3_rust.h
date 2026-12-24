@@ -63,6 +63,12 @@ constexpr uint32_t kMmc3BoardSheroes = 319;
 // External plan P3 (group 3): 8-IN-1 and 830118C are UNIF-only.
 constexpr uint32_t kMmc3Board8in1 = 320;
 constexpr uint32_t kMmc3Board830118C = 321;
+// External plan P3b2: four UNIF-only boards.
+constexpr uint32_t kMmc3Board411120c = 322;
+constexpr uint32_t kMmc3Board1024ca1 = 323;
+constexpr uint32_t kMmc3BoardSuper24 = 324;
+constexpr uint32_t kMmc3Board8237 = 325;
+constexpr uint32_t kMmc3Board8237A = 326;
 
 // Process-level cell accessors for the legacy G12 ② aliases in boards/mmc3.cpp.
 // These thin bridges are the only place the ABI's fceux11_mapper_process_cell is

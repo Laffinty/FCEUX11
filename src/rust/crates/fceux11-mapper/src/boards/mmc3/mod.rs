@@ -56,6 +56,8 @@ use crate::plan::{
     HANDLER_MMC3_M121_WRITE, HANDLER_MMC3_M121_LO_WRITE, HANDLER_MMC3_M187_LO_WRITE,
     HANDLER_MMC3_M187_8000_WRITE, HANDLER_MMC3_M187_8001_WRITE, HANDLER_MMC3_M199_WRITE,
     HANDLER_MMC3_M121_READ, HANDLER_MMC3_M187_READ,
+    HANDLER_MMC3_411120C_WRITE, HANDLER_MMC3_1024CA1_WRITE, HANDLER_MMC3_SUPER24_WRITE,
+    HANDLER_MMC3_8237_WRITE, HANDLER_MMC3_8237_EX_WRITE,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -95,6 +97,13 @@ pub const BOARD_SHEROES: u32 = 319;
 // External plan P3 (group 3): 8-IN-1 and 830118C are UNIF-only.
 pub const BOARD_8IN1: u32 = 320;
 pub const BOARD_830118C: u32 = 321;
+
+// External plan P3b2: four UNIF-only boards.
+pub const BOARD_411120C: u32 = 322;
+pub const BOARD_1024CA1: u32 = 323;
+pub const BOARD_SUPER24: u32 = 324;
+pub const BOARD_8237: u32 = 325;
+pub const BOARD_8237A: u32 = 326;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -165,6 +174,12 @@ pub enum Board {
     M121,
     M187,
     M199,
+    /// External plan P3b2: UNIF-only boards.
+    Unl411120c,
+    Unl1024ca1,
+    UnlSuper24,
+    Unl8237,
+    Unl8237A,
 }
 
 impl Board {
@@ -228,6 +243,11 @@ impl Board {
             121 => Board::M121,
             187 => Board::M187,
             199 => Board::M199,
+            BOARD_411120C => Board::Unl411120c,
+            BOARD_1024CA1 => Board::Unl1024ca1,
+            BOARD_SUPER24 => Board::UnlSuper24,
+            BOARD_8237 => Board::Unl8237,
+            BOARD_8237A => Board::Unl8237A,
             _ => return None,
         })
     }
@@ -292,6 +312,11 @@ impl Board {
             Board::M121 => 121,
             Board::M187 => 187,
             Board::M199 => 199,
+            Board::Unl411120c => BOARD_411120C,
+            Board::Unl1024ca1 => BOARD_1024CA1,
+            Board::UnlSuper24 => BOARD_SUPER24,
+            Board::Unl8237 => BOARD_8237,
+            Board::Unl8237A => BOARD_8237A,
         }
     }
 
@@ -319,6 +344,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     BOARD_TEROM, BOARD_TFROM, BOARD_TGROM, BOARD_TKROM, BOARD_TLROM, BOARD_TSROM, BOARD_TLSROM,
     BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259, 123, 14,
     BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C, 121, 187, 199,
+    BOARD_411120C, BOARD_1024CA1, BOARD_SUPER24, BOARD_8237, BOARD_8237A,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -415,6 +441,11 @@ pub struct Mmc3 {
     swap: *mut u8,
     /// Legacy's runtime-only TKSMIR[8] (never saved in a savestate).
     tksmir: UnsafeCell<[u8; 8]>,
+    /// External plan P3b2: runtime-only board byte (411120-c reset flag;
+    /// never saved in a savestate -- the legacy's was a file-static).
+    reset_flag: UnsafeCell<u8>,
+    /// External plan P3b2: super24 three state bytes (tag BIG2).
+    big2: *mut u8,
     wram: Option<Box<[u8]>>,
     wram_len: u32,
     battery: bool,
@@ -511,6 +542,7 @@ impl Mmc3 {
         let mut bbrk: *mut u8 = core::ptr::null_mut();
         let mut mirr: *mut u8 = core::ptr::null_mut();
         let mut swap: *mut u8 = core::ptr::null_mut();
+        let mut big2: *mut u8 = core::ptr::null_mut();
 
         // Board extras, in legacy AddExState order.
         match board {
@@ -643,6 +675,28 @@ impl Mmc3 {
                 expr = add_expr_cell(&mut cells, 3)?;
                 expr_len = 3;
             }
+            // External plan P3b2.
+            Board::Unl411120c => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::Unl1024ca1 => {
+                // CHRR first, then EXPR (the legacy registration order).
+                chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::UnlSuper24 => {
+                // CHRR first, then the state chunk under the tag BIG2.
+                chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
+                big2 = add_cell(&mut cells, b"BIG2\0", 3)?;
+            }
+            Board::Unl8237 | Board::Unl8237A => {
+                expr = add_expr_cell(&mut cells, 3)?;
+                expr_len = 3;
+                // The legacy also registers its (unused) cmdin byte.
+                cmdin = add_cell(&mut cells, b"CMDI\0", 1)?;
+            }
             Board::M199 => {
                 // The legacy registers the 8 KiB CHR-RAM chunk first, then EXPR.
                 chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
@@ -721,6 +775,8 @@ impl Mmc3 {
             mirr,
             swap,
             tksmir: UnsafeCell::new([0u8; 8]),
+            reset_flag: UnsafeCell::new(0),
+            big2,
             wram,
             wram_len,
             battery,
@@ -825,6 +881,47 @@ impl Mmc3 {
     fn set_ppuchrbus(&self, v: u8) {
         if !self.ppuc.is_null() {
             wr(self.ppuc, v);
+        }
+    }
+
+    // ---- external plan P3b2 accessors -------------------------------------
+
+    fn reset_flag(&self) -> u8 {
+        // SAFETY: single-threaded per context.
+        unsafe { *self.reset_flag.get() }
+    }
+    fn set_reset_flag(&self, v: u8) {
+        // SAFETY: single-threaded per context.
+        unsafe { *self.reset_flag.get() = v; }
+    }
+
+    /// super24 three state bytes (the state chunk under the tag BIG2).
+    fn big2(&self, i: usize) -> u8 {
+        if self.big2.is_null() {
+            0
+        } else {
+            // SAFETY: the BIG2 cell holds 3 bytes.
+            unsafe { *self.big2.add(i % 3) }
+        }
+    }
+    fn set_big2(&self, i: usize, v: u8) {
+        if !self.big2.is_null() {
+            // SAFETY: the BIG2 cell holds 3 bytes.
+            unsafe { *self.big2.add(i % 3) = v; }
+        }
+    }
+
+    /// CartBW: a plain WRAM byte write (1024CA1 falls back to it).
+    fn cart_bw(&self, addr: u32, val: u8) {
+        if addr >= 0x6000 {
+            let off = (addr - 0x6000) as usize;
+            if let Some(w) = &self.wram {
+                if off < w.len() {
+                    // SAFETY: the WRAM box is owned by this state and the
+                    // access is a single byte inside its bounds.
+                    unsafe { *(w.as_ptr().add(off) as *mut u8) = val; }
+                }
+            }
         }
     }
 
@@ -1138,6 +1235,55 @@ impl Mmc3 {
                 }
                 (v & 0x3F) as u32
             }
+            // External plan P3b2.
+            Board::Unl411120c => {
+                let e0 = self.expr0();
+                if (e0 & (8 | self.reset_flag())) != 0 {
+                    return emit(plan, OpKind::SetPrg32, 0, 0x8000, (((e0 >> 4) & 3) as u32) | 0x0C);
+                }
+                (v & 0x0F) as u32 | (((e0 & 3) as u32) << 4)
+            }
+            Board::Unl1024ca1 => {
+                let e0 = self.expr0();
+                if ((e0 >> 3) & 1) != 0 {
+                    return emit(plan, OpKind::SetPrg8, 0, a, (v & 0x1F) as u32 | (((e0 & 7) as u32) << 4));
+                }
+                (v & 0x0F) as u32 | (((e0 & 7) as u32) << 4)
+            }
+            Board::UnlSuper24 => {
+                const MASKO8: [u32; 8] = [63, 31, 15, 1, 3, 0, 0, 0];
+                let e0 = self.big2(0) as u32;
+                let nv = ((v as u32) & MASKO8[(e0 & 7) as usize]) | ((self.big2(1) as u32) << 1);
+                return emit(plan, OpKind::SetPrg8r, ((nv >> 6) & 0xF) as u8, a, nv);
+            }
+            Board::Unl8237 | Board::Unl8237A => {
+                let a8237 = self.board == Board::Unl8237A;
+                let e0 = self.expr_at(0) as u32;
+                let e1 = self.expr_at(1) as u32;
+                let e1_8 = if a8237 { (e1 & 8) << 3 } else { 0 };
+                let e1_8w = if a8237 { (e1 & 8) << 4 } else { 0 };
+                if (e0 & 0x40) != 0 {
+                    let sbank = e1 & 0x10;
+                    if (e0 & 0x80) != 0 {
+                        let bank = ((e1 & 3) << 4) | e1_8 | (e0 & 0x7) | (sbank >> 1);
+                        if (e0 & 0x20) != 0 {
+                            return emit(plan, OpKind::SetPrg32, 0, 0x8000, bank >> 1);
+                        }
+                        emit(plan, OpKind::SetPrg16, 0, 0x8000, bank)?;
+                        return emit(plan, OpKind::SetPrg16, 0, 0xC000, bank);
+                    }
+                    return emit(plan, OpKind::SetPrg8, 0, a, ((e1 & 3) << 5) | e1_8w | ((v & 0x0F) as u32) | sbank);
+                }
+                if (e0 & 0x80) != 0 {
+                    let bank = ((e1 & 3) << 4) | e1_8 | (e0 & 0x0F);
+                    if (e0 & 0x20) != 0 {
+                        return emit(plan, OpKind::SetPrg32, 0, 0x8000, bank >> 1);
+                    }
+                    emit(plan, OpKind::SetPrg16, 0, 0x8000, bank)?;
+                    return emit(plan, OpKind::SetPrg16, 0, 0xC000, bank);
+                }
+                ((e1 & 3) << 5) | e1_8w | ((v & 0x1F) as u32)
+            }
             // External plan P3b.
             Board::M121 => {
                 let add = (((self.expr_at(3) & 0x80) as u32) >> 2);
@@ -1391,6 +1537,39 @@ impl Mmc3 {
                     (e0 & 2) << 7
                 };
                 emit(plan, OpKind::SetChr1, 0, a, (v as u32) | extra)
+            }
+            // External plan P3b2.
+            Board::Unl411120c => {
+                emit(plan, OpKind::SetChr1, 0, a, (v as u32) | (((self.expr0() & 3) as u32) << 7))
+            }
+            Board::Unl1024ca1 => {
+                let e0 = self.expr0();
+                if ((e0 >> 4) & 1) != 0 {
+                    return emit(plan, OpKind::SetChr1r, 0x10, a, v as u32);
+                }
+                if ((e0 >> 5) & 1) != 0 && ((e0 >> 3) & 1) != 0 {
+                    return emit(plan, OpKind::SetChr1, 0, a, (v as u32) | (((e0 & 7) as u32) << 7));
+                }
+                emit(plan, OpKind::SetChr1, 0, a, ((v & 0x7F) as u32) | (((e0 & 7) as u32) << 7))
+            }
+            Board::UnlSuper24 => {
+                if (self.big2(0) & 0x20) != 0 {
+                    return emit(plan, OpKind::SetChr1r, 0x10, a, v as u32);
+                }
+                let nv = (v as u32) | ((self.big2(2) as u32) << 3);
+                return emit(plan, OpKind::SetChr1r, ((nv >> 9) & 0xF) as u8, a, nv);
+            }
+            Board::Unl8237 | Board::Unl8237A => {
+                let a8237 = self.board == Board::Unl8237A;
+                let e0 = self.expr_at(0) as u32;
+                let e1 = self.expr_at(1) as u32;
+                let base = if a8237 { (e1 & 0x0E) << 7 } else { (e1 & 0x0C) << 6 };
+                let val = if (e0 & 0x40) != 0 {
+                    base | ((v as u32) & 0x7F) | ((e1 & 0x20) << 2)
+                } else {
+                    base | (v as u32)
+                };
+                emit(plan, OpKind::SetChr1, 0, a, val)
             }
             // External plan P3b.
             Board::M121 => {
@@ -2105,6 +2284,32 @@ impl Mmc3 {
                     0xF000,
                 )?;
             }
+            // External plan P3b2.
+            Board::Unl411120c => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_411120C_WRITE, 0x6000, 0x7FFF)?;
+            }
+            Board::Unl1024ca1 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_1024CA1_WRITE, 0x6000, 0x7FFF)?;
+            }
+            Board::UnlSuper24 => {
+                self.set_big2(0, 0x24);
+                self.set_big2(1, 159);
+                self.set_big2(2, 0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_SUPER24_WRITE, 0x5000, 0x7FFF)?;
+            }
+            Board::Unl8237 | Board::Unl8237A => {
+                self.set_expr_at(0, 0);
+                self.set_expr_at(2, 0);
+                self.set_expr_at(1, 3);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_8237_WRITE, 0x8000, 0xFFFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_8237_EX_WRITE, 0x5000, 0x7FFF)?;
+            }
             // External plan P3b.
             Board::M121 => {
                 self.set_expr_at(3, 0x80);
@@ -2273,6 +2478,23 @@ impl Mmc3 {
             Board::Gn45_361 | Board::Gn45_366 => {
                 self.set_expr_at(0, 0);
                 self.set_expr_at(2, 0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::Unl411120c => {
+                // 411120-c clears its register and toggles its run-time flag.
+                self.set_expr0(0);
+                let f = self.reset_flag() ^ 4;
+                self.set_reset_flag(f);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::Unl1024ca1 => {
+                self.set_expr0(0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::UnlSuper24 => {
+                self.set_big2(0, 0x24);
+                self.set_big2(1, 159);
+                self.set_big2(2, 0);
                 self.mmc3_reg_reset(plan)?;
             }
             Board::Unl830118C => {
@@ -2863,6 +3085,98 @@ impl Mmc3 {
         emit(plan, OpKind::SetChr1r, chip(e3), 0x0C00, e3)
     }
 
+    // ---- external plan P3b2 handlers --------------------------------------
+
+    /// 10-24-C-A1's write ($6000-$7FFF): the multicart register, or the
+    /// plain cart WRAM write when the register does not accept it.
+    fn m1024ca1_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.a001() & 0xC0) == 0x80 && (self.expr0() & 7) == 0 {
+            self.set_expr0((addr & 0x3F) as u8);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)
+        } else {
+            self.cart_bw(addr, val);
+            Ok(())
+        }
+    }
+
+    /// super24's write ($5000-$7FFF): three registers at $5FF0-$5FF2.
+    fn super24_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr {
+            0x5FF0 => {
+                self.set_big2(0, val);
+                self.fix_prg(plan, self.cmd() as i32)?;
+                self.fix_chr(plan, self.cmd() as i32)
+            }
+            0x5FF1 => {
+                self.set_big2(1, val);
+                self.fix_prg(plan, self.cmd() as i32)
+            }
+            0x5FF2 => {
+                self.set_big2(2, val);
+                self.fix_chr(plan, self.cmd() as i32)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// 8237's write ($8000-$FFFF): the command / IRQ write through the
+    /// address and data permutation tables.
+    fn m8237_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        const REGPERM: [[u8; 8]; 8] = [
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [0, 2, 6, 1, 7, 3, 4, 5],
+            [0, 5, 4, 1, 7, 2, 6, 3],
+            [0, 6, 3, 7, 5, 2, 4, 1],
+            [0, 2, 5, 3, 6, 1, 7, 4],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+        ];
+        const ADRPERM: [[u8; 8]; 8] = [
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [3, 2, 0, 4, 1, 5, 6, 7],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [5, 0, 1, 2, 3, 7, 6, 4],
+            [3, 1, 0, 5, 2, 4, 6, 7],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [0, 1, 2, 3, 4, 5, 6, 7],
+        ];
+        let e2 = (self.expr_at(2) & 7) as usize;
+        let adr = ADRPERM[e2][(((addr >> 12) & 6) | (addr & 1)) as usize];
+        let a = (adr & 1) as u32 | (((adr & 6) as u32) << 12) | 0x8000;
+        if adr < 4 {
+            let mut dat = val;
+            if adr == 0 {
+                dat = (dat & 0xC0) | REGPERM[e2][(dat & 7) as usize];
+            }
+            self.cmd_write(a, dat, plan)
+        } else {
+            self.irq_write(a, val, plan)
+        }
+    }
+
+    /// 8237's extended write ($5000-$7FFF).
+    fn m8237_ex_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        match addr & 0xF007 {
+            0x5000 => {
+                self.set_expr_at(0, val);
+                self.fix_prg(plan, self.cmd() as i32)
+            }
+            0x5001 => {
+                self.set_expr_at(1, val);
+                self.fix_prg(plan, self.cmd() as i32)?;
+                self.fix_chr(plan, self.cmd() as i32)
+            }
+            0x5007 => {
+                self.set_expr_at(2, val);
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     // ---- external plan P3b handlers ---------------------------------------
 
     /// 121's Sync(): decode EXPREGS[5] into the bank latches.
@@ -3191,6 +3505,36 @@ impl Mmc3 {
             Board::M14 => {
                 if (0x4100..=0xFFFF).contains(&addr) {
                     return self.sl1632_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P3b2.
+            Board::Unl411120c => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    self.set_expr0((addr & 0xFF) as u8);
+                    self.fix_prg(plan, self.cmd() as i32)?;
+                    return self.fix_chr(plan, self.cmd() as i32);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::Unl1024ca1 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.m1024ca1_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::UnlSuper24 => {
+                if (0x5000..=0x7FFF).contains(&addr) {
+                    return self.super24_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::Unl8237 | Board::Unl8237A => {
+                if (0x5000..=0x7FFF).contains(&addr) {
+                    return self.m8237_ex_write(addr, val, plan);
+                }
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.m8237_write(addr, val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

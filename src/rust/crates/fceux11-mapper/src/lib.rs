@@ -470,17 +470,13 @@ mod tests {
         // unnoticed while a different file left the family (plan §五
         // M-G7-1 / M-G7-2 / M-G7-3).
         const EXPECTED_CALLERS: &[&str] = &[
-            "src/boards/411120-c.cpp",
-            "src/boards/8237.cpp",
             "src/boards/BMW8544.cpp",
             "src/boards/bs4xxxr.cpp",
             "src/boards/coolboy.cpp",
-            "src/boards/et-100.cpp",
             "src/boards/et-4320.cpp",
             "src/boards/fk23c.cpp",
             "src/boards/hp10xx_hp20xx.cpp",
             "src/boards/mmc3_base_cart.cpp",
-            "src/boards/super24.cpp",
             "src/boards/t-227-1.cpp",
         ];
         let mut expected: Vec<String> =
@@ -488,7 +484,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 12 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 8 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 
@@ -532,6 +528,22 @@ mod tests {
             ("src/boards/121.cpp", "fceu11::Mmc3RustInit(info, 121)"),
             ("src/boards/187.cpp", "fceu11::Mmc3RustInit(info, 187)"),
             ("src/boards/199.cpp", "fceu11::Mmc3RustInit(info, 199)"),
+            (
+                "src/boards/411120-c.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3Board411120c)",
+            ),
+            (
+                "src/boards/et-100.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3Board1024ca1)",
+            ),
+            (
+                "src/boards/super24.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardSuper24)",
+            ),
+            (
+                "src/boards/8237.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3Board8237)",
+            ),
         ] {
             let text = read_code_lines(rel);
             assert!(text.contains(needle), "{rel} lost its Rust Init trampoline");

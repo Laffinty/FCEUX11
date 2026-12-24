@@ -38,67 +38,7 @@
  6 in 1 multicart (SMB3, TMNT2, Contra, Ninja Cat, Ninja Crusaders, Rainbow Islands 2)
 */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
 
-static uint8 *CHRRAM;
-static FceuMallocPtr CHRRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 CHRRAMSize;
+#include "mapper_mmc3_rust.h"
 
-static void BMC1024CA1PW(uint32 A, uint8 V) {
-	if ((EXPREGS[0]>>3)&1)
-		setprg8(A, (V&0x1F) | ((EXPREGS[0] & 7) << 4));
-	else 
-		setprg8(A, (V&0x0F) | ((EXPREGS[0] & 7) << 4));
-}
-
-static void BMC1024CA1CW(uint32 A, uint8 V) {
-	if ((EXPREGS[0]>>4)&1)
-	 	setchr1r(0x10, A, V);
-	else if (((EXPREGS[0]>>5)&1) && ((EXPREGS[0]>>3)&1))
-		setchr1(A, V | ((EXPREGS[0] & 7) << 7));
-	else
-	 	setchr1(A, (V&0x7F) | ((EXPREGS[0] & 7) << 7));
-}
-
-static DECLFW(BMC1024CA1Write) {
-	if (((A001B & 0xC0) == 0x80) && !(EXPREGS[0] & 7))
-	{
-		EXPREGS[0] = A & 0x3F;
-		FixMMC3PRG(MMC3_cmd);
-		FixMMC3CHR(MMC3_cmd);
-	} else {
-		CartBW(A, V);
-	}
-}
-
-static void BMC1024CA1Reset(void) {
-	EXPREGS[0] = 0;
-	MMC3RegReset();
-}
-
-static void BMC1024CA1Power(void) {
-	EXPREGS[0] = 0;
-	GenMMC3Power();
-	SetWriteHandler(0x6000, 0x7FFF, BMC1024CA1Write);
-}
-
-static void BMC1024CA1Close(void) {
-	CHRRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	CHRRAM = nullptr;
-}
-
-void BMC1024CA1_Init(CartInfo *info) {
-	GenMMC3_Init(info, 256, 256, 8, 0);
-	CHRRAMSize = 8192;
-	CHRRAM_owner = FCEU_gmalloc_unique(CHRRAMSize);  // v0.3.6: RAII-wrapped
-	CHRRAM = CHRRAM_owner.get();
-	SetupCartCHRMapping(0x10, CHRRAM, CHRRAMSize, 1);
-	AddExState(CHRRAM, CHRRAMSize, 0, "CHRR");
-	pwrap = BMC1024CA1PW;
-	cwrap = BMC1024CA1CW;
-	info->Power = BMC1024CA1Power;
-	info->Reset = BMC1024CA1Reset;
-	info->Close = BMC1024CA1Close;
-	AddExState(EXPREGS, 1, 0, "EXPR");
-}
+void BMC1024CA1_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, fceu11::kMmc3Board1024ca1); }

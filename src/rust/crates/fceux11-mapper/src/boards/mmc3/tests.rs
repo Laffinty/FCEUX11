@@ -1288,6 +1288,66 @@ fn external_f15_write_needs_a001_bit7() {
     assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0x0B));
 }
 #[test]
+fn external_p3b2_boards_state_and_windows() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // 411120-c: EXPR 1; a write to $6000-$7FFF latches the address byte and
+    // re-runs both fixes; the reset toggles the run-time flag.
+    let mut m41 = Mmc3::new(spec(BOARD_411120C, 0)).unwrap();
+    m41.power_into(&mut plan).unwrap();
+    assert_eq!(m41.cells.len(), 10);
+    assert_eq!(m41.cells.len_at(9), Some(1));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_411120C_WRITE
+            && op.a == 0x6000
+            && op.b == 0x7FFF
+    }));
+    m41.write_into(0x6021, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m41.expr0(), 0x21);
+    m41.reset_into(&mut plan).unwrap();
+    assert_eq!(m41.expr0(), 0);
+
+    // 10-24-C-A1: CHRR 8192 then EXPR 1; only the writable-RAM state takes
+    // the multicart register.
+    let mut m10 = Mmc3::new(spec(BOARD_1024CA1, 0)).unwrap();
+    m10.power_into(&mut plan).unwrap();
+    assert_eq!(m10.cells.len(), 11);
+    assert_eq!(m10.cells.tag_at(9), Some(&b"CHRR\0"[..]));
+    assert_eq!(m10.cells.tag_at(10), Some(&b"EXPR\0"[..]));
+    assert_eq!(m10.cells.len_at(9), Some(8192));
+    assert_eq!(m10.cells.len_at(10), Some(1));
+    m10.set_a001(0x00);
+    m10.write_into(0x6015, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m10.expr0(), 0, "the register needs $A001 bits 7:6 = 10");
+    m10.set_a001(0x80);
+    m10.write_into(0x6015, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(m10.expr0(), 0x15);
+
+    // super24: CHRR 8192 then the BIG2 chunk (3 bytes); the power seeds it.
+    let mut ms = Mmc3::new(spec(BOARD_SUPER24, 0)).unwrap();
+    ms.power_into(&mut plan).unwrap();
+    assert_eq!(ms.cells.len(), 11);
+    assert_eq!(ms.cells.tag_at(9), Some(&b"CHRR\0"[..]));
+    assert_eq!(ms.cells.tag_at(10), Some(&b"BIG2\0"[..]));
+    assert_eq!(ms.cells.len_at(10), Some(3));
+    assert_eq!((ms.big2(0), ms.big2(1), ms.big2(2)), (0x24, 159, 0));
+    ms.write_into(0x5FF0, 0x21, 0, &mut plan).unwrap();
+    assert_eq!(ms.big2(0), 0x21);
+
+    // 8237: EXPR 3 then CMDI 1; the power seeds 0 / 3 / 0.
+    let mut m82 = Mmc3::new(spec(BOARD_8237, 0)).unwrap();
+    m82.power_into(&mut plan).unwrap();
+    assert_eq!(m82.cells.len(), 11);
+    assert_eq!(m82.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(m82.cells.tag_at(10), Some(&b"CMDI\0"[..]));
+    assert_eq!((m82.expr_at(0), m82.expr_at(1), m82.expr_at(2)), (0, 3, 0));
+    m82.write_into(0x5001, 0x05, 0, &mut plan).unwrap();
+    assert_eq!(m82.expr_at(1), 5);
+}
+#[test]
 fn external_p3b_boards_state_and_windows() {
     let _l = lock();
     let _g = ProcGuard::new();
