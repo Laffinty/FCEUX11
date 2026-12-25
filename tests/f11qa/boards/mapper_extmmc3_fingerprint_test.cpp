@@ -197,6 +197,15 @@ std::vector<Record> drive(const extmmc3_probe::BoardCase& board) {
         steps.push_back(Record{"pResetB", driver.snapshot().text});
         add_write(0x6030, 0x00, "p6030");   // E0=0x30: R=1 (CHR-RAM mode)
     }
+    // External plan P3d-2: bs4xxxr's $6800-$6FFF latch (E3 bit 7 clear)
+    // and the E3 bit 4 special modes; E0=0x02 distinguishes offset 1 from 6.
+    if (std::strncmp(board.name, "BS-400", 6) == 0 ||
+        std::strcmp(board.name, "BS-4040R") == 0) {
+        add_write(0x6840, 0x02, "p6840a"); // E0=2
+        add_write(0x6841, 0x11, "p6841a"); // E1=0x11
+        add_write(0x6842, 0x2A, "p6842a"); // E2=0x2A
+        add_write(0x6843, 0x10, "p6843a"); // E3=0x10: special PRG/CHR modes
+    }
     return steps;
 }
 
