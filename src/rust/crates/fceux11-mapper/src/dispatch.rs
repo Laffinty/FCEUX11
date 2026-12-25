@@ -51,6 +51,13 @@ pub trait MapperBoard {
         plan: &mut Plan,
     ) -> Result<(), MapperError>;
 
+    /// Side effects of a board read handler (P3d-1, BMW8544): C++ supplies
+    /// the bus byte the handler latched and Rust returns the mapping plan.
+    fn read(&mut self, _addr: u32, _bus_value: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        plan.clear();
+        Ok(())
+    }
+
     /// Re-apply the mapping for the current latch/register state.
     fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
         plan.clear();
@@ -263,6 +270,10 @@ impl MapperBoard for Mmc3 {
         plan: &mut Plan,
     ) -> Result<(), MapperError> {
         self.write_into(addr, val, bus_value, plan)
+    }
+
+    fn read(&mut self, addr: u32, bus_value: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        self.read_into(addr, bus_value, plan)
     }
 
     fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {

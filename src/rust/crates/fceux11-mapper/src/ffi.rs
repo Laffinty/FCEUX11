@@ -343,6 +343,34 @@ pub unsafe extern "C" fn fceux11_mapper_write(
     }
 }
 
+/// Handle a board read handler's side effects (P3d-1). C++ performs the
+/// bus reads the handler needs and passes the latched byte; the board
+/// returns the mapping plan those side effects require (BMW8544).
+///
+/// # Safety
+/// Same contract as [`fceux11_mapper_begin`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_read(
+    ctx: *mut MapperCtx,
+    addr: u32,
+    bus_value: u8,
+    plan: *mut Plan,
+) -> i32 {
+    if ctx.is_null() || plan.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    // SAFETY: null-checked above; the caller owns a live context and plan.
+    let ctx = unsafe { &mut *ctx };
+    let plan = unsafe { &mut *plan };
+    match ctx.board_mut() {
+        Ok(board) => match board.read(addr, bus_value, plan) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        },
+        Err(e) => e.code(),
+    }
+}
+
 /// Re-apply the mapping for the current latch value (legacy `StateRestore`).
 /// It does **not** reset the latch byte.
 ///

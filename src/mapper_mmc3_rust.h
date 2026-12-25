@@ -76,6 +76,9 @@ constexpr uint32_t kMmc3BoardHpxx = 327;
 constexpr uint32_t kMmc3BoardFk23c = 176;
 constexpr uint32_t kMmc3BoardT2271 = 328;
 constexpr uint32_t kMmc3BoardFk23ca = 329;
+// External plan P3d-1: both boards are UNIF-only sentinels.
+constexpr uint32_t kMmc3BoardBmc810131c = 330;
+constexpr uint32_t kMmc3BoardBmw8544 = 331;
 
 // Process-level cell accessors for the legacy G12 ② aliases in boards/mmc3.cpp.
 // These thin bridges are the only place the ABI's fceux11_mapper_process_cell is

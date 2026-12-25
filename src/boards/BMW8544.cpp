@@ -23,57 +23,10 @@
  *
  */
 
-#include "mapinc_mmc3.h"
-#include "mmc3.h"
+// External plan P3d-1: the board lives in the Rust MMC3 state machine
+// (boards/mmc3/mod.rs, Board::UnlBmw8544); this file keeps only the Init
+// symbol the UNIF loader calls (unif_bmap.h is unchanged).
 
-static void UNLBMW8544PW(uint32 A, uint8 V) {
-	if(A == 0x8000)
-		setprg8(A,EXPREGS[0] & 0x1F);	// the real hardware has this bank overrided with it's own register,
-	else								// but MMC3 prg swap still works and you can actually change bank C000 at the same time if use 0x46 cmd
-		setprg8(A,V);
-}
+#include "mapper_mmc3_rust.h"
 
-static void UNLBMW8544CW(uint32 A, uint8 V) {
-	if(A == 0x0000)
-		setchr2(0x0000,(V >> 1) ^ EXPREGS[1]);
-	else if (A == 0x0800)
-		setchr2(0x0800,(V >> 1) | ((EXPREGS[2] & 0x40) << 1));
-	else if (A == 0x1000)
-		setchr4(0x1000, EXPREGS[2] & 0x3F);
-
-}
-
-static DECLFW(UNLBMW8544ProtWrite) {
-	if(!(A & 1)) {
-		EXPREGS[0] = V;
-		FixMMC3PRG(MMC3_cmd);
-	}
-}
-
-static DECLFR(UNLBMW8544ProtRead) {
-	if(!fceuindbg) {
-		if(!(A & 1)) {
-			if((EXPREGS[0] & 0xE0) == 0xC0) {
-				EXPREGS[1] = fceu11::g_bus.read(0x6a);	// program can latch some data from the BUS, but I can't say how exactly,
-			} else {							// without more euipment and skills ;) probably here we can try to get any write
-				EXPREGS[2] = fceu11::g_bus.read(0xff);	// before the read operation
-			}
-			FixMMC3CHR(MMC3_cmd & 0x7F);		// there are more different behaviour of the board isn't used by game itself, so unimplemented here and
-		}										// actually will break the current logic ;)
-	}
-	return 0;
-}
-
-static void UNLBMW8544Power(void) {
-	GenMMC3Power();
-	SetWriteHandler(0x6000, 0x6FFF, UNLBMW8544ProtWrite);
-	SetReadHandler(0x6000, 0x6FFF, UNLBMW8544ProtRead);
-}
-
-void UNLBMW8544_Init(CartInfo *info) {
-	GenMMC3_Init(info, 128, 256, 0, 0);
-	pwrap = UNLBMW8544PW;
-	cwrap = UNLBMW8544CW;
-	info->Power = UNLBMW8544Power;
-	AddExState(EXPREGS, 3, 0, "EXPR");
-}
+void UNLBMW8544_Init(CartInfo *info) { fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardBmw8544); }

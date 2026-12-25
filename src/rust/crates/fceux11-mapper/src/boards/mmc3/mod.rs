@@ -61,6 +61,7 @@ use crate::plan::{
     HANDLER_MMC3_HPXX_WRITE, HANDLER_MMC3_HPXX_HI_WRITE, HANDLER_MMC3_HPXX_READ,
     HANDLER_MMC3_T2271_LO_WRITE, HANDLER_MMC3_T2271_READ,
     HANDLER_MMC3_FK23C_WRITE, HANDLER_MMC3_FK23C_HI_WRITE,
+    HANDLER_MMC3_BMC810131C_WRITE, HANDLER_MMC3_BMW8544_WRITE, HANDLER_MMC3_BMW8544_READ,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -116,6 +117,10 @@ pub const BOARD_HPXX: u32 = 327;
 pub const BOARD_FK23C: u32 = 176;
 pub const BOARD_T2271: u32 = 328;
 pub const BOARD_FK23CA: u32 = 329;
+
+// External plan P3d-1: both boards are UNIF-only.
+pub const BOARD_BMC810131C: u32 = 330;
+pub const BOARD_BMW8544: u32 = 331;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -199,6 +204,10 @@ pub enum Board {
     BmcFk23c,
     BmcFk23ca,
     UnlT2271,
+    /// External plan P3d-1: et-4320 (UNIF "81-01-31-C") and BMW8544
+    /// (UNIF "DRAGONFIGHTER").
+    UnlBmc810131c,
+    UnlBmw8544,
 }
 
 impl Board {
@@ -271,6 +280,8 @@ impl Board {
             BOARD_FK23C => Board::BmcFk23c,
             BOARD_T2271 => Board::UnlT2271,
             BOARD_FK23CA => Board::BmcFk23ca,
+            BOARD_BMC810131C => Board::UnlBmc810131c,
+            BOARD_BMW8544 => Board::UnlBmw8544,
             _ => return None,
         })
     }
@@ -344,6 +355,8 @@ impl Board {
             Board::BmcFk23c => BOARD_FK23C,
             Board::BmcFk23ca => BOARD_FK23CA,
             Board::UnlT2271 => BOARD_T2271,
+            Board::UnlBmc810131c => BOARD_BMC810131C,
+            Board::UnlBmw8544 => BOARD_BMW8544,
         }
     }
 
@@ -372,7 +385,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259, 123, 14,
     BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C, 121, 187, 199,
     BOARD_411120C, BOARD_1024CA1, BOARD_SUPER24, BOARD_8237, BOARD_8237A, BOARD_HPXX,
-    BOARD_FK23C, BOARD_T2271, BOARD_FK23CA,
+    BOARD_FK23C, BOARD_T2271, BOARD_FK23CA, BOARD_BMC810131C, BOARD_BMW8544,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -481,6 +494,9 @@ pub struct Mmc3 {
     /// External plan P3c-2: fk23c's PRG mask from the game database
     /// (MasterRomInfoParams["bonus"], default 1 -> 0x3F).
     prg_mask: u8,
+    /// External plan P3d-1: et-4320's PPU_CHRBus runtime byte (the legacy
+    /// file-static; never saved in a savestate, unlike M118/TLSROM's PPUC).
+    ppu_bus_rt: UnsafeCell<u8>,
     wram: Option<Box<[u8]>>,
     wram_len: u32,
     battery: bool,
@@ -741,6 +757,16 @@ impl Mmc3 {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
             }
+            // External plan P3d-1.
+            Board::UnlBmc810131c => {
+                chrr = add_cell(&mut cells, b"CHRR\0", 8192)?;
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
+            Board::UnlBmw8544 => {
+                expr = add_expr_cell(&mut cells, 3)?;
+                expr_len = 3;
+            }
             Board::Unl411120c => {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
@@ -846,6 +872,7 @@ impl Mmc3 {
             dpsw,
             lock,
             prg_mask: 0x3F,
+            ppu_bus_rt: UnsafeCell::new(0),
             wram,
             wram_len,
             battery,
@@ -983,6 +1010,16 @@ impl Mmc3 {
     fn set_reset_flag(&self, v: u8) {
         // SAFETY: single-threaded per context.
         unsafe { *self.reset_flag.get() = v; }
+    }
+
+    /// et-4320's runtime-only PPU_CHRBus byte.
+    fn rt_ppubus(&self) -> u8 {
+        // SAFETY: single-threaded per context.
+        unsafe { *self.ppu_bus_rt.get() }
+    }
+    fn set_rt_ppubus(&self, v: u8) {
+        // SAFETY: single-threaded per context.
+        unsafe { *self.ppu_bus_rt.get() = v; }
     }
 
     /// super24 three state bytes (the state chunk under the tag BIG2).
@@ -1426,6 +1463,26 @@ impl Mmc3 {
                 }
                 return emit(plan, OpKind::SetPrg8r, 0x10, 0x6000, (self.a001() & 3) as u32);
             }
+            // External plan P3d-1.
+            Board::UnlBmc810131c => {
+                let e0 = self.expr0();
+                let mask = if (e0 & 8) != 0 { 0x1F } else { 0x0F };
+                return emit(
+                    plan,
+                    OpKind::SetPrg8,
+                    0,
+                    a,
+                    ((v as u32) & mask) | (((e0 & 7) as u32) << 4),
+                );
+            }
+            Board::UnlBmw8544 => {
+                let bank = if a == 0x8000 {
+                    (self.expr0() & 0x1F) as u32
+                } else {
+                    v as u32
+                };
+                return emit(plan, OpKind::SetPrg8, 0, a, bank);
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 let e0 = self.expr0();
@@ -1786,6 +1843,59 @@ impl Mmc3 {
                     return emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0C00, (self.expr_at(7) as u32) | base);
                 }
                 emit(plan, OpKind::SetChr1, 0, a, (v as u32) | base)
+            }
+            // External plan P3d-1.
+            Board::UnlBmc810131c => {
+                let e0 = self.expr_at(0);
+                if (e0 & 0x10) != 0 {
+                    emit(plan, OpKind::SetChr1r, 0x10, a, v as u32)?;
+                } else if (e0 & 0x20) != 0 && (e0 & 8) != 0 {
+                    emit(
+                        plan,
+                        OpKind::SetChr1,
+                        0,
+                        a,
+                        (v as u32) | (((e0 & 7) as u32) << 7),
+                    )?;
+                } else {
+                    emit(
+                        plan,
+                        OpKind::SetChr1,
+                        0,
+                        a,
+                        ((v & 0x7F) as u32) | (((e0 & 7) as u32) << 7),
+                    )?;
+                }
+                let idx = ((a >> 10) & 7) as usize;
+                self.tksmir_set(idx, v >> 7);
+                if (e0 & 8) != 0 && self.rt_ppubus() == idx as u8 {
+                    emit(plan, OpKind::SetMirror, 0, MI_0 + ((v >> 7) as u32), 0)?;
+                }
+                Ok(())
+            }
+            Board::UnlBmw8544 => {
+                if a == 0x0000 {
+                    emit(
+                        plan,
+                        OpKind::SetChr2,
+                        0,
+                        0x0000,
+                        ((v >> 1) ^ self.expr_at(1)) as u32,
+                    )
+                } else if a == 0x0800 {
+                    let val = ((v >> 1) as u32) | (((self.expr_at(2) & 0x40) as u32) << 1);
+                    emit(plan, OpKind::SetChr2, 0, 0x0800, val)
+                } else if a == 0x1000 {
+                    emit(
+                        plan,
+                        OpKind::SetChr4,
+                        0,
+                        0x1000,
+                        (self.expr_at(2) & 0x3F) as u32,
+                    )
+                } else {
+                    Ok(())
+                }
             }
             // External plan P3b2.
             Board::Unl411120c => {
@@ -2648,6 +2758,17 @@ impl Mmc3 {
                 emit(plan, OpKind::InstallWrite, HANDLER_MMC3_T2271_LO_WRITE, 0x6000, 0x7FFF)?;
                 emit(plan, OpKind::InstallRead, HANDLER_MMC3_T2271_READ, 0x8000, 0xFFFF)?;
             }
+            // External plan P3d-1.
+            Board::UnlBmc810131c => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_BMC810131C_WRITE, 0x6000, 0x7FFF)?;
+            }
+            Board::UnlBmw8544 => {
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_BMW8544_WRITE, 0x6000, 0x6FFF)?;
+                emit(plan, OpKind::InstallRead, HANDLER_MMC3_BMW8544_READ, 0x6000, 0x6FFF)?;
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 self.set_expr0(0);
@@ -2874,6 +2995,10 @@ impl Mmc3 {
                 self.set_expr0(0);
                 let f = (self.reset_flag() + 1) & 0x0F;
                 self.set_reset_flag(f);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::UnlBmc810131c => {
+                self.set_expr0(0);
                 self.mmc3_reg_reset(plan)?;
             }
             Board::Unl411120c => {
@@ -3574,6 +3699,48 @@ impl Mmc3 {
         }
     }
 
+    // ---- external plan P3d-1 handlers ------------------------------------
+
+    /// et-4320's multicart register write ($6000-$7FFF): accepted only while
+    /// $A001 bits 7:6 == 10 and EXPREGS[0] & 7 == 0; otherwise a plain WRAM
+    /// write (CartBW).
+    fn bmc810131c_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.a001() & 0xC0) == 0x80 && (self.expr0() & 7) == 0 {
+            self.set_expr0((addr & 0x3F) as u8);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)
+        } else {
+            self.cart_bw(addr, val);
+            Ok(())
+        }
+    }
+
+    /// BMW8544's protection write ($6000-$6FFF): even addresses latch
+    /// EXPREGS[0] and re-run FixMMC3PRG.
+    fn bmw8544_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (addr & 1) == 0 {
+            self.set_expr0(val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+        }
+        Ok(())
+    }
+
+    /// Read-handler effect entry (external plan P3d-1): the C++ read thunk
+    /// supplies the low-bus byte; BMW8544 latches it into EXPREGS[1]/[2]
+    /// and re-runs FixMMC3CHR(MMC3_cmd & 0x7F).
+    pub fn read_into(&mut self, addr: u32, bus_value: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        plan.len = 0;
+        if self.board == Board::UnlBmw8544 && (addr & 1) == 0 {
+            if (self.expr0() & 0xE0) == 0xC0 {
+                self.set_expr_at(1, bus_value);
+            } else {
+                self.set_expr_at(2, bus_value);
+            }
+            self.fix_chr(plan, (self.cmd() & 0x7F) as i32)?;
+        }
+        Ok(())
+    }
+
     // ---- external plan P3b2 handlers --------------------------------------
 
     /// 10-24-C-A1's write ($6000-$7FFF): the multicart register, or the
@@ -4029,6 +4196,19 @@ impl Mmc3 {
                 }
                 self.generic_write(addr, val, plan)
             }
+            // External plan P3d-1.
+            Board::UnlBmc810131c => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.bmc810131c_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::UnlBmw8544 => {
+                if (0x6000..=0x6FFF).contains(&addr) {
+                    return self.bmw8544_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 if (0x6000..=0x7FFF).contains(&addr) {
@@ -4167,6 +4347,14 @@ impl Mmc3 {
                     self.set_ppuchrbus(idx as u8);
                     let mir = MI_0 + (self.tksmir_get(idx) as u32);
                     emit(plan, OpKind::SetMirror, 0, mir, 0)?;
+                } else if self.board == Board::UnlBmc810131c {
+                    let addr = a & 0x1FFF;
+                    let idx = ((addr >> 10) & 7) as usize;
+                    self.set_rt_ppubus(idx as u8);
+                    if (self.expr0() & 8) != 0 {
+                        let mir = MI_0 + (self.tksmir_get(idx) as u32);
+                        emit(plan, OpKind::SetMirror, 0, mir, 0)?;
+                    }
                 }
             }
             _ => {}

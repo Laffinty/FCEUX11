@@ -154,6 +154,9 @@ constexpr BoardProfile kProfiles[] = {
     {fceu11::kMmc3BoardFk23c, 512, 256, 8, false, "FK23C"},
     {fceu11::kMmc3BoardFk23ca, 512, 256, 8, false, "UNIF FK23CA"},
     {fceu11::kMmc3BoardT2271, 128, 128, 8, false, "UNIF T-227-1"},
+    // External plan P3d-1.
+    {fceu11::kMmc3BoardBmc810131c, 256, 256, 8, false, "UNIF 81-01-31-C"},
+    {fceu11::kMmc3BoardBmw8544, 128, 256, 0, false, "UNIF DRAGONFIGHTER"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -217,6 +220,23 @@ void forward_write(uint32 A, uint8 V, uint8 handler_id) {
     const int rc = fceux11_mapper_write(g_state.ctx, A, V, 0, &g_plan);
     if (rc != 0) {
         FCEU_PrintError("mapper mmc3 rust: write failed (%d, handler %u)", rc, static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_plan.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_plan, make_env(g_state, "mapper mmc3 rust"));
+}
+
+// External plan P3d-1: a board read handler's side effects return a plan.
+void forward_read(uint32 A, uint8 bus_value, uint8 handler_id) {
+    if (!g_state.ctx) {
+        FCEU_PrintError("mapper mmc3 rust: read without a context (handler %u)", static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    const int rc = fceux11_mapper_read(g_state.ctx, A, bus_value, &g_plan);
+    if (rc != 0) {
+        FCEU_PrintError("mapper mmc3 rust: read failed (%d, handler %u)", rc, static_cast<unsigned>(handler_id));
         fceu11::mapper_exec::set_init_failed();
         return;
     }
@@ -329,6 +349,22 @@ uint8_t Mmc3RustT2271Read(uint32 A) {
     }
     return CartBR(av);
 }
+void Mmc3RustBmc810131cWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BMC810131C_WRITE); }
+void Mmc3RustBmw8544Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_WRITE); }
+// BMW8544's read handler latches a low-bus byte ($6a when EXPREGS[0] &
+// 0xE0 == 0xC0, otherwise $ff) and re-runs FixMMC3CHR(cmd & 0x7F); Rust
+// computes the side effect and returns the mapping plan.
+uint8_t Mmc3RustBmw8544Read(uint32 A) {
+    if (!fceuindbg) {
+        if ((A & 1) == 0 && g_state.ctx && g_expr) {
+            const uint8_t bus = ((g_expr[0] & 0xE0) == 0xC0)
+                                    ? fceu11::g_bus.read(0x6a)
+                                    : fceu11::g_bus.read(0xff);
+            forward_read(A, bus, FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_READ);
+        }
+    }
+    return 0;
+}
 
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
@@ -398,6 +434,7 @@ const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_M187_READ, Mmc3Rust187Read},
     {FCEUX11_MAPPER_HANDLER_MMC3_HPXX_READ, Mmc3RustHpxxRead},
     {FCEUX11_MAPPER_HANDLER_MMC3_T2271_READ, Mmc3RustT2271Read},
+    {FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_READ, Mmc3RustBmw8544Read},
 };
 
 const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
@@ -460,6 +497,8 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_T2271_LO_WRITE, Mmc3RustT2271LoWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_FK23C_WRITE, Mmc3RustFk23cWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_FK23C_HI_WRITE, Mmc3RustFk23cHiWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_BMC810131C_WRITE, Mmc3RustBmc810131cWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_WRITE, Mmc3RustBmw8544Write},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
@@ -587,6 +626,9 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
         g_chrr = find_cell(init, "CRAM", &g_chrr_len);
         if (g_chrr) g_chrr_memory_rand = false;
     }
+    // et-4320's own CHR-RAM is not filled by legacy's GenMMC3Power either
+    // (its file-static shadows the kernel's CHRRAM).
+    if (board == fceu11::kMmc3BoardBmc810131c) g_chrr_memory_rand = false;
     if (g_chrr) {
         SetupCartCHRMapping(0x10, g_chrr, g_chrr_len, 1);
     }
@@ -602,7 +644,8 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
 
     g_hooks.install_hb(&Mmc3RustHBlank);
     // PPU_hook boards: M165 (M165PPU), M118/TKSROM and UNIF TLSROM (TKSPPU).
-    if (board == 165 || board == 118 || board == kSentinelTlsrom) {
+    if (board == 165 || board == 118 || board == kSentinelTlsrom ||
+        board == fceu11::kMmc3BoardBmc810131c) {
         g_hooks.install_ppu(&Mmc3RustPpuChrRead);
     }
 

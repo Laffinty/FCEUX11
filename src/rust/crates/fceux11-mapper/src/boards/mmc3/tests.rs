@@ -4,7 +4,7 @@ fn wram_kb_for(board: u32) -> u32 {
     match board {
         4 | 12 | 37 | 44 | 45 | 47 | 52 | 74 | 118 | 165 | 191 | 192 | 194 | 197 | 245 | 249
         | 250 | 254 | 361 | 366 | BOARD_TKROM | BOARD_TSROM | BOARD_TLSROM => 8,
-        BOARD_FK23C | BOARD_FK23CA | BOARD_T2271 => 8,
+        BOARD_FK23C | BOARD_FK23CA | BOARD_T2271 | BOARD_BMC810131C => 8,
         195 | 198 => 16,
         BOARD_HKROM => 1,
         _ => 0,
@@ -1321,6 +1321,182 @@ fn external_p3c_hpxx_state_and_windows() {
     assert_eq!(m.lock(), 0);
     assert_eq!(m.dpsw(), 1);
 }
+#[test]
+fn external_p3d1_bmc810131c_and_bmw8544_state_and_windows() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // ---- et-4320 (BMC810131C) -------------------------------------------
+    let mut e = Mmc3::new(spec(BOARD_BMC810131C, 0)).unwrap();
+    e.power_into(&mut plan).unwrap();
+    assert_eq!(e.cells.len(), 11);
+    assert_eq!(e.cells.tag_at(9), Some(&b"CHRR\0"[..]));
+    assert_eq!(e.cells.len_at(9), Some(8192));
+    assert_eq!(e.cells.tag_at(10), Some(&b"EXPR\0"[..]));
+    assert_eq!(e.cells.len_at(10), Some(1));
+    assert!(!e.chrr_ptr().is_null());
+    assert_eq!(e.expr0(), 0);
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_BMC810131C_WRITE
+            && op.a == 0x6000
+            && op.b == 0x7FFF
+    }));
+    // The register accepts only when $A001 bits 7:6 == 10 and E0 & 7 == 0;
+    // otherwise the write is CartBW (WRAM).
+    e.write_into(0x6021, 0xAA, 0, &mut plan).unwrap();
+    assert_eq!(e.expr0(), 0, "A001 gate closed");
+    assert_eq!(e.wram.as_ref().unwrap()[0x21], 0xAA);
+    e.set_a001(0x80);
+    e.write_into(0x6021, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(e.expr0(), 0x21);
+    e.write_into(0x6022, 0x55, 0, &mut plan).unwrap();
+    assert_eq!(e.expr0(), 0x21, "E0 & 7 locks the register");
+    assert_eq!(e.wram.as_ref().unwrap()[0x22], 0x55);
+    e.reset_into(&mut plan).unwrap();
+    assert_eq!(e.expr0(), 0, "Reset clears EXPREGS[0]");
+    e.write_into(0x6030, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(e.expr0(), 0x30);
+    // PRG wrap: bit 3 widens the V mask; bits 2:0 are the high base bits.
+    e.set_expr0(0x20);
+    plan.clear();
+    e.pwrap(&mut plan, 0x8000, 0x35).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetPrg8 as u8, 0x05));
+    e.set_expr0(0x28);
+    plan.clear();
+    e.pwrap(&mut plan, 0x8000, 0x15).unwrap();
+    assert_eq!(plan.ops[0].b, 0x15);
+    e.set_expr0(0x21);
+    plan.clear();
+    e.pwrap(&mut plan, 0x8000, 0x00).unwrap();
+    assert_eq!(plan.ops[0].b, 0x10);
+    // CHR wrap branches: bit 4 -> CHR-RAM chip 0x10; bit 5 + bit 3 -> V|(low<<7);
+    // otherwise (V & 0x7F)|(low<<7).  TKSMIR records V bit 7.
+    e.set_expr0(0x10);
+    plan.clear();
+    e.cwrap(&mut plan, 0x0400, 0x80).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].aux), (OpKind::SetChr1r as u8, 0x10));
+    assert_eq!(e.tksmir_get(1), 1);
+    e.set_expr0(0x2B);
+    plan.clear();
+    e.cwrap(&mut plan, 0x0400, 0x05).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr1 as u8, 0x185));
+    e.set_expr0(0x08);
+    plan.clear();
+    e.cwrap(&mut plan, 0x0400, 0x85).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr1 as u8, 0x05));
+    assert_eq!(e.tksmir_get(1), 1);
+    // The PPU hook updates PPUCHRBus and mirrors when E0 bit 3 is set.
+    e.set_expr0(0x08);
+    plan.clear();
+    e.event_into(EVENT_PPU_CHR_READ, 0x0400, 0, &mut plan).unwrap();
+    assert_eq!(e.rt_ppubus(), 1);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a), (OpKind::SetMirror as u8, 3));
+    plan.clear();
+    e.event_into(EVENT_PPU_CHR_READ, 0x0C00, 0, &mut plan).unwrap();
+    assert_eq!(e.rt_ppubus(), 3);
+    assert_eq!(plan.len, 1);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a), (OpKind::SetMirror as u8, MI_0));
+    // cwrap mirrors too when PPUCHRBus matches the window and bit 3 is set.
+    e.set_rt_ppubus(2);
+    e.set_expr0(0x08);
+    plan.clear();
+    e.cwrap(&mut plan, 0x0800, 0x80).unwrap();
+    assert_eq!(plan.len, 2);
+    assert_eq!((plan.ops[1].kind, plan.ops[1].a), (OpKind::SetMirror as u8, 3));
+
+    // ---- BMW8544 ---------------------------------------------------------
+    let mut b = Mmc3::new(spec(BOARD_BMW8544, 0)).unwrap();
+    b.power_into(&mut plan).unwrap();
+    assert_eq!(b.cells.len(), 10);
+    assert_eq!(b.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(b.cells.len_at(9), Some(3));
+    assert_eq!(b.cells.capacity_at(9), Some(8));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_BMW8544_WRITE
+            && op.a == 0x6000
+            && op.b == 0x6FFF
+    }));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallRead as u8
+            && op.aux == HANDLER_MMC3_BMW8544_READ
+            && op.a == 0x6000
+            && op.b == 0x6FFF
+    }));
+    // PRG wrap: $8000 uses EXPREGS[0] & 0x1F, every other window maps V.
+    b.set_expr0(0xE7);
+    plan.clear();
+    b.pwrap(&mut plan, 0x8000, 0x45).unwrap();
+    assert_eq!(plan.ops[0].b, 0x07);
+    plan.clear();
+    b.pwrap(&mut plan, 0xC000, 0x45).unwrap();
+    assert_eq!(plan.ops[0].b, 0x45);
+    // CHR wrap: the three fixed windows are mutated by EXPREGS[1]/[2];
+    // other addresses emit nothing.
+    b.set_expr_at(1, 0x55);
+    b.set_expr_at(2, 0xC5);
+    plan.clear();
+    b.cwrap(&mut plan, 0x0000, 0x20).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr2 as u8, 0x45));
+    plan.clear();
+    b.cwrap(&mut plan, 0x0800, 0x20).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a, plan.ops[0].b), (OpKind::SetChr2 as u8, 0x0800, 0x90));
+    plan.clear();
+    b.cwrap(&mut plan, 0x1000, 0x20).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr4 as u8, 0x05));
+    plan.clear();
+    b.cwrap(&mut plan, 0x0400, 0x20).unwrap();
+    assert_eq!(plan.len, 0);
+    // Protection write: even addresses latch E0 and run FixPRG.
+    b.write_into(0x6000, 0xE0, 0, &mut plan).unwrap();
+    assert_eq!(b.expr0(), 0xE0);
+    b.write_into(0x6001, 0x11, 0, &mut plan).unwrap();
+    assert_eq!(b.expr0(), 0xE0, "odd address ignored");
+    // Read effects: E0 & 0xE0 == 0xC0 latches into E1; otherwise E2; both
+    // re-run FixCHR(cmd & 0x7F).
+    b.set_cmd(0);
+    b.set_expr_at(1, 0);
+    b.set_expr_at(2, 0);
+    b.set_expr0(0xC0);
+    b.read_into(0x6000, 0xAB, &mut plan).unwrap();
+    assert_eq!((b.expr_at(1), b.expr_at(2)), (0xAB, 0));
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetChr2 as u8 && op.a == 0x0000 && op.b == 0xAB));
+    b.set_expr0(0x00);
+    b.read_into(0x6000, 0xCD, &mut plan).unwrap();
+    assert_eq!((b.expr_at(1), b.expr_at(2)), (0xAB, 0xCD));
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetChr2 as u8 && op.a == 0x0800 && op.b == 0x81));
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetChr4 as u8 && op.a == 0x1000 && op.b == 0x0D));
+    b.read_into(0x6001, 0x99, &mut plan).unwrap();
+    assert_eq!((b.expr_at(1), b.expr_at(2)), (0xAB, 0xCD));
+    assert_eq!(plan.len, 0, "odd read address has no side effect");
+    // FixMMC3CHR receives cmd & 0x7F: bit 7 never moves cbase here, so the
+    // A==0 window still takes V = dreg0 & ~1 = 0 (bank = E1, not 2 ^ E1).
+    b.set_expr_at(1, 0x0F);
+    b.set_expr_at(2, 0);
+    b.set_expr0(0);
+    b.set_cmd(0x80);
+    plan.clear();
+    b.read_into(0x6000, 0x41, &mut plan).unwrap();
+    assert_eq!(b.expr_at(2), 0x41);
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetChr2 as u8 && op.a == 0x0000 && op.b == 0x0F));
+    b.set_cmd(0);
+    // Reset leaves the EXP registers alone (MMC3RegReset only).
+    b.reset_into(&mut plan).unwrap();
+    assert_eq!(b.expr0(), 0x00);
+    assert_eq!(b.expr_at(1), 0x0F);
+    assert_eq!(b.expr_at(2), 0x41);
+}
+
 #[test]
 fn external_p3c2_t2271_and_fk23c_state_and_windows() {
     let _l = lock();
