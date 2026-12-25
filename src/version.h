@@ -174,12 +174,15 @@ inline constexpr int FCEU_VERSION_MINOR = 1;
 // (32-op plans, op kinds 16-21, cells table, process cells, event channel,
 // handler ids 22-54). The 25 MMC3 goldens are byte-identical; the legacy
 // kernel stays for the 28 external .cpp callers (P4 transition island).
+// v2.1.5 (2026-12-25): the external MMC3-derived boards finished migrating and
+// the legacy MMC3 kernel was deleted (P3e/P4); mapper 116 keeps its own C++
+// implementation in boards/116.cpp. G7 == 0 and all frozen anchors are green.
 //
 // NUMERIC follows the whole-version convention (20008 -> 20009 -> 20100 ->
-// 20101 -> 20102 -> 20103 -> 20104). It is an informational field in the FCSX movie
+// 20101 -> 20102 -> 20103 -> 20104 -> 20105). It is an informational field in the FCSX movie
 // header and the recording header -- the readers never reject on it, so old
 // saves and movies stay readable.
-inline constexpr int FCEU_VERSION_PATCH = 4;
+inline constexpr int FCEU_VERSION_PATCH = 5;
 inline constexpr int FCEU_VERSION_TWEAK = 0;	// hotfix 计数；**不参与** NUMERIC
 
 inline constexpr int FCEU_VERSION_NUMERIC = (FCEU_VERSION_MAJOR * 10000) + (FCEU_VERSION_MINOR * 100) + FCEU_VERSION_PATCH;
@@ -196,12 +199,12 @@ inline constexpr int FCEU_VERSION_PATCH_DECODE(int x) { return x % 100; }
 // (AviRecord.cpp) -- it is NOT the savestate/movie format version (that is
 // FCEU_VERSION_NUMERIC). It had drifted to "2.0.6" since the v2.0.7 cycle;
 // it is brought back in line with the version constants here.
-#define FCEU_VERSION_STRING "2.1.4" FCEU_HOTFIX_TAG " " FCEU_SUBVERSION_STRING FCEU_FEATURE_STRING FCEU_COMPILER
+#define FCEU_VERSION_STRING "2.1.5" FCEU_HOTFIX_TAG " " FCEU_SUBVERSION_STRING FCEU_FEATURE_STRING FCEU_COMPILER
 // ⚠️ This one is a HARDCODED string -- it does NOT follow
 // FCEU_VERSION_PATCH automatically. Bumping the patch constant alone leaves
 // the binary reporting the previous version (verified: the v2.0.8 bump
 // initially produced a binary still saying "v2.0.7").
-#define FCEU_DISPLAY_VERSION "v2.1.4" FCEU_HOTFIX_TAG
+#define FCEU_DISPLAY_VERSION "v2.1.5" FCEU_HOTFIX_TAG
 #define FCEU_NAME_AND_VERSION FCEU_NAME " " FCEU_DISPLAY_VERSION
 
 // FCEUX11 Contributors — Derivative work based on FCEUX

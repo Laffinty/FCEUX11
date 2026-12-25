@@ -23,6 +23,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   新增逐板锚资产矩阵（外部板仅 6 个 golden，27 个板文件中 22 个无 golden）、门禁基线、M-G7 / M-W 变异腿、
   风险 E6–E11、版本与发版口径（D1 / D2）、待裁决 D3–D6 与 10 条 P0 待核定。
 
+## [2.1.5] — 2026-12-25
+
+> **版本 2.1.5**：`src/version.h` 的 `FCEU_VERSION_PATCH` 4 → 5（NUMERIC **20105**），
+> `CMakeLists.txt` 的 `project(VERSION)` 与 readme 徽标同步为 2.1.5。该数值仍只作为
+> FCSX / FM2 的信息性字段，旧存档与录像保持可读。
+>
+> 本次按业主指示**不打 tag、不发 GitHub Release、不更新 `web/`**；版本号已在树内收口。
+
+### Changed
+
+- **外部 MMC3 派生板迁移 P3e/P4 收口**：16 个外部板文件全部迁入 Rust 状态机，
+  `116` 按 D3-B 保留自己的 C++ 实现（`Mapper116Cart::on_power` 与
+  `kMapper116Register` 已从 `src/boards/mmc3.cpp` 迁回 `src/boards/116.cpp`），
+  `Mmc3BaseCart` 改为无 legacy 内核调用的薄基类，`Mapper199Cart` 移除。
+- **legacy MMC3 内核删除**：`src/boards/mmc3.cpp` 清空为退役说明，
+  `src/boards/mmc3.h` / `src/boards/mapinc_mmc3.h` 的旧导出删除；
+  **G7 调用方 == 0**，守卫改为断言 legacy 内核符号全部不存在。
+- 外部板冻结指纹保持 **411/0**；MMC3 家族与外部板全部既有锚零漂移。
+
+### Verification
+
+- 构建 EXIT=0 · `ctest -LE perf` **71/71** · 外部板指纹 **411/0** ·
+  `cargo test -p fceux11-mapper` **197/0** · `cargo test -p f11qa --lib` **184/0** ·
+  **G7 == 0**。
+- P3e/P4 变异测试：重新注入 legacy token ⇒ G7 守卫红 → 还原 → 绿。
+
 ## [2.1.4] — 2026-12-21
 
 > **版本 2.1.4**：`src/version.h` 提升到 2.1.4（`FCEU_VERSION_PATCH` 3 → 4，NUMERIC **20104**），

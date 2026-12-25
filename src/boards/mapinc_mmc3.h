@@ -14,13 +14,8 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
-// mapinc_mmc3.h - v1.8 Masonry §4 split
-// Phase B: pulls in mapinc_bus.h plus mmc3.h (MMC3_cmd, IRQCount, etc.).
-// Used by the 26 MMC3 board files plus mmc3.cpp (27 translation units); family total 75 Init (41 in mmc3.cpp + 34 in external board files).
+// FCEUX11 - boards/mapinc_mmc3.h (retired in external plan P4).
+// The legacy MMC3 include chain was deleted; use mapinc_bus.h for the engine.
 #ifndef FCEU11_MAPINC_MMC3_H
 #define FCEU11_MAPINC_MMC3_H
-
-#include "mapinc_bus.h"
-#include "mmc3.h"
-
 #endif

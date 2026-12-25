@@ -409,7 +409,7 @@ mod tests {
             );
         }
         assert!(variants.contains("Mapper116Cart"));
-        assert!(variants.contains("Mapper199Cart"));
+        assert!(!variants.contains("Mapper199Cart"), "199 is Rust-backed");
     }
 
     /// MMC3 P3/P4: all 41 Init boards are single-topology Rust boards; the
@@ -418,22 +418,49 @@ mod tests {
     /// after P1, 21 after P2's first batch).
     #[test]
     fn p3_mmc3_is_rust_backed_and_the_kernel_serves_the_unmigrated_external_files() {
-        let legacy = read_code_lines("src/boards/mmc3.cpp");
+        // External plan P4: the legacy kernel is deleted; the retired
+        // translation unit and headers carry no kernel symbols.
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/mmc3.cpp"));
         for needle in [
             "void GenMMC3_Init(",
             "void GenMMC3Power(",
+            "void GenMMC3Restore(",
+            "void GenMMC3Close(",
             "void MMC3RegReset(",
             "void FixMMC3PRG(",
             "void FixMMC3CHR(",
             "DECLFW(MMC3_CMDWrite)",
             "DECLFW(MMC3_IRQWrite)",
-            "void GenMMC3Restore(",
+            "DECLFW(KT008HackWrite)",
+            "ClockMMC3Counter",
+            "MMC3_hb",
             "uint8 m114_perm[8]",
-            // External plan P3e: kMapper116Register moved back to
-            // boards/116.cpp (D3-B); kMapper199Register moved to the bridge
-            // in P3b1.  Neither label is a legacy kernel symbol any more.
+            "pwrap",
+            "cwrap",
+            "mwrap",
+            "mmc3opts",
+            "isRevB",
+            "kMapper116Register",
+            "kMapper199Register",
         ] {
-            assert!(legacy.contains(needle), "legacy mmc3.cpp lost: {needle}");
+            assert!(!legacy.contains(needle), "legacy kernel symbol survived: {needle}");
+        }
+        for rel in ["src/boards/mmc3.h", "src/boards/mapinc_mmc3.h"] {
+            let text = strip_cpp_comments(&read_code_lines(rel));
+            for needle in [
+                "GenMMC3Power",
+                "MMC3RegReset",
+                "FixMMC3PRG",
+                "FixMMC3CHR",
+                "MMC3_CMDWrite",
+                "MMC3_IRQWrite",
+                "pwrap",
+                "cwrap",
+                "mwrap",
+                "MMC3_cmd",
+            ] {
+                assert!(!text.contains(needle), "{rel} still exports: {needle}");
+            }
         }
         assert!(
             !legacy.contains("GenMMC3_Init(info"),
@@ -617,16 +644,17 @@ mod tests {
             "the G7 guard must not fall back to a bare caller count"
         );
     }
-    /// G12 ②: the legacy mmc3.cpp statics alias the Rust process cells.
+    /// External plan P4: the process cells stay Rust-owned; the deleted
+    /// legacy kernel no longer aliases them.
     #[test]
-    fn p2_process_cells_are_aliased_in_legacy_mmc3() {
-        let legacy = read_code_lines("src/boards/mmc3.cpp");
-        assert!(legacy.contains("Mmc3ProcessCellOpts()"));
-        assert!(legacy.contains("Mmc3ProcessCellIsRevB()"));
+    fn p4_process_cells_are_rust_owned_not_legacy_aliased() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/mmc3.cpp"));
+        assert!(!legacy.contains("Mmc3ProcessCellOpts()"));
+        assert!(!legacy.contains("Mmc3ProcessCellIsRevB()"));
         assert!(!legacy.contains("uint8 mmc3opts = 0;"));
         assert!(!legacy.contains("static int isRevB = 1;"));
-        let header = read_code_lines("src/boards/mmc3.h");
-        assert!(header.contains("extern uint8& mmc3opts;"));
+        let header = strip_cpp_comments(&read_code_lines("src/boards/mmc3.h"));
+        assert!(!header.contains("extern uint8& mmc3opts;"));
         let bridge = read_code_lines("src/mapper_mmc3_rust.cpp");
         assert!(bridge.contains("FCEUX11_MAPPER_PROCESS_CELL_MMC3OPTS"));
         assert!(bridge.contains("FCEUX11_MAPPER_PROCESS_CELL_ISREVB"));

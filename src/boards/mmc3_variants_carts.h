@@ -16,14 +16,10 @@
  */
 // FCEUX11 — MMC3 family: the two external legacy Cart subclasses.
 //
-// MMC3 P3/P4 moved all 41 Init boards in boards/mmc3.cpp to the Rust backend
-// (Mmc3RustCart in src/mapper_mmc3_rust.h). The two entries mmc3.cpp still
-// registers belong to external board files that remain on the legacy kernel:
-// 116.cpp (UNLSL12_Init) and 199.cpp (Mapper199_Init). Only the
-// MapperEntryRegister table entries live in mmc3.cpp; the Init bodies live
-// outside it. They keep Mmc3BaseCart's legacy GenMMC3Power / MMC3RegReset path
-// and only override on_power to call their own board-power function directly
-// (the loader overwrites info->Power with the cart forwarder).
+// External plan P4: only mapper 116 keeps a legacy C++ Cart (its own
+// implementation in boards/116.cpp); mapper 199 runs on the Rust backend and
+// every other MMC3 board is Rust-backed.  Mmc3BaseCart is a thin base without
+// legacy kernel calls.
 
 #ifndef FCEU11_BOARDS_MMC3_VARIANTS_CARTS_H
 #define FCEU11_BOARDS_MMC3_VARIANTS_CARTS_H
@@ -36,13 +32,6 @@ class Mapper116Cart : public Mmc3BaseCart {
 public:
     explicit Mapper116Cart(Bus& bus) noexcept : Mmc3BaseCart(bus) {}
     // boards/116.cpp: UNLSL12Power (VRC2 / MMC1 / MMC3 multiplexer board).
-    void on_power() noexcept override;
-};
-
-class Mapper199Cart : public Mmc3BaseCart {
-public:
-    explicit Mapper199Cart(Bus& bus) noexcept : Mmc3BaseCart(bus) {}
-    // boards/199.cpp: M199Power (Waixing DBZ expanded registers).
     void on_power() noexcept override;
 };
 

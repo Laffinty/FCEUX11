@@ -16,13 +16,9 @@
  */
 // FCEUX11 — v1.8 Masonry §1.4: Mmc3BaseCart.
 //
-// Legacy base shared by the two remaining external MMC3-derived Cart classes
-// (Mapper116Cart / Mapper199Cart in mmc3_variants_carts.h). P0 audit correction:
-// MMC3 variant carts: 26 derived classes; the mmc3.cpp registry has 28 entries
-// (incl. external Inits 116 / 199); mapper 76 is registered separately
-// (kMapper76Register). Since P2-P4 the 41 Init boards in mmc3.cpp run on the
-// Rust backend (Mmc3RustCart in src/mapper_mmc3_rust.h); only the external
-// 116 / 199 carts still use this legacy GenMMC3Power / MMC3RegReset path.
+// External plan P4: thin base for mapper 116's own C++ Cart.  The legacy
+// MMC3 kernel calls were removed; on_power / on_reset are no-ops here and
+// Mapper116Cart overrides on_power from boards/116.cpp.
 
 #ifndef FCEU11_BOARDS_MMC3_BASE_CART_H
 #define FCEU11_BOARDS_MMC3_BASE_CART_H
