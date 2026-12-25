@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — Emulador de NES/Famicom para Windows · v2.1.4</title>
-<meta name="description" content="FCEUX11 v2.1.4 — emulador de NES/Famicom basado en FCEUX, optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripting en Lua y guardados fiables. GBA está completamente desacoplada del lado NES y se encuentra en Beta; su precisión se sigue refinando mediante pruebas de hardware. Esta versión traslada la familia MMC3 (41 Init: 31 números iNES y 11 placas solo UNIF) a Rust y amplía el marco de mappers a la revisión ABI 5 (planes de 32 pasos, op kind 16–21, identificadores de manejador 22–54, celdas de estado y canal de eventos); 25 goldens de MMC3 y la comparación byte a byte de 175 casos no muestran deriva, y los guardados, las grabaciones y el vídeo no se ven afectados." />
+<title>FCEUX11 — Emulador de NES/Famicom para Windows · v2.1.5</title>
+<meta name="description" content="FCEUX11 v2.1.5 — emulador NES/Famicom basado en FCEUX y optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20, 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripts Lua y guardados estables. GBA está completamente desacoplada del lado NES y sigue en Beta. Esta versión completa la migración de las placas MMC3 derivadas externas y elimina el núcleo MMC3 legacy: los 27 archivos de placas externas funcionan con la máquina de estados Rust, mapper 116 conserva su implementación C++ propia y el número de llamadas G7 es cero. Flash/CFI de coolboy, la doble WRAM de bs4xxxr y los controladores de lectura en tiempo de ejecución, eventos PPU y parámetros de base de datos de BMW8544, et-4320 y fk23c comparten ahora la ruta Rust. La huella externa es 411/0, ctest 71/71 y el crate mapper 197/0; el comportamiento de guardados, películas y vídeo no cambia." />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — Emulador de NES/Famicom para Windows · v2.1.4" />
-<meta property="og:description" content="FCEUX11 v2.1.4 — emulador de NES/Famicom basado en FCEUX, optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripting en Lua y guardados fiables. GBA está completamente desacoplada del lado NES y se encuentra en Beta; su precisión se sigue refinando mediante pruebas de hardware. Esta versión traslada la familia MMC3 (41 Init: 31 números iNES y 11 placas solo UNIF) a Rust y amplía el marco de mappers a la revisión ABI 5 (planes de 32 pasos, op kind 16–21, identificadores de manejador 22–54, celdas de estado y canal de eventos); 25 goldens de MMC3 y la comparación byte a byte de 175 casos no muestran deriva, y los guardados, las grabaciones y el vídeo no se ven afectados." />
+<meta property="og:title" content="FCEUX11 — Emulador de NES/Famicom para Windows · v2.1.5" />
+<meta property="og:description" content="FCEUX11 v2.1.5 — emulador NES/Famicom basado en FCEUX y optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20, 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripts Lua y guardados estables. GBA está completamente desacoplada del lado NES y sigue en Beta. Esta versión completa la migración de las placas MMC3 derivadas externas y elimina el núcleo MMC3 legacy: los 27 archivos de placas externas funcionan con la máquina de estados Rust, mapper 116 conserva su implementación C++ propia y el número de llamadas G7 es cero. Flash/CFI de coolboy, la doble WRAM de bs4xxxr y los controladores de lectura en tiempo de ejecución, eventos PPU y parámetros de base de datos de BMW8544, et-4320 y fk23c comparten ahora la ruta Rust. La huella externa es 411/0, ctest 71/71 y el crate mapper 197/0; el comportamiento de guardados, películas y vídeo no cambia." />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/es/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="es_ES" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — Emulador de NES/Famicom para Windows · v2.1.4" />
-<meta name="twitter:description" content="FCEUX11 v2.1.4 — emulador de NES/Famicom basado en FCEUX, optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripting en Lua y guardados fiables. GBA está completamente desacoplada del lado NES y se encuentra en Beta; su precisión se sigue refinando mediante pruebas de hardware. Esta versión traslada la familia MMC3 (41 Init: 31 números iNES y 11 placas solo UNIF) a Rust y amplía el marco de mappers a la revisión ABI 5 (planes de 32 pasos, op kind 16–21, identificadores de manejador 22–54, celdas de estado y canal de eventos); 25 goldens de MMC3 y la comparación byte a byte de 175 casos no muestran deriva, y los guardados, las grabaciones y el vídeo no se ven afectados." />
+<meta name="twitter:title" content="FCEUX11 — Emulador de NES/Famicom para Windows · v2.1.5" />
+<meta name="twitter:description" content="FCEUX11 v2.1.5 — emulador NES/Famicom basado en FCEUX y optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20, 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripts Lua y guardados estables. GBA está completamente desacoplada del lado NES y sigue en Beta. Esta versión completa la migración de las placas MMC3 derivadas externas y elimina el núcleo MMC3 legacy: los 27 archivos de placas externas funcionan con la máquina de estados Rust, mapper 116 conserva su implementación C++ propia y el número de llamadas G7 es cero. Flash/CFI de coolboy, la doble WRAM de bs4xxxr y los controladores de lectura en tiempo de ejecución, eventos PPU y parámetros de base de datos de BMW8544, et-4320 y fk23c comparten ahora la ruta Rust. La huella externa es 411/0, ctest 71/71 y el crate mapper 197/0; el comportamiento de guardados, películas y vídeo no cambia." />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.4 — emulador de NES/Famicom basado en FCEUX, optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20. 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripting en Lua y guardados fiables. GBA está completamente desacoplada del lado NES y se encuentra en Beta; su precisión se sigue refinando mediante pruebas de hardware. Esta versión traslada la familia MMC3 (41 Init: 31 números iNES y 11 placas solo UNIF) a Rust y amplía el marco de mappers a la revisión ABI 5 (planes de 32 pasos, op kind 16–21, identificadores de manejador 22–54, celdas de estado y canal de eventos); 25 goldens de MMC3 y la comparación byte a byte de 175 casos no muestran deriva, y los guardados, las grabaciones y el vídeo no se ven afectados.",
-  "softwareVersion":"2.1.4",
+  "description":"FCEUX11 v2.1.5 — emulador NES/Famicom basado en FCEUX y optimizado para Windows, ahora con emulación experimental de Game Boy Advance (GBA). Qt 6.8 + C++20, 12 idiomas con detección automática, herramientas de depuración, editor TAS, scripts Lua y guardados estables. GBA está completamente desacoplada del lado NES y sigue en Beta. Esta versión completa la migración de las placas MMC3 derivadas externas y elimina el núcleo MMC3 legacy: los 27 archivos de placas externas funcionan con la máquina de estados Rust, mapper 116 conserva su implementación C++ propia y el número de llamadas G7 es cero. Flash/CFI de coolboy, la doble WRAM de bs4xxxr y los controladores de lectura en tiempo de ejecución, eventos PPU y parámetros de base de datos de BMW8544, et-4320 y fk23c comparten ahora la ruta Rust. La huella externa es 411/0, ctest 71/71 y el crate mapper 197/0; el comportamiento de guardados, películas y vídeo no cambia.",
+  "softwareVersion":"2.1.5",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/es/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.5</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">Emulador de NES/Famicom basado en FCEUX, optimizado para Windows</span><br>precisión original, experiencia nativa moderna, 12 idiomas en la interfaz.</p>
     <div class="cta reveal">
@@ -208,25 +208,32 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">Novedades</div>
-      <h2>v2.1.4</h2>
-      <div class="sub">2026-12-21 · Los 41 Init de la familia MMC3 pasan a Rust y el marco de mappers llega a la revisión ABI 5; 25 goldens de MMC3 y la comparación byte a byte de 175 casos sin deriva, con guardados, grabaciones y vídeo intactos</div>
+      <h2>v2.1.5</h2>
+      <div class="sub">2026-12-25 · Las placas MMC3 derivadas externas pasan a Rust y se elimina el núcleo MMC3 legacy; las llamadas G7 son cero, con huella 411/0, ctest 71/71 y 197/0 pruebas de bloqueo Rust en verde</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Los 41 Init de la familia MMC3 pasan a Rust (31 números iNES + 11 placas solo UNIF)</h3>
-          <p>Los mappers 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406 y las once placas solo UNIF (UNLMaliSB, TBROM, TEROM, TFROM, TGROM, TKROM, TLROM, TSROM, TLSROM, TQROM, HKROM) ya están implementados en la máquina de estados Rust, 42 códigos de placa en total; 196 / 197 / 361 / 366 se registran por primera vez. src/boards/mmc3.cpp se reduce de 1655 a unas 450 líneas y conserva solo el núcleo legacy y el cableado externo de 116 / 199; mmc3_variants_carts.h solo contiene Mapper116Cart / Mapper199Cart.</p>
+          <h3>Todas las placas MMC3 derivadas externas pasan a Rust; se elimina el núcleo legacy</h3>
+          <p>Los 27 archivos de placas externas funcionan con la máquina de estados Rust, mientras mapper 116 conserva su propia implementación C++. El núcleo MMC3 legacy, las exportaciones de cabeceras antiguas y el Mapper199Cart sin uso han desaparecido, y las llamadas G7 son cero.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>El marco de mappers se amplía a la revisión ABI 5: planes de 32 pasos, op kind 16–21, manejadores 22–54, celdas de estado y canal de eventos</h3>
-          <p>MAX_PLAN_OPS 16 → 32 (Plan de 388 bytes); nuevos op kind 16–21 (SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd); ID de manejador 22 (ANull) y 23–54 (manejadores de escritura/lectura MMC3, comprobación static_assert completa en el ejecutor); MapperInit añade una tabla cells (hasta 24, 64 bytes en total) y celdas de proceso (mmc3opts / isRevB, compartidas en la misma dirección entre cargas); MapperSpec crece a 52 bytes con crc32 / prg_kb / chr_kb / wram_kb / unif_chrram y flags de chip split; nueva FFI fceux11_mapper_event (HBlank / PpuChrRead) con HookHolder; el despacho pasa a un MapperBoard / Family basado en tablas y se extrae la plantilla de puente compartida mapper_rust_bridge.{h,cpp}; StateCells::add_view separa la longitud registrada de la capacidad de respaldo, de modo que el bloque EXPR del savestate permanece idéntico byte a byte al legacy.</p>
+          <h3>Las capacidades de ejecución de las placas comparten una ruta Rust</h3>
+          <p>Las placas con batería coolboy conservan el estado Flash/CFI y los búferes de guardado, bs4xxxr mantiene el registro WRAM doble, y el controlador de lectura de BMW8544, los eventos PPU de et-4320 y los parámetros PRG de base de datos de fk23c se procesan por la misma ruta Rust.</p>
         </div>
       </div>
-<div class="wn-cta reveal">
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Las anclas de compatibilidad y las puertas no muestran deriva</h3>
+          <p>Huella externa 411/0, ctest -LE perf 71/71, mapper crate 197/0, f11qa 184/0 y cabeceras de licencia 680/58; las anclas existentes de guardados, películas y vídeo no cambian.</p>
+        </div>
+      </div>
+    <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Ver el registro de cambios completo →</a>
     </div>
     </div>

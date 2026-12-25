@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.4</title>
-<meta name="description" content="FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng." />
+<title>FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.5</title>
+<meta name="description" content="FCEUX11 v2.1.5 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, hiện có hỗ trợ giả lập Game Boy Advance (GBA) thử nghiệm. Qt 6.8 + C++20, 12 ngôn ngữ giao diện tự động nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, script Lua và trạng thái lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và vẫn ở giai đoạn Beta. Phiên bản này hoàn tất việc chuyển các board MMC3 phái sinh bên ngoài sang Rust và xóa kernel MMC3 legacy: cả 27 file board bên ngoài chạy trên máy trạng thái Rust, mapper 116 giữ triển khai C++ riêng và số caller G7 bằng 0. Flash/CFI của coolboy, WRAM kép của bs4xxxr, cùng read handler thời gian chạy, sự kiện PPU và tham số cơ sở dữ liệu của BMW8544, et-4320 và fk23c dùng chung đường dẫn Rust. Fingerprint bên ngoài là 411/0, ctest 71/71 và mapper crate 197/0; hành vi lưu, phim và video hiện có không thay đổi." />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.4" />
-<meta property="og:description" content="FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng." />
+<meta property="og:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.5" />
+<meta property="og:description" content="FCEUX11 v2.1.5 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, hiện có hỗ trợ giả lập Game Boy Advance (GBA) thử nghiệm. Qt 6.8 + C++20, 12 ngôn ngữ giao diện tự động nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, script Lua và trạng thái lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và vẫn ở giai đoạn Beta. Phiên bản này hoàn tất việc chuyển các board MMC3 phái sinh bên ngoài sang Rust và xóa kernel MMC3 legacy: cả 27 file board bên ngoài chạy trên máy trạng thái Rust, mapper 116 giữ triển khai C++ riêng và số caller G7 bằng 0. Flash/CFI của coolboy, WRAM kép của bs4xxxr, cùng read handler thời gian chạy, sự kiện PPU và tham số cơ sở dữ liệu của BMW8544, et-4320 và fk23c dùng chung đường dẫn Rust. Fingerprint bên ngoài là 411/0, ctest 71/71 và mapper crate 197/0; hành vi lưu, phim và video hiện có không thay đổi." />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/vi/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="vi_VN" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.4" />
-<meta name="twitter:description" content="FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng." />
+<meta name="twitter:title" content="FCEUX11 — Trình giả lập NES/Famicom cho Windows · v2.1.5" />
+<meta name="twitter:description" content="FCEUX11 v2.1.5 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, hiện có hỗ trợ giả lập Game Boy Advance (GBA) thử nghiệm. Qt 6.8 + C++20, 12 ngôn ngữ giao diện tự động nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, script Lua và trạng thái lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và vẫn ở giai đoạn Beta. Phiên bản này hoàn tất việc chuyển các board MMC3 phái sinh bên ngoài sang Rust và xóa kernel MMC3 legacy: cả 27 file board bên ngoài chạy trên máy trạng thái Rust, mapper 116 giữ triển khai C++ riêng và số caller G7 bằng 0. Flash/CFI của coolboy, WRAM kép của bs4xxxr, cùng read handler thời gian chạy, sự kiện PPU và tham số cơ sở dữ liệu của BMW8544, et-4320 và fk23c dùng chung đường dẫn Rust. Fingerprint bên ngoài là 411/0, ctest 71/71 và mapper crate 197/0; hành vi lưu, phim và video hiện có không thay đổi." />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.4 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, nay có trình giả lập Game Boy Advance (GBA) ở mức thử nghiệm. Qt 6.8 + C++20. 12 ngôn ngữ tự nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, kịch bản Lua và tính năng lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và đang ở giai đoạn Beta; độ chính xác của GBA vẫn tiếp tục được tinh chỉnh qua các bài kiểm tra phần cứng. Bản phát hành này chuyển họ MMC3 (41 Init: 31 số iNES và 11 bo chỉ UNIF) sang Rust và mở rộng khung mapper lên bản ABI 5 (kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện); 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không có sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng.",
-  "softwareVersion":"2.1.4",
+  "description":"FCEUX11 v2.1.5 — trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows, hiện có hỗ trợ giả lập Game Boy Advance (GBA) thử nghiệm. Qt 6.8 + C++20, 12 ngôn ngữ giao diện tự động nhận diện, công cụ gỡ lỗi, trình chỉnh sửa TAS, script Lua và trạng thái lưu ổn định. GBA tách biệt hoàn toàn khỏi phía NES và vẫn ở giai đoạn Beta. Phiên bản này hoàn tất việc chuyển các board MMC3 phái sinh bên ngoài sang Rust và xóa kernel MMC3 legacy: cả 27 file board bên ngoài chạy trên máy trạng thái Rust, mapper 116 giữ triển khai C++ riêng và số caller G7 bằng 0. Flash/CFI của coolboy, WRAM kép của bs4xxxr, cùng read handler thời gian chạy, sự kiện PPU và tham số cơ sở dữ liệu của BMW8544, et-4320 và fk23c dùng chung đường dẫn Rust. Fingerprint bên ngoài là 411/0, ctest 71/71 và mapper crate 197/0; hành vi lưu, phim và video hiện có không thay đổi.",
+  "softwareVersion":"2.1.5",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/vi/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.5</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">Trình giả lập NES/Famicom dựa trên FCEUX, tối ưu cho Windows</span><br>giữ độ chính xác cốt lõi, trải nghiệm bản địa hiện đại, 12 ngôn ngữ giao diện.</p>
     <div class="cta reveal">
@@ -208,25 +208,32 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">Có gì mới</div>
-      <h2>v2.1.4</h2>
-      <div class="sub">2026-12-21 · Toàn bộ 41 Init của họ MMC3 chuyển sang Rust và khung mapper đạt bản ABI 5; 25 golden MMC3 và phép so sánh từng byte trên 175 trường hợp không sai lệch, bản lưu, bản ghi và hình ảnh không bị ảnh hưởng</div>
+      <h2>v2.1.5</h2>
+      <div class="sub">2026-12-25 · Các board MMC3 phái sinh bên ngoài chuyển sang Rust và kernel MMC3 legacy bị xóa; caller G7 bằng 0, fingerprint 411/0, ctest 71/71 và 197/0 khóa Rust đều đạt</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Toàn bộ 41 Init của họ MMC3 chuyển sang Rust (31 số iNES + 11 bo chỉ UNIF)</h3>
-          <p>Các mapper 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406 và mười một bo chỉ UNIF (UNLMaliSB, TBROM, TEROM, TFROM, TGROM, TKROM, TLROM, TSROM, TLSROM, TQROM, HKROM) nay đều được máy trạng thái Rust thực thi, tổng cộng 42 mã bo; 196 / 197 / 361 / 366 được đăng ký lần đầu. src/boards/mmc3.cpp thu gọn từ 1655 xuống khoảng 450 dòng, chỉ giữ nhân legacy và phần nối dây bên ngoài 116 / 199; mmc3_variants_carts.h chỉ còn Mapper116Cart / Mapper199Cart.</p>
+          <h3>Tất cả board MMC3 phái sinh bên ngoài chuyển sang Rust; xóa kernel legacy</h3>
+          <p>Cả 27 file board bên ngoài chạy trên máy trạng thái Rust, trong khi mapper 116 giữ triển khai C++ riêng. Kernel MMC3 legacy, các export header cũ và Mapper199Cart không dùng đã bị xóa, số caller G7 bằng 0.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>Khung mapper mở rộng lên bản ABI 5: kế hoạch 32 bước, op kind 16–21, trình xử lý 22–54, ô trạng thái và kênh sự kiện</h3>
-          <p>MAX_PLAN_OPS 16 → 32 (Plan 388 byte); op kind mới 16–21 (SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd); ID trình xử lý 22 (ANull) và 23–54 (trình xử lý ghi/đọc MMC3, bộ thực thi kiểm tra toàn bảng bằng static_assert); MapperInit thêm bảng cells (tối đa 24, tổng 64 byte) và cell cấp tiến trình (mmc3opts / isRevB, dùng chung cùng địa chỉ giữa các lần nạp); MapperSpec tăng lên 52 byte với crc32 / prg_kb / chr_kb / wram_kb / unif_chrram và cờ chip split; FFI mới fceux11_mapper_event (HBlank / PpuChrRead) cùng HookHolder; cơ chế phân phối chuyển sang MapperBoard / Family dựa trên bảng và tách mẫu cầu nối dùng chung mapper_rust_bridge.{h,cpp}; StateCells::add_view tách độ dài đăng ký ra khỏi dung lượng dự trữ, giữ khối EXPR của savestate giống hệt legacy từng byte.</p>
+          <h3>Năng lực runtime của board dùng chung một đường dẫn Rust</h3>
+          <p>Thẻ pin coolboy giữ trạng thái Flash/CFI và bộ đệm lưu, bs4xxxr giữ đăng ký WRAM kép, còn read handler của BMW8544, sự kiện PPU của et-4320 và tham số PRG cơ sở dữ liệu của fk23c được xử lý qua cùng đường dẫn Rust.</p>
         </div>
       </div>
-<div class="wn-cta reveal">
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>Các mỏ neo tương thích và cổng không có sai lệch</h3>
+          <p>Fingerprint bên ngoài 411/0, ctest -LE perf 71/71, mapper crate 197/0, f11qa 184/0 và header giấy phép 680/58; các mỏ neo lưu, phim và video hiện có không thay đổi.</p>
+        </div>
+      </div>
+    <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Xem nhật ký thay đổi đầy đủ →</a>
     </div>
     </div>

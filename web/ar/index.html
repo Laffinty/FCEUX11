@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — محاكي NES/Famicom لنظام Windows · v2.1.4</title>
-<meta name="description" content="FCEUX11 v2.1.4 — محاكي NES/Famicom مبني على FCEUX، مُحسَّن لنظام Windows، مع محاكاة تجريبية لـ Game Boy Advance (GBA). Qt 6.8 + C++20. 12 لغة مع كشف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجة Lua، وظيفات حفظ موثوقة. GBA مفصولة تمامًا عن جانب NES وهي في مرحلة Beta؛ تظل دقة GBA قيد التحسين المستمر وفقًا للاختبارات المادية. ينقل هذا الإصدار عائلة MMC3 (41 Init: 31 رقم iNES و11 لوحة UNIF فقط) إلى Rust ويوسّع إطار المعيّنات إلى مراجعة ABI 5 (خطط 32 خطوة، op kind 16–21، معالجات 22–54، خلايا الحالة وقناة أحداث)؛ 25 مرجعًا ذهبيًا لـ MMC3 ومقارنة البايتات على 175 حالة بلا انحراف، ولا تتأثر ملفات الحفظ والتسجيلات والصورة." />
+<title>FCEUX11 — محاكي NES/Famicom لنظام Windows · v2.1.5</title>
+<meta name="description" content="FCEUX11 v2.1.5 — محاكي NES/Famicom مبني على FCEUX ومُحسّن لنظام Windows، مع دعم تجريبي لمحاكاة Game Boy Advance (GBA). يستخدم Qt 6.8 وC++20، ويدعم 12 لغة واجهة مع اكتشاف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجيات Lua، وحالات حفظ موثوقة. GBA منفصل تماماً عن جانب NES ولا يزال في مرحلة Beta. يكمل هذا الإصدار ترحيل لوحات MMC3 المشتقة الخارجية إلى Rust ويحذف نواة MMC3 القديمة: تعمل ملفات اللوحات الخارجية الـ27 على آلة الحالة Rust، بينما يحتفظ mapper 116 بتطبيقه الخاص بلغة C++ ويصبح عدد مستدعي G7 صفراً. يدعم coolboy حالة Flash/CFI ومخازن الحفظ، ويحتفظ bs4xxxr بتسجيل WRAM المزدوج، وتستخدم معالجات القراءة أثناء التشغيل وأحداث PPU ومعلمات قاعدة البيانات في BMW8544 وet-4320 وfk23c مسار Rust نفسه. البصمة الخارجية 411/0، وctest 71/71، وحزمة mapper 197/0، مع بقاء سلوك الحفظ والأفلام والفيديو الحالي دون تغيير." />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — محاكي NES/Famicom لنظام Windows · v2.1.4" />
-<meta property="og:description" content="FCEUX11 v2.1.4 — محاكي NES/Famicom مبني على FCEUX، مُحسَّن لنظام Windows، مع محاكاة تجريبية لـ Game Boy Advance (GBA). Qt 6.8 + C++20. 12 لغة مع كشف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجة Lua، وظيفات حفظ موثوقة. GBA مفصولة تمامًا عن جانب NES وهي في مرحلة Beta؛ تظل دقة GBA قيد التحسين المستمر وفقًا للاختبارات المادية. ينقل هذا الإصدار عائلة MMC3 (41 Init: 31 رقم iNES و11 لوحة UNIF فقط) إلى Rust ويوسّع إطار المعيّنات إلى مراجعة ABI 5 (خطط 32 خطوة، op kind 16–21، معالجات 22–54، خلايا الحالة وقناة أحداث)؛ 25 مرجعًا ذهبيًا لـ MMC3 ومقارنة البايتات على 175 حالة بلا انحراف، ولا تتأثر ملفات الحفظ والتسجيلات والصورة." />
+<meta property="og:title" content="FCEUX11 — محاكي NES/Famicom لنظام Windows · v2.1.5" />
+<meta property="og:description" content="FCEUX11 v2.1.5 — محاكي NES/Famicom مبني على FCEUX ومُحسّن لنظام Windows، مع دعم تجريبي لمحاكاة Game Boy Advance (GBA). يستخدم Qt 6.8 وC++20، ويدعم 12 لغة واجهة مع اكتشاف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجيات Lua، وحالات حفظ موثوقة. GBA منفصل تماماً عن جانب NES ولا يزال في مرحلة Beta. يكمل هذا الإصدار ترحيل لوحات MMC3 المشتقة الخارجية إلى Rust ويحذف نواة MMC3 القديمة: تعمل ملفات اللوحات الخارجية الـ27 على آلة الحالة Rust، بينما يحتفظ mapper 116 بتطبيقه الخاص بلغة C++ ويصبح عدد مستدعي G7 صفراً. يدعم coolboy حالة Flash/CFI ومخازن الحفظ، ويحتفظ bs4xxxr بتسجيل WRAM المزدوج، وتستخدم معالجات القراءة أثناء التشغيل وأحداث PPU ومعلمات قاعدة البيانات في BMW8544 وet-4320 وfk23c مسار Rust نفسه. البصمة الخارجية 411/0، وctest 71/71، وحزمة mapper 197/0، مع بقاء سلوك الحفظ والأفلام والفيديو الحالي دون تغيير." />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/ar/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="ar_SA" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — محاكي NES/Famicom لنظام Windows · v2.1.4" />
-<meta name="twitter:description" content="FCEUX11 v2.1.4 — محاكي NES/Famicom مبني على FCEUX، مُحسَّن لنظام Windows، مع محاكاة تجريبية لـ Game Boy Advance (GBA). Qt 6.8 + C++20. 12 لغة مع كشف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجة Lua، وظيفات حفظ موثوقة. GBA مفصولة تمامًا عن جانب NES وهي في مرحلة Beta؛ تظل دقة GBA قيد التحسين المستمر وفقًا للاختبارات المادية. ينقل هذا الإصدار عائلة MMC3 (41 Init: 31 رقم iNES و11 لوحة UNIF فقط) إلى Rust ويوسّع إطار المعيّنات إلى مراجعة ABI 5 (خطط 32 خطوة، op kind 16–21، معالجات 22–54، خلايا الحالة وقناة أحداث)؛ 25 مرجعًا ذهبيًا لـ MMC3 ومقارنة البايتات على 175 حالة بلا انحراف، ولا تتأثر ملفات الحفظ والتسجيلات والصورة." />
+<meta name="twitter:title" content="FCEUX11 — محاكي NES/Famicom لنظام Windows · v2.1.5" />
+<meta name="twitter:description" content="FCEUX11 v2.1.5 — محاكي NES/Famicom مبني على FCEUX ومُحسّن لنظام Windows، مع دعم تجريبي لمحاكاة Game Boy Advance (GBA). يستخدم Qt 6.8 وC++20، ويدعم 12 لغة واجهة مع اكتشاف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجيات Lua، وحالات حفظ موثوقة. GBA منفصل تماماً عن جانب NES ولا يزال في مرحلة Beta. يكمل هذا الإصدار ترحيل لوحات MMC3 المشتقة الخارجية إلى Rust ويحذف نواة MMC3 القديمة: تعمل ملفات اللوحات الخارجية الـ27 على آلة الحالة Rust، بينما يحتفظ mapper 116 بتطبيقه الخاص بلغة C++ ويصبح عدد مستدعي G7 صفراً. يدعم coolboy حالة Flash/CFI ومخازن الحفظ، ويحتفظ bs4xxxr بتسجيل WRAM المزدوج، وتستخدم معالجات القراءة أثناء التشغيل وأحداث PPU ومعلمات قاعدة البيانات في BMW8544 وet-4320 وfk23c مسار Rust نفسه. البصمة الخارجية 411/0، وctest 71/71، وحزمة mapper 197/0، مع بقاء سلوك الحفظ والأفلام والفيديو الحالي دون تغيير." />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.4 — محاكي NES/Famicom مبني على FCEUX، مُحسَّن لنظام Windows، مع محاكاة تجريبية لـ Game Boy Advance (GBA). Qt 6.8 + C++20. 12 لغة مع كشف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجة Lua، وظيفات حفظ موثوقة. GBA مفصولة تمامًا عن جانب NES وهي في مرحلة Beta؛ تظل دقة GBA قيد التحسين المستمر وفقًا للاختبارات المادية. ينقل هذا الإصدار عائلة MMC3 (41 Init: 31 رقم iNES و11 لوحة UNIF فقط) إلى Rust ويوسّع إطار المعيّنات إلى مراجعة ABI 5 (خطط 32 خطوة، op kind 16–21، معالجات 22–54، خلايا الحالة وقناة أحداث)؛ 25 مرجعًا ذهبيًا لـ MMC3 ومقارنة البايتات على 175 حالة بلا انحراف، ولا تتأثر ملفات الحفظ والتسجيلات والصورة.",
-  "softwareVersion":"2.1.4",
+  "description":"FCEUX11 v2.1.5 — محاكي NES/Famicom مبني على FCEUX ومُحسّن لنظام Windows، مع دعم تجريبي لمحاكاة Game Boy Advance (GBA). يستخدم Qt 6.8 وC++20، ويدعم 12 لغة واجهة مع اكتشاف تلقائي، وأدوات تصحيح، ومحرر TAS، وبرمجيات Lua، وحالات حفظ موثوقة. GBA منفصل تماماً عن جانب NES ولا يزال في مرحلة Beta. يكمل هذا الإصدار ترحيل لوحات MMC3 المشتقة الخارجية إلى Rust ويحذف نواة MMC3 القديمة: تعمل ملفات اللوحات الخارجية الـ27 على آلة الحالة Rust، بينما يحتفظ mapper 116 بتطبيقه الخاص بلغة C++ ويصبح عدد مستدعي G7 صفراً. يدعم coolboy حالة Flash/CFI ومخازن الحفظ، ويحتفظ bs4xxxr بتسجيل WRAM المزدوج، وتستخدم معالجات القراءة أثناء التشغيل وأحداث PPU ومعلمات قاعدة البيانات في BMW8544 وet-4320 وfk23c مسار Rust نفسه. البصمة الخارجية 411/0، وctest 71/71، وحزمة mapper 197/0، مع بقاء سلوك الحفظ والأفلام والفيديو الحالي دون تغيير.",
+  "softwareVersion":"2.1.5",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/ar/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.5</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">محاكي NES/Famicom مبني على FCEUX، مُحسَّن لنظام Windows</span><br>دقة أساسية، تجربة حديثة أصيلة، 12 لغة للواجهة.</p>
     <div class="cta reveal">
@@ -208,25 +208,32 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">ما الجديد</div>
-      <h2>v2.1.4</h2>
-      <div class="sub">2026-12-21 · جميع Init الـ41 لعائلة MMC3 تنتقل إلى Rust وإطار المعيّنات يبلغ مراجعة ABI 5؛ 25 مرجعًا ذهبيًا لـ MMC3 ومقارنة البايتات على 175 حالة بلا انحراف، وملفات الحفظ والتسجيلات والصورة دون تأثر</div>
+      <h2>v2.1.5</h2>
+      <div class="sub">2026-12-25 · اكتمل ترحيل لوحات MMC3 المشتقة الخارجية إلى Rust وحُذفت نواة MMC3 القديمة؛ مستدعو G7 صفر، والبصمة 411/0، وctest 71/71، واختبارات قفل Rust 197/0 ناجحة</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>جميع Init الـ41 لعائلة MMC3 تنتقل إلى Rust (31 رقم iNES + 11 لوحة UNIF فقط)</h3>
-          <p>المعيّنات 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406 واللوحات الإحدى عشرة الخاصة بـ UNIF فقط (UNLMaliSB وTBROM وTEROM وTFROM وTGROM وTKROM وTLROM وTSROM وTLSROM وTQROM وHKROM) تُنفَّذ الآن بآلة الحالة Rust، بإجمالي 42 رمز لوحة؛ و196 / 197 / 361 / 366 تُسجَّل لأول مرة. تقلّص src/boards/mmc3.cpp من 1655 سطرًا إلى نحو 450 سطرًا ولم يبقَ فيه سوى نواة legacy وتوصيلات 116 / 199 الخارجية؛ ولم يبقَ في mmc3_variants_carts.h سوى Mapper116Cart / Mapper199Cart.</p>
+          <h3>انتقلت جميع لوحات MMC3 المشتقة الخارجية إلى Rust وحُذفت النواة القديمة</h3>
+          <p>تعمل ملفات اللوحات الخارجية الـ27 على آلة الحالة Rust، بينما يحتفظ mapper 116 بتطبيقه الخاص بلغة C++. حُذفت نواة MMC3 القديمة وتصديرات الترويسات القديمة وMapper199Cart غير المستخدم، وأصبح عدد مستدعي G7 صفراً.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>توسيع إطار المعيّنات إلى مراجعة ABI 5: خطط من 32 خطوة، op kind 16–21، معالجات 22–54، خلايا الحالة وقناة أحداث</h3>
-          <p>MAX_PLAN_OPS 16 → 32 (Plan بحجم 388 بايت)؛ أنواع op kind جديدة 16–21 (SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd)؛ معرّفات المعالجات 22 (ANull) و23–54 (معالجات كتابة/قراءة MMC3، وجدول static_assert الكامل في المُنفِّذ)؛ يضيف MapperInit جدول cells (بحد أقصى 24، بطول إجمالي 64 بايت) وخلايا على مستوى العملية (mmc3opts / isRevB تُشارَك على العنوان نفسه بين عمليات التحميل)؛ كبر MapperSpec إلى 52 بايت مع crc32 / prg_kb / chr_kb / wram_kb / unif_chrram وأعلام شرائح split؛ واجهة FFI جديدة fceux11_mapper_event (HBlank / PpuChrRead) مع HookHolder؛ صار التوزيع MapperBoard / Family مدفوعًا بجدول واستُخرج قالب الجسر المشترك mapper_rust_bridge.{h,cpp}؛ يفصل StateCells::add_view بين الطول المسجَّل للخارج والسعة الاحتياطية بحيث يبقى طول كتلة EXPR في savestate مطابقًا لـ legacy بايتًا ببايت.</p>
+          <h3>تتشارك قدرات التشغيل للوحات مسار Rust واحداً</h3>
+          <p>تحتفظ بطاقات coolboy المزودة ببطارية بحالة Flash/CFI ومخازن الحفظ، ويحتفظ bs4xxxr بتسجيل WRAM المزدوج، وتُعالج معالجات القراءة في BMW8544 وأحداث PPU في et-4320 ومعلمات PRG لقاعدة بيانات fk23c عبر مسار Rust نفسه.</p>
         </div>
       </div>
-<div class="wn-cta reveal">
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>لا يوجد انحراف في مرتكزات التوافق والبوابات</h3>
+          <p>البصمة الخارجية 411/0، وctest -LE perf 71/71، وحزمة mapper 197/0، وf11qa 184/0، وترويسات الترخيص 680/58؛ تبقى مرتكزات الحفظ والأفلام والفيديو الحالية دون تغيير.</p>
+        </div>
+      </div>
+    <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">عرض سجل التغييرات الكامل →</a>
     </div>
     </div>

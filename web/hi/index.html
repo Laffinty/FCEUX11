@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — Windows के लिए NES/Famicom एम्युलेटर · v2.1.4</title>
-<meta name="description" content="FCEUX11 v2.1.4 — FCEUX आधारित NES/Famicom एम्युलेटर, Windows के लिए अनुकूलित, अब प्रायोगिक Game Boy Advance (GBA) एम्युलेशन के साथ। Qt 6.8 + C++20. 12 भाषाएँ स्वतः पहचान, डीबग टूल, TAS एडिटर, Lua स्क्रिप्टिंग और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है; GBA की सटीकता हार्डवेयर परीक्षणों के आधार पर निरंतर सुधारी जा रही है। यह संस्करण MMC3 परिवार (41 Init: 31 iNES नंबर और 11 केवल-UNIF बोर्ड) को Rust में स्थानांतरित करता है और मैपर फ़्रेमवर्क को ABI संशोधन 5 (32-चरणीय योजनाएँ, op kind 16–21, हैंडलर 22–54, स्टेट सेल और इवेंट चैनल) तक विस्तारित करता है; 25 MMC3 गोल्डन और 175 मामलों की बाइट-दर-बाइट तुलना में शून्य विचलन है, तथा सेव, रिकॉर्डिंग और चित्र प्रभावित नहीं होते।" />
+<title>FCEUX11 — Windows के लिए NES/Famicom एम्युलेटर · v2.1.5</title>
+<meta name="description" content="FCEUX11 v2.1.5 — FCEUX पर आधारित और Windows के लिए अनुकूलित NES/Famicom एमुलेटर, अब प्रायोगिक Game Boy Advance (GBA) एमुलेशन के साथ। Qt 6.8 + C++20, 12 इंटरफ़ेस भाषाएँ स्वचालित पहचान, डीबगिंग टूल, TAS संपादक, Lua स्क्रिप्ट और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है। यह रिलीज़ बाहरी MMC3-व्युत्पन्न बोर्डों का Rust में प्रवास पूरा करती है और legacy MMC3 कर्नेल हटाती है: सभी 27 बाहरी बोर्ड फ़ाइलें Rust स्टेट मशीन पर चलती हैं, mapper 116 अपना C++ कार्यान्वयन रखता है और G7 कॉलर शून्य हैं। coolboy का Flash/CFI, bs4xxxr का दोहरा WRAM तथा BMW8544, et-4320 और fk23c के रनटाइम रीड हैंडलर, PPU इवेंट और डेटाबेस पैरामीटर एक ही Rust पथ का उपयोग करते हैं। बाहरी फ़िंगरप्रिंट 411/0, ctest 71/71 और mapper crate 197/0 है; मौजूदा सेव, मूवी और वीडियो व्यवहार अपरिवर्तित है।" />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — Windows के लिए NES/Famicom एम्युलेटर · v2.1.4" />
-<meta property="og:description" content="FCEUX11 v2.1.4 — FCEUX आधारित NES/Famicom एम्युलेटर, Windows के लिए अनुकूलित, अब प्रायोगिक Game Boy Advance (GBA) एम्युलेशन के साथ। Qt 6.8 + C++20. 12 भाषाएँ स्वतः पहचान, डीबग टूल, TAS एडिटर, Lua स्क्रिप्टिंग और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है; GBA की सटीकता हार्डवेयर परीक्षणों के आधार पर निरंतर सुधारी जा रही है। यह संस्करण MMC3 परिवार (41 Init: 31 iNES नंबर और 11 केवल-UNIF बोर्ड) को Rust में स्थानांतरित करता है और मैपर फ़्रेमवर्क को ABI संशोधन 5 (32-चरणीय योजनाएँ, op kind 16–21, हैंडलर 22–54, स्टेट सेल और इवेंट चैनल) तक विस्तारित करता है; 25 MMC3 गोल्डन और 175 मामलों की बाइट-दर-बाइट तुलना में शून्य विचलन है, तथा सेव, रिकॉर्डिंग और चित्र प्रभावित नहीं होते।" />
+<meta property="og:title" content="FCEUX11 — Windows के लिए NES/Famicom एम्युलेटर · v2.1.5" />
+<meta property="og:description" content="FCEUX11 v2.1.5 — FCEUX पर आधारित और Windows के लिए अनुकूलित NES/Famicom एमुलेटर, अब प्रायोगिक Game Boy Advance (GBA) एमुलेशन के साथ। Qt 6.8 + C++20, 12 इंटरफ़ेस भाषाएँ स्वचालित पहचान, डीबगिंग टूल, TAS संपादक, Lua स्क्रिप्ट और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है। यह रिलीज़ बाहरी MMC3-व्युत्पन्न बोर्डों का Rust में प्रवास पूरा करती है और legacy MMC3 कर्नेल हटाती है: सभी 27 बाहरी बोर्ड फ़ाइलें Rust स्टेट मशीन पर चलती हैं, mapper 116 अपना C++ कार्यान्वयन रखता है और G7 कॉलर शून्य हैं। coolboy का Flash/CFI, bs4xxxr का दोहरा WRAM तथा BMW8544, et-4320 और fk23c के रनटाइम रीड हैंडलर, PPU इवेंट और डेटाबेस पैरामीटर एक ही Rust पथ का उपयोग करते हैं। बाहरी फ़िंगरप्रिंट 411/0, ctest 71/71 और mapper crate 197/0 है; मौजूदा सेव, मूवी और वीडियो व्यवहार अपरिवर्तित है।" />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/hi/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="hi_IN" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — Windows के लिए NES/Famicom एम्युलेटर · v2.1.4" />
-<meta name="twitter:description" content="FCEUX11 v2.1.4 — FCEUX आधारित NES/Famicom एम्युलेटर, Windows के लिए अनुकूलित, अब प्रायोगिक Game Boy Advance (GBA) एम्युलेशन के साथ। Qt 6.8 + C++20. 12 भाषाएँ स्वतः पहचान, डीबग टूल, TAS एडिटर, Lua स्क्रिप्टिंग और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है; GBA की सटीकता हार्डवेयर परीक्षणों के आधार पर निरंतर सुधारी जा रही है। यह संस्करण MMC3 परिवार (41 Init: 31 iNES नंबर और 11 केवल-UNIF बोर्ड) को Rust में स्थानांतरित करता है और मैपर फ़्रेमवर्क को ABI संशोधन 5 (32-चरणीय योजनाएँ, op kind 16–21, हैंडलर 22–54, स्टेट सेल और इवेंट चैनल) तक विस्तारित करता है; 25 MMC3 गोल्डन और 175 मामलों की बाइट-दर-बाइट तुलना में शून्य विचलन है, तथा सेव, रिकॉर्डिंग और चित्र प्रभावित नहीं होते।" />
+<meta name="twitter:title" content="FCEUX11 — Windows के लिए NES/Famicom एम्युलेटर · v2.1.5" />
+<meta name="twitter:description" content="FCEUX11 v2.1.5 — FCEUX पर आधारित और Windows के लिए अनुकूलित NES/Famicom एमुलेटर, अब प्रायोगिक Game Boy Advance (GBA) एमुलेशन के साथ। Qt 6.8 + C++20, 12 इंटरफ़ेस भाषाएँ स्वचालित पहचान, डीबगिंग टूल, TAS संपादक, Lua स्क्रिप्ट और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है। यह रिलीज़ बाहरी MMC3-व्युत्पन्न बोर्डों का Rust में प्रवास पूरा करती है और legacy MMC3 कर्नेल हटाती है: सभी 27 बाहरी बोर्ड फ़ाइलें Rust स्टेट मशीन पर चलती हैं, mapper 116 अपना C++ कार्यान्वयन रखता है और G7 कॉलर शून्य हैं। coolboy का Flash/CFI, bs4xxxr का दोहरा WRAM तथा BMW8544, et-4320 और fk23c के रनटाइम रीड हैंडलर, PPU इवेंट और डेटाबेस पैरामीटर एक ही Rust पथ का उपयोग करते हैं। बाहरी फ़िंगरप्रिंट 411/0, ctest 71/71 और mapper crate 197/0 है; मौजूदा सेव, मूवी और वीडियो व्यवहार अपरिवर्तित है।" />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.4 — FCEUX आधारित NES/Famicom एम्युलेटर, Windows के लिए अनुकूलित, अब प्रायोगिक Game Boy Advance (GBA) एम्युलेशन के साथ। Qt 6.8 + C++20. 12 भाषाएँ स्वतः पहचान, डीबग टूल, TAS एडिटर, Lua स्क्रिप्टिंग और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है; GBA की सटीकता हार्डवेयर परीक्षणों के आधार पर निरंतर सुधारी जा रही है। यह संस्करण MMC3 परिवार (41 Init: 31 iNES नंबर और 11 केवल-UNIF बोर्ड) को Rust में स्थानांतरित करता है और मैपर फ़्रेमवर्क को ABI संशोधन 5 (32-चरणीय योजनाएँ, op kind 16–21, हैंडलर 22–54, स्टेट सेल और इवेंट चैनल) तक विस्तारित करता है; 25 MMC3 गोल्डन और 175 मामलों की बाइट-दर-बाइट तुलना में शून्य विचलन है, तथा सेव, रिकॉर्डिंग और चित्र प्रभावित नहीं होते।",
-  "softwareVersion":"2.1.4",
+  "description":"FCEUX11 v2.1.5 — FCEUX पर आधारित और Windows के लिए अनुकूलित NES/Famicom एमुलेटर, अब प्रायोगिक Game Boy Advance (GBA) एमुलेशन के साथ। Qt 6.8 + C++20, 12 इंटरफ़ेस भाषाएँ स्वचालित पहचान, डीबगिंग टूल, TAS संपादक, Lua स्क्रिप्ट और भरोसेमंद सेव स्टेट। GBA NES पक्ष से पूरी तरह अलग है और अभी Beta चरण में है। यह रिलीज़ बाहरी MMC3-व्युत्पन्न बोर्डों का Rust में प्रवास पूरा करती है और legacy MMC3 कर्नेल हटाती है: सभी 27 बाहरी बोर्ड फ़ाइलें Rust स्टेट मशीन पर चलती हैं, mapper 116 अपना C++ कार्यान्वयन रखता है और G7 कॉलर शून्य हैं। coolboy का Flash/CFI, bs4xxxr का दोहरा WRAM तथा BMW8544, et-4320 और fk23c के रनटाइम रीड हैंडलर, PPU इवेंट और डेटाबेस पैरामीटर एक ही Rust पथ का उपयोग करते हैं। बाहरी फ़िंगरप्रिंट 411/0, ctest 71/71 और mapper crate 197/0 है; मौजूदा सेव, मूवी और वीडियो व्यवहार अपरिवर्तित है।",
+  "softwareVersion":"2.1.5",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/hi/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.5</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">FCEUX आधारित NES/Famicom एम्युलेटर, Windows के लिए अनुकूलित</span><br>मूल सटीकता, आधुनिक नेटिव अनुभव, 12 UI भाषाएँ.</p>
     <div class="cta reveal">
@@ -208,25 +208,32 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">नया क्या है</div>
-      <h2>v2.1.4</h2>
-      <div class="sub">2026-12-21 · MMC3 परिवार के सभी 41 Init Rust में स्थानांतरित और मैपर फ़्रेमवर्क ABI संशोधन 5 पर; 25 MMC3 गोल्डन व 175 मामलों की बाइट तुलना में शून्य विचलन, सेव, रिकॉर्डिंग और चित्र अप्रभावित</div>
+      <h2>v2.1.5</h2>
+      <div class="sub">2026-12-25 · बाहरी MMC3-व्युत्पन्न बोर्ड Rust में चले गए और legacy MMC3 कर्नेल हटाया गया; G7 कॉलर शून्य, फ़िंगरप्रिंट 411/0, ctest 71/71 और 197/0 Rust लॉक परीक्षण हरे</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>MMC3 परिवार के सभी 41 Init Rust में (31 iNES नंबर + 11 केवल-UNIF बोर्ड)</h3>
-          <p>मैपर 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406 और ग्यारह केवल-UNIF बोर्ड (UNLMaliSB, TBROM, TEROM, TFROM, TGROM, TKROM, TLROM, TSROM, TLSROM, TQROM, HKROM) अब सभी Rust स्टेट मशीन द्वारा लागू हैं, कुल 42 बोर्ड कोड; 196 / 197 / 361 / 366 पहली बार पंजीकृत हैं। src/boards/mmc3.cpp 1655 पंक्तियों से घटकर लगभग 450 पंक्तियाँ रह गया है और केवल legacy कर्नेल तथा बाहरी 116 / 199 वायरिंग रखता है; mmc3_variants_carts.h में केवल Mapper116Cart / Mapper199Cart हैं।</p>
+          <h3>सभी बाहरी MMC3-व्युत्पन्न बोर्ड Rust में चले गए; legacy कर्नेल हटाया गया</h3>
+          <p>सभी 27 बाहरी बोर्ड फ़ाइलें Rust स्टेट मशीन पर चलती हैं, जबकि mapper 116 अपना C++ कार्यान्वयन रखता है। legacy MMC3 कर्नेल, पुराने header exports और अप्रयुक्त Mapper199Cart हटा दिए गए हैं और G7 कॉलर शून्य हैं।</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>मैपर फ़्रेमवर्क ABI संशोधन 5 तक विस्तारित: 32-चरणीय योजनाएँ, op kind 16–21, हैंडलर 22–54, स्टेट सेल और इवेंट चैनल</h3>
-          <p>MAX_PLAN_OPS 16 → 32 (Plan 388 बाइट); नए op kind 16–21 (SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd); हैंडलर ID 22 (ANull) और 23–54 (MMC3 राइट/रीड हैंडलर, निष्पादक में पूर्ण static_assert तालिका); MapperInit में cells तालिका (अधिकतम 24, कुल 64 बाइट) और प्रोसेस-स्तरीय cell (mmc3opts / isRevB, लोड के बीच समान पता साझा) जोड़े गए; MapperSpec 52 बाइट तक बढ़ा, crc32 / prg_kb / chr_kb / wram_kb / unif_chrram और split चिप फ़्लैग के साथ; नया FFI fceux11_mapper_event (HBlank / PpuChrRead) और HookHolder; डिस्पैच तालिका-आधारित MapperBoard / Family बन गया और साझा ब्रिज टेम्पलेट mapper_rust_bridge.{h,cpp} अलग किया गया; StateCells::add_view 'बाहरी पंजीकृत लंबाई' और 'बैकिंग क्षमता' को अलग करता है, जिससे EXPR सेवस्टेट खंड legacy के समान बाइट-दर-बाइट रहता है।</p>
+          <h3>बोर्ड की रनटाइम क्षमताएँ एक ही Rust पथ का उपयोग करती हैं</h3>
+          <p>coolboy बैटरी कार्ट Flash/CFI स्थिति और सेव बफ़र रखते हैं, bs4xxxr दोहरा WRAM पंजीकरण रखता है, और BMW8544 read handler, et-4320 PPU इवेंट तथा fk23c डेटाबेस PRG पैरामीटर उसी Rust पथ से संभाले जाते हैं।</p>
         </div>
       </div>
-<div class="wn-cta reveal">
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>संगतता एंकर और गेट में कोई drift नहीं</h3>
+          <p>बाहरी फ़िंगरप्रिंट 411/0, ctest -LE perf 71/71, mapper crate 197/0, f11qa 184/0 और लाइसेंस हेडर 680/58; मौजूदा सेव, मूवी और वीडियो एंकर अपरिवर्तित हैं।</p>
+        </div>
+      </div>
+    <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">पूरी बदलाव सूची देखें →</a>
     </div>
     </div>

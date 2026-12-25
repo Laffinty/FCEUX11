@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.4</title>
-<meta name="description" content="FCEUX11 v2.1.4 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้ย้ายตระกูล MMC3 (41 Init: 31 หมายเลข iNES และ 11 บอร์ด UNIF เท่านั้น) ไป Rust และขยายเฟรมเวิร์ก mapper ถึง ABI รุ่น 5 (แผน 32 ขั้น, op kind 16–21, ตัวจัดการ 22–54, เซลล์สถานะและช่องเหตุการณ์) 25 โกลเดน MMC3 และการเทียบไบต์ 175 เคสไม่มีการคลาดเคลื่อน บันทึก การบันทึกภาพ และภาพไม่ได้รับผลกระทบ" />
+<title>FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.5</title>
+<meta name="description" content="FCEUX11 v2.1.5 — อีมูเลเตอร์ NES/Famicom ที่พัฒนาต่อจาก FCEUX และปรับแต่งสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง ใช้ Qt 6.8 + C++20 รองรับ 12 ภาษาโดยตรวจจับอัตโนมัติ มีเครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และสถานะบันทึกที่เสถียร GBA แยกจากฝั่ง NES อย่างสมบูรณ์และยังอยู่ในระยะ Beta รุ่นนี้ย้ายบอร์ด MMC3 ที่แตกแขนงภายนอกทั้งหมดไปยัง Rust และลบเคอร์เนล MMC3 แบบ legacy: ไฟล์บอร์ดภายนอกทั้ง 27 ไฟล์ทำงานบนเครื่องสถานะ Rust ส่วน mapper 116 ยังคงการทำงานด้วย C++ ของตนเอง และจำนวนผู้เรียก G7 เป็นศูนย์ Flash/CFI ของ coolboy WRAM สองชุดของ bs4xxxr รวมถึง read handler ขณะทำงาน เหตุการณ์ PPU และพารามิเตอร์ฐานข้อมูลของ BMW8544, et-4320 และ fk23c ใช้เส้นทาง Rust เดียวกัน ลายนิ้วมือภายนอกคือ 411/0 ctest 71/71 และ mapper crate 197/0 พฤติกรรมของไฟล์บันทึก ภาพยนตร์ และวิดีโอเดิมไม่เปลี่ยนแปลง" />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.4" />
-<meta property="og:description" content="FCEUX11 v2.1.4 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้ย้ายตระกูล MMC3 (41 Init: 31 หมายเลข iNES และ 11 บอร์ด UNIF เท่านั้น) ไป Rust และขยายเฟรมเวิร์ก mapper ถึง ABI รุ่น 5 (แผน 32 ขั้น, op kind 16–21, ตัวจัดการ 22–54, เซลล์สถานะและช่องเหตุการณ์) 25 โกลเดน MMC3 และการเทียบไบต์ 175 เคสไม่มีการคลาดเคลื่อน บันทึก การบันทึกภาพ และภาพไม่ได้รับผลกระทบ" />
+<meta property="og:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.5" />
+<meta property="og:description" content="FCEUX11 v2.1.5 — อีมูเลเตอร์ NES/Famicom ที่พัฒนาต่อจาก FCEUX และปรับแต่งสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง ใช้ Qt 6.8 + C++20 รองรับ 12 ภาษาโดยตรวจจับอัตโนมัติ มีเครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และสถานะบันทึกที่เสถียร GBA แยกจากฝั่ง NES อย่างสมบูรณ์และยังอยู่ในระยะ Beta รุ่นนี้ย้ายบอร์ด MMC3 ที่แตกแขนงภายนอกทั้งหมดไปยัง Rust และลบเคอร์เนล MMC3 แบบ legacy: ไฟล์บอร์ดภายนอกทั้ง 27 ไฟล์ทำงานบนเครื่องสถานะ Rust ส่วน mapper 116 ยังคงการทำงานด้วย C++ ของตนเอง และจำนวนผู้เรียก G7 เป็นศูนย์ Flash/CFI ของ coolboy WRAM สองชุดของ bs4xxxr รวมถึง read handler ขณะทำงาน เหตุการณ์ PPU และพารามิเตอร์ฐานข้อมูลของ BMW8544, et-4320 และ fk23c ใช้เส้นทาง Rust เดียวกัน ลายนิ้วมือภายนอกคือ 411/0 ctest 71/71 และ mapper crate 197/0 พฤติกรรมของไฟล์บันทึก ภาพยนตร์ และวิดีโอเดิมไม่เปลี่ยนแปลง" />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/th/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="th_TH" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.4" />
-<meta name="twitter:description" content="FCEUX11 v2.1.4 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้ย้ายตระกูล MMC3 (41 Init: 31 หมายเลข iNES และ 11 บอร์ด UNIF เท่านั้น) ไป Rust และขยายเฟรมเวิร์ก mapper ถึง ABI รุ่น 5 (แผน 32 ขั้น, op kind 16–21, ตัวจัดการ 22–54, เซลล์สถานะและช่องเหตุการณ์) 25 โกลเดน MMC3 และการเทียบไบต์ 175 เคสไม่มีการคลาดเคลื่อน บันทึก การบันทึกภาพ และภาพไม่ได้รับผลกระทบ" />
+<meta name="twitter:title" content="FCEUX11 — โปรแกรมจำลอง NES/Famicom สำหรับ Windows · v2.1.5" />
+<meta name="twitter:description" content="FCEUX11 v2.1.5 — อีมูเลเตอร์ NES/Famicom ที่พัฒนาต่อจาก FCEUX และปรับแต่งสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง ใช้ Qt 6.8 + C++20 รองรับ 12 ภาษาโดยตรวจจับอัตโนมัติ มีเครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และสถานะบันทึกที่เสถียร GBA แยกจากฝั่ง NES อย่างสมบูรณ์และยังอยู่ในระยะ Beta รุ่นนี้ย้ายบอร์ด MMC3 ที่แตกแขนงภายนอกทั้งหมดไปยัง Rust และลบเคอร์เนล MMC3 แบบ legacy: ไฟล์บอร์ดภายนอกทั้ง 27 ไฟล์ทำงานบนเครื่องสถานะ Rust ส่วน mapper 116 ยังคงการทำงานด้วย C++ ของตนเอง และจำนวนผู้เรียก G7 เป็นศูนย์ Flash/CFI ของ coolboy WRAM สองชุดของ bs4xxxr รวมถึง read handler ขณะทำงาน เหตุการณ์ PPU และพารามิเตอร์ฐานข้อมูลของ BMW8544, et-4320 และ fk23c ใช้เส้นทาง Rust เดียวกัน ลายนิ้วมือภายนอกคือ 411/0 ctest 71/71 และ mapper crate 197/0 พฤติกรรมของไฟล์บันทึก ภาพยนตร์ และวิดีโอเดิมไม่เปลี่ยนแปลง" />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.4 — โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง Qt 6.8 + C++20 รองรับ 12 ภาษาพร้อมตรวจจับอัตโนมัติ เครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และระบบบันทึกที่เชื่อถือได้ GBA แยกส่วนจากฝั่ง NES อย่างสมบูรณ์และอยู่ในระดับ Beta ความแม่นยำของ GBA ยังคงได้รับการปรับปรุงอย่างต่อเนื่องตามการทดสอบฮาร์ดแวร์ เวอร์ชันนี้ย้ายตระกูล MMC3 (41 Init: 31 หมายเลข iNES และ 11 บอร์ด UNIF เท่านั้น) ไป Rust และขยายเฟรมเวิร์ก mapper ถึง ABI รุ่น 5 (แผน 32 ขั้น, op kind 16–21, ตัวจัดการ 22–54, เซลล์สถานะและช่องเหตุการณ์) 25 โกลเดน MMC3 และการเทียบไบต์ 175 เคสไม่มีการคลาดเคลื่อน บันทึก การบันทึกภาพ และภาพไม่ได้รับผลกระทบ",
-  "softwareVersion":"2.1.4",
+  "description":"FCEUX11 v2.1.5 — อีมูเลเตอร์ NES/Famicom ที่พัฒนาต่อจาก FCEUX และปรับแต่งสำหรับ Windows พร้อมการจำลอง Game Boy Advance (GBA) แบบทดลอง ใช้ Qt 6.8 + C++20 รองรับ 12 ภาษาโดยตรวจจับอัตโนมัติ มีเครื่องมือดีบัก ตัวแก้ไข TAS สคริปต์ Lua และสถานะบันทึกที่เสถียร GBA แยกจากฝั่ง NES อย่างสมบูรณ์และยังอยู่ในระยะ Beta รุ่นนี้ย้ายบอร์ด MMC3 ที่แตกแขนงภายนอกทั้งหมดไปยัง Rust และลบเคอร์เนล MMC3 แบบ legacy: ไฟล์บอร์ดภายนอกทั้ง 27 ไฟล์ทำงานบนเครื่องสถานะ Rust ส่วน mapper 116 ยังคงการทำงานด้วย C++ ของตนเอง และจำนวนผู้เรียก G7 เป็นศูนย์ Flash/CFI ของ coolboy WRAM สองชุดของ bs4xxxr รวมถึง read handler ขณะทำงาน เหตุการณ์ PPU และพารามิเตอร์ฐานข้อมูลของ BMW8544, et-4320 และ fk23c ใช้เส้นทาง Rust เดียวกัน ลายนิ้วมือภายนอกคือ 411/0 ctest 71/71 และ mapper crate 197/0 พฤติกรรมของไฟล์บันทึก ภาพยนตร์ และวิดีโอเดิมไม่เปลี่ยนแปลง",
+  "softwareVersion":"2.1.5",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/th/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.5</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">โปรแกรมจำลอง NES/Famicom บนพื้นฐาน FCEUX เพิ่มประสิทธิภาพสำหรับ Windows</span><br>ความแม่นยำดั้งเดิม ประสบการณ์เนทีฟยุคใหม่ รองรับ 12 ภาษา.</p>
     <div class="cta reveal">
@@ -208,25 +208,32 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">มีอะไรใหม่</div>
-      <h2>v2.1.4</h2>
-      <div class="sub">2026-12-21 · Init ทั้ง 41 ของตระกูล MMC3 ย้ายไป Rust ทั้งหมด และเฟรมเวิร์ก mapper ถึง ABI รุ่น 5; 25 โกลเดน MMC3 และการเทียบไบต์ 175 เคสไม่คลาดเคลื่อน บันทึก การบันทึกภาพ และภาพไม่ได้รับผลกระทบ</div>
+      <h2>v2.1.5</h2>
+      <div class="sub">2026-12-25 · บอร์ด MMC3 ที่แตกแขนงภายนอกย้ายไปยัง Rust และลบเคอร์เนล MMC3 แบบ legacy; ผู้เรียก G7 เป็นศูนย์ ลายนิ้วมือ 411/0, ctest 71/71 และการทดสอบล็อก Rust 197/0 ผ่านทั้งหมด</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>Init ทั้ง 41 ของตระกูล MMC3 ย้ายไป Rust ทั้งหมด (31 หมายเลข iNES + 11 บอร์ด UNIF เท่านั้น)</h3>
-          <p>mapper 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406 และบอร์ด UNIF เท่านั้น 11 ตัว (UNLMaliSB, TBROM, TEROM, TFROM, TGROM, TKROM, TLROM, TSROM, TLSROM, TQROM, HKROM) ถูกนำไปใช้ในเครื่องสถานะ Rust แล้ว รวมเป็น 42 รหัสบอร์ด; 196 / 197 / 361 / 366 ลงทะเบียนเป็นครั้งแรก src/boards/mmc3.cpp หดจาก 1655 เหลือประมาณ 450 บรรทัด เหลือเพียงคอร์ legacy และการต่อสายภายนอก 116 / 199; mmc3_variants_carts.h เหลือเพียง Mapper116Cart / Mapper199Cart</p>
+          <h3>บอร์ด MMC3 ที่แตกแขนงภายนอกทั้งหมดย้ายไปยัง Rust และลบเคอร์เนล legacy</h3>
+          <p>ไฟล์บอร์ดภายนอกทั้ง 27 ไฟล์ทำงานบนเครื่องสถานะ Rust ส่วน mapper 116 ยังคงการทำงานด้วย C++ ของตนเอง เคอร์เนล MMC3 แบบ legacy การส่งออกจาก header เดิม และ Mapper199Cart ที่ไม่ได้ใช้ถูกลบแล้ว และจำนวนผู้เรียก G7 เป็นศูนย์</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>เฟรมเวิร์ก mapper ขยายถึง ABI รุ่น 5: แผน 32 ขั้น, op kind 16–21, ตัวจัดการ 22–54, เซลล์สถานะและช่องเหตุการณ์</h3>
-          <p>MAX_PLAN_OPS 16 → 32 (Plan 388 ไบต์); op kind ใหม่ 16–21 (SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd); ID ตัวจัดการ 22 (ANull) และ 23–54 (ตัวจัดการเขียน/อ่าน MMC3, ตรวจสอบทั้งตารางด้วย static_assert ในตัวดำเนินการ); MapperInit เพิ่มตาราง cells (สูงสุด 24 รวม 64 ไบต์) และ cell ระดับโปรเซส (mmc3opts / isRevB ใช้ที่อยู่เดียวกันร่วมกันข้ามการโหลด); MapperSpec เพิ่มเป็น 52 ไบต์พร้อม crc32 / prg_kb / chr_kb / wram_kb / unif_chrram และแฟล็กชิป split; FFI ใหม่ fceux11_mapper_event (HBlank / PpuChrRead) พร้อม HookHolder; การกระจายเปลี่ยนเป็น MapperBoard / Family แบบขับเคลื่อนด้วยตาราง และแยกเทมเพลตบริดจ์ร่วม mapper_rust_bridge.{h,cpp}; StateCells::add_view แยกความยาวที่ลงทะเบียนออกจากความจุสำรอง ทำให้บล็อก EXPR ของ savestate เหมือน legacy ทุกไบต์</p>
+          <h3>ความสามารถขณะทำงานของบอร์ดใช้เส้นทาง Rust ร่วมกัน</h3>
+          <p>การ์ดแบตเตอรี่ coolboy เก็บสถานะ Flash/CFI และบัฟเฟอร์บันทึก bs4xxxr เก็บการลงทะเบียน WRAM สองชุด ส่วน read handler ของ BMW8544 เหตุการณ์ PPU ของ et-4320 และพารามิเตอร์ PRG ฐานข้อมูลของ fk23c ใช้เส้นทาง Rust เดียวกัน</p>
         </div>
       </div>
-<div class="wn-cta reveal">
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>จุดยึดความเข้ากันได้และเกตไม่มีการคลาดเคลื่อน</h3>
+          <p>ลายนิ้วมือภายนอก 411/0, ctest -LE perf 71/71, mapper crate 197/0, f11qa 184/0 และ header สัญญาอนุญาต 680/58 จุดยึดไฟล์บันทึก ภาพยนตร์ และวิดีโอเดิมไม่เปลี่ยนแปลง</p>
+        </div>
+      </div>
+    <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">ดูบันทึกการเปลี่ยนแปลงทั้งหมด →</a>
     </div>
     </div>

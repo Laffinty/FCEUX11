@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#080a09" />
-<title>FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.4</title>
-<meta name="description" content="FCEUX11 v2.1.4 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 MMC3 계열 Init 41개(31개 iNES 번호와 UNIF 전용 보드 11개)를 Rust로 이전하고 mapper 프레임워크를 ABI 개정 5(32단계 계획, op kind 16–21, 핸들러 22–54, 상태 셀, 이벤트 채널)로 확장했습니다. 25개의 MMC3 골든과 175개 사례 바이트 비교는 드리프트가 없으며, 세이브·녹화·화면에 영향이 없습니다." />
+<title>FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.5</title>
+<meta name="description" content="FCEUX11 v2.1.5 — FCEUX 기반의 Windows 최적화 NES/Famicom 에뮬레이터이며, 실험적인 Game Boy Advance(GBA) 에뮬레이션을 추가했습니다. Qt 6.8 + C++20, 12개 UI 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브 스테이트. GBA는 NES 측과 완전히 분리되어 있으며 현재 Beta 단계입니다. 이번 버전은 외부 MMC3 파생 보드 마이그레이션을 완료하고 legacy MMC3 커널을 삭제했습니다. 27개 외부 보드 파일이 Rust 상태 머신으로 동작하며 mapper 116은 자체 C++ 구현을 유지하고 G7 호출자는 0입니다. coolboy의 Flash/CFI, bs4xxxr의 이중 WRAM, BMW8544·et-4320·fk23c의 런타임 읽기 핸들러, PPU 이벤트, 데이터베이스 파라미터가统一的 Rust 경로로 처리됩니다. 외부 보드 고정 핑거프린트 411/0, ctest 71/71, mapper crate 197/0이며 기존 세이브, 무비, 영상 동작은 그대로입니다." />
 <meta name="keywords" content="FCEUX11, FCEUX, NES emulator, FC emulator, Famicom emulator, GBA emulator, Game Boy Advance, Windows emulator, TAS editor, Qt6, C++20, game emulator, 8-bit, multi-language, 12 languages, Arabic, RTL, ROM hacking, debugger, Lua scripting" />
 <meta name="author" content="Laffinty" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,8 +32,8 @@
 
 <meta property="og:site_name" content="FCEUX11" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.4" />
-<meta property="og:description" content="FCEUX11 v2.1.4 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 MMC3 계열 Init 41개(31개 iNES 번호와 UNIF 전용 보드 11개)를 Rust로 이전하고 mapper 프레임워크를 ABI 개정 5(32단계 계획, op kind 16–21, 핸들러 22–54, 상태 셀, 이벤트 채널)로 확장했습니다. 25개의 MMC3 골든과 175개 사례 바이트 비교는 드리프트가 없으며, 세이브·녹화·화면에 영향이 없습니다." />
+<meta property="og:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.5" />
+<meta property="og:description" content="FCEUX11 v2.1.5 — FCEUX 기반의 Windows 최적화 NES/Famicom 에뮬레이터이며, 실험적인 Game Boy Advance(GBA) 에뮬레이션을 추가했습니다. Qt 6.8 + C++20, 12개 UI 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브 스테이트. GBA는 NES 측과 완전히 분리되어 있으며 현재 Beta 단계입니다. 이번 버전은 외부 MMC3 파생 보드 마이그레이션을 완료하고 legacy MMC3 커널을 삭제했습니다. 27개 외부 보드 파일이 Rust 상태 머신으로 동작하며 mapper 116은 자체 C++ 구현을 유지하고 G7 호출자는 0입니다. coolboy의 Flash/CFI, bs4xxxr의 이중 WRAM, BMW8544·et-4320·fk23c의 런타임 읽기 핸들러, PPU 이벤트, 데이터베이스 파라미터가统一的 Rust 경로로 처리됩니다. 외부 보드 고정 핑거프린트 411/0, ctest 71/71, mapper crate 197/0이며 기존 세이브, 무비, 영상 동작은 그대로입니다." />
 <meta property="og:url" content="https://laffinty.github.io/FCEUX11/ko/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 <meta property="og:locale" content="ko_KR" />
@@ -56,8 +56,8 @@
 <meta name="msvalidate.01" content="" />
 
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.4" />
-<meta name="twitter:description" content="FCEUX11 v2.1.4 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 MMC3 계열 Init 41개(31개 iNES 번호와 UNIF 전용 보드 11개)를 Rust로 이전하고 mapper 프레임워크를 ABI 개정 5(32단계 계획, op kind 16–21, 핸들러 22–54, 상태 셀, 이벤트 채널)로 확장했습니다. 25개의 MMC3 골든과 175개 사례 바이트 비교는 드리프트가 없으며, 세이브·녹화·화면에 영향이 없습니다." />
+<meta name="twitter:title" content="FCEUX11 — Windows 용 NES/Famicom 에뮬레이터 · v2.1.5" />
+<meta name="twitter:description" content="FCEUX11 v2.1.5 — FCEUX 기반의 Windows 최적화 NES/Famicom 에뮬레이터이며, 실험적인 Game Boy Advance(GBA) 에뮬레이션을 추가했습니다. Qt 6.8 + C++20, 12개 UI 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브 스테이트. GBA는 NES 측과 완전히 분리되어 있으며 현재 Beta 단계입니다. 이번 버전은 외부 MMC3 파생 보드 마이그레이션을 완료하고 legacy MMC3 커널을 삭제했습니다. 27개 외부 보드 파일이 Rust 상태 머신으로 동작하며 mapper 116은 자체 C++ 구현을 유지하고 G7 호출자는 0입니다. coolboy의 Flash/CFI, bs4xxxr의 이중 WRAM, BMW8544·et-4320·fk23c의 런타임 읽기 핸들러, PPU 이벤트, 데이터베이스 파라미터가统一的 Rust 경로로 처리됩니다. 외부 보드 고정 핑거프린트 411/0, ctest 71/71, mapper crate 197/0이며 기존 세이브, 무비, 영상 동작은 그대로입니다." />
 <meta name="twitter:image" content="https://raw.githubusercontent.com/Laffinty/FCEUX11/refs/heads/main/icons/app.ico" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,8 +72,8 @@
   "name":"FCEUX11",
   "applicationCategory":"GameApplication",
   "operatingSystem":"Windows 11",
-  "description":"FCEUX11 v2.1.4 — FCEUX 기반 NES/Famicom 에뮬레이터, Windows에 최적화. 실험적 Game Boy Advance (GBA) 에뮬레이션 추가. Qt 6.8 + C++20, 12개 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브. GBA는 NES 측과 완전히 분리되어 현재 Beta 단계입니다. GBA의 정확도는 하드웨어 테스트를 기준으로 계속 개선되고 있습니다. 이번 릴리스는 MMC3 계열 Init 41개(31개 iNES 번호와 UNIF 전용 보드 11개)를 Rust로 이전하고 mapper 프레임워크를 ABI 개정 5(32단계 계획, op kind 16–21, 핸들러 22–54, 상태 셀, 이벤트 채널)로 확장했습니다. 25개의 MMC3 골든과 175개 사례 바이트 비교는 드리프트가 없으며, 세이브·녹화·화면에 영향이 없습니다.",
-  "softwareVersion":"2.1.4",
+  "description":"FCEUX11 v2.1.5 — FCEUX 기반의 Windows 최적화 NES/Famicom 에뮬레이터이며, 실험적인 Game Boy Advance(GBA) 에뮬레이션을 추가했습니다. Qt 6.8 + C++20, 12개 UI 언어 자동 감지, 디버깅 도구, TAS 편집기, Lua 스크립트, 안정적인 세이브 스테이트. GBA는 NES 측과 완전히 분리되어 있으며 현재 Beta 단계입니다. 이번 버전은 외부 MMC3 파생 보드 마이그레이션을 완료하고 legacy MMC3 커널을 삭제했습니다. 27개 외부 보드 파일이 Rust 상태 머신으로 동작하며 mapper 116은 자체 C++ 구현을 유지하고 G7 호출자는 0입니다. coolboy의 Flash/CFI, bs4xxxr의 이중 WRAM, BMW8544·et-4320·fk23c의 런타임 읽기 핸들러, PPU 이벤트, 데이터베이스 파라미터가统一的 Rust 경로로 처리됩니다. 외부 보드 고정 핑거프린트 411/0, ctest 71/71, mapper crate 197/0이며 기존 세이브, 무비, 영상 동작은 그대로입니다.",
+  "softwareVersion":"2.1.5",
   "license":"https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
   "url":"https://laffinty.github.io/FCEUX11/ko/",
   "downloadUrl":"https://github.com/Laffinty/FCEUX11/releases",
@@ -139,7 +139,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="pill reveal"><span class="dot"></span><span>v2.1.4</span></div>
+    <div class="pill reveal"><span class="dot"></span><span>v2.1.5</span></div>
     <h1 class="reveal"><span class="grad">FCEUX</span><span class="dim">11</span></h1>
     <p class="tagline reveal"><span class="tagline-title">FCEUX 기반의 NES/Famicom 에뮬레이터, Windows 전용 최적화</span><br>정확한 코어, 현대적인 네이티브 경험, 12개 UI 언어 지원.</p>
     <div class="cta reveal">
@@ -208,25 +208,32 @@
   <div class="wrap">
     <div class="whatsnew-head reveal">
       <div class="kicker">새 기능</div>
-      <h2>v2.1.4</h2>
-      <div class="sub">2026-12-21 · MMC3 계열 Init 41개 전량을 Rust로 이전하고 mapper 프레임워크를 ABI 개정 5로 확장; 25개 MMC3 골든과 175개 사례 바이트 비교 무변화, 세이브·녹화·화면 영향 없음</div>
+      <h2>v2.1.5</h2>
+      <div class="sub">2026-12-25 · 외부 MMC3 파생 보드를 Rust로 이전하고 legacy MMC3 커널을 삭제했습니다. G7 호출자 0, 핑거프린트 411/0, ctest 71/71, Rust 잠금 테스트 197/0 모두 통과</div>
     </div>
     <div class="whatsnew-list reveal">
       <div class="wn-item">
         <div class="wn-num">01</div>
         <div class="wn-text">
-          <h3>MMC3 계열 Init 41개 전부 Rust로 이전(31개 iNES 번호 + UNIF 전용 보드 11개)</h3>
-          <p>mapper 4 / 12 / 37 / 44 / 45 / 47 / 49 / 52 / 74 / 76 / 114 / 115 / 118 / 119 / 134 / 165 / 191 / 192 / 194 / 195 / 196 / 197 / 198 / 205 / 245 / 249 / 250 / 254 / 361 / 366 / 406과 UNIF 전용 보드 11개(UNLMaliSB, TBROM, TEROM, TFROM, TGROM, TKROM, TLROM, TSROM, TLSROM, TQROM, HKROM)가 이제 모두 Rust 상태 머신으로 구현되어 총 42개 보드 코드가 되었습니다. 196 / 197 / 361 / 366은 최초 등록입니다. src/boards/mmc3.cpp는 1655줄에서 약 450줄로 축소되어 legacy 커널과 외부 116 / 199 배선만 남았고, mmc3_variants_carts.h에는 Mapper116Cart / Mapper199Cart만 존재합니다.</p>
+          <h3>외부 MMC3 파생 보드를 모두 Rust로 이전하고 legacy 커널 삭제</h3>
+          <p>27개 외부 보드 파일이 Rust 상태 머신으로 동작하며 mapper 116은 자체 C++ 구현을 유지합니다. legacy MMC3 커널, 기존 헤더 내보내기, 사용하지 않는 Mapper199Cart가 제거되어 G7 호출자는 0입니다.</p>
         </div>
       </div>
       <div class="wn-item">
         <div class="wn-num">02</div>
         <div class="wn-text">
-          <h3>mapper 프레임워크를 ABI 개정 5로 확장: 32단계 계획, op kind 16–21, 핸들러 22–54, 상태 셀, 이벤트 채널</h3>
-          <p>MAX_PLAN_OPS 16 → 32(Plan 388바이트); 새 op kind 16–21(SetChr1r / SetChr2 / SetChr4r / SetPrg4r / IrqBegin / IrqEnd); 핸들러 ID 22(ANull)와 23–54(MMC3 쓰기/읽기 핸들러, 실행기에서 static_assert 전체 표 검증); MapperInit에 cells 표(상한 24, 총 64바이트)와 프로세스 수준 cell(mmc3opts / isRevB, 로드 간 동일 주소 공유) 추가; MapperSpec 52바이트에 crc32 / prg_kb / chr_kb / wram_kb / unif_chrram와 split 칩 플래그 추가; 새 FFI fceux11_mapper_event(HBlank / PpuChrRead)와 HookHolder; 디스패치가 표 기반 MapperBoard / Family로 바뀌고 공유 브리지 템플릿 mapper_rust_bridge.{h,cpp}를 분리; StateCells::add_view가 '대외 등록 길이'와 '백킹 용량'을 분리하여 EXPR 세이브스테이트 청크 길이를 legacy와 바이트 단위로 유지.</p>
+          <h3>보드 런타임 기능을 하나의 Rust 경로로 통합</h3>
+          <p>coolboy 배터리 카트는 Flash/CFI 상태와 저장 버퍼를 유지하고 bs4xxxr은 이중 WRAM 등록을 유지합니다. BMW8544 읽기 핸들러, et-4320 PPU 이벤트, fk23c 데이터베이스 PRG 파라미터도 동일한 Rust 경로에서 처리됩니다.</p>
         </div>
       </div>
-<div class="wn-cta reveal">
+      <div class="wn-item">
+        <div class="wn-num">03</div>
+        <div class="wn-text">
+          <h3>호환성 앵커와 게이트에 드리프트 없음</h3>
+          <p>외부 핑거프린트 411/0, ctest -LE perf 71/71, mapper crate 197/0, f11qa 184/0, 라이선스 헤더 680/58. 기존 세이브, 무비, 영상 앵커는 변경되지 않았습니다.</p>
+        </div>
+      </div>
+    <div class="wn-cta reveal">
       <a href="https://github.com/Laffinty/FCEUX11/blob/main/CHANGELOG.md" target="_blank" rel="noopener">전체 변경 로그 보기 →</a>
     </div>
     </div>
