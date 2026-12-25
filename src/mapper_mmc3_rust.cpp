@@ -157,6 +157,9 @@ constexpr BoardProfile kProfiles[] = {
     // External plan P3d-1.
     {fceu11::kMmc3BoardBmc810131c, 256, 256, 8, false, "UNIF 81-01-31-C"},
     {fceu11::kMmc3BoardBmw8544, 128, 256, 0, false, "UNIF DRAGONFIGHTER"},
+    // External plan P3d-2a.
+    {fceu11::kMmc3BoardBs400r, 512, 256, 8, false, "UNIF BS-400R"},
+    {fceu11::kMmc3BoardBs4040r, 512, 256, 8, false, "UNIF BS-4040R"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -351,6 +354,8 @@ uint8_t Mmc3RustT2271Read(uint32 A) {
 }
 void Mmc3RustBmc810131cWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BMC810131C_WRITE); }
 void Mmc3RustBmw8544Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_WRITE); }
+void Mmc3RustBs4xxxrLoWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_LO_WRITE); }
+void Mmc3RustBs4xxxrHiWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_HI_WRITE); }
 // BMW8544's read handler latches a low-bus byte ($6a when EXPREGS[0] &
 // 0xE0 == 0xC0, otherwise $ff) and re-runs FixMMC3CHR(cmd & 0x7F); Rust
 // computes the side effect and returns the mapping plan.
@@ -499,6 +504,8 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_FK23C_HI_WRITE, Mmc3RustFk23cHiWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_BMC810131C_WRITE, Mmc3RustBmc810131cWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_WRITE, Mmc3RustBmw8544Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_LO_WRITE, Mmc3RustBs4xxxrLoWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_HI_WRITE, Mmc3RustBs4xxxrHiWrite},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
@@ -636,6 +643,16 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     g_dipsw = find_cell(init, "DIPSW", nullptr);
     g_dpsw = find_cell(init, "DPSW", nullptr);
     mapper_bridge::register_cells(init);
+    // External plan P3d-2a: bs4xxxr registers its own second 8 KiB WRAM
+    // after the generic cells (chunk also named "WRAM"); map it on chip
+    // 0x10, replacing the kernel WRAM mapped above.
+    {
+        uint32_t second_wram_len = 0;
+        uint8_t* second_wram = find_cell(init, "WRAM", &second_wram_len);
+        if (second_wram && second_wram_len > 0) {
+            SetupCartPRGMapping(0x10, second_wram, second_wram_len, 1);
+        }
+    }
     // SA-9602B registers the UNIF CHR-RAM as its battery buffer (its Init
     // does mmc3opts |= 2 and addSaveGameBuf(UNIFchrrama, 32 * 1024)).
     if (board == kSentinelSa9602b && info) {

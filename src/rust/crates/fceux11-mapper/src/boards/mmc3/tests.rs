@@ -5,6 +5,7 @@ fn wram_kb_for(board: u32) -> u32 {
         4 | 12 | 37 | 44 | 45 | 47 | 52 | 74 | 118 | 165 | 191 | 192 | 194 | 197 | 245 | 249
         | 250 | 254 | 361 | 366 | BOARD_TKROM | BOARD_TSROM | BOARD_TLSROM => 8,
         BOARD_FK23C | BOARD_FK23CA | BOARD_T2271 | BOARD_BMC810131C => 8,
+        BOARD_BS400R | BOARD_BS4040R => 8,
         195 | 198 => 16,
         BOARD_HKROM => 1,
         _ => 0,
@@ -1321,6 +1322,132 @@ fn external_p3c_hpxx_state_and_windows() {
     assert_eq!(m.lock(), 0);
     assert_eq!(m.dpsw(), 1);
 }
+#[test]
+fn external_p3d2a_bs4xxxr_state_and_windows() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    let mut m = Mmc3::new(spec(BOARD_BS400R, 0)).unwrap();
+    m.set_expr_at(6, 0x66);
+    m.set_expr_at(7, 0x77);
+    m.power_into(&mut plan).unwrap();
+    assert_eq!(m.cells.len(), 11);
+    assert_eq!(m.cells.tag_at(9), Some(&b"WRAM\0"[..]));
+    assert_eq!(m.cells.len_at(9), Some(8192));
+    assert_eq!(m.cells.tag_at(10), Some(&b"EXPR\0"[..]));
+    assert_eq!(m.cells.len_at(10), Some(8));
+    assert_eq!(m.cells.capacity_at(10), Some(8));
+    assert!(!m.wram2.is_null());
+    assert_eq!((m.expr_at(0), m.expr_at(5)), (0, 0));
+    assert_eq!((m.expr_at(6), m.expr_at(7)), (0x66, 0x77), "Power clears only E0..E5");
+    for op in &plan.ops[..plan.len as usize] {
+        let _ = op;
+    }
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_BS4XXXR_LO_WRITE
+            && op.a == 0x6000
+            && op.b == 0x7FFF
+    }));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_BS4XXXR_HI_WRITE
+            && op.a == 0x8000
+            && op.b == 0x9FFF
+    }));
+    // MMC3 PRG mode: the mask select bit comes from E0 bit 1 (BS-400R) or
+    // bit 6 (BS-4040R).
+    m.set_expr0(0x02);
+    m.set_expr_at(3, 0);
+    plan.clear();
+    m.pwrap(&mut plan, 0x8000, 0xFE).unwrap();
+    assert_eq!(plan.len, 2);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a, plan.ops[0].b), (OpKind::SetPrg8 as u8, 0x8000, 0x2E));
+    assert_eq!((plan.ops[1].kind, plan.ops[1].aux, plan.ops[1].a, plan.ops[1].b), (OpKind::SetPrg8r as u8, 0x10, 0x6000, 0));
+    let mut m40 = Mmc3::new(spec(BOARD_BS4040R, 0)).unwrap();
+    m40.power_into(&mut plan).unwrap();
+    m40.set_expr0(0x02);
+    m40.set_expr_at(3, 0);
+    plan.clear();
+    m40.pwrap(&mut plan, 0x8000, 0xFE).unwrap();
+    assert_eq!(plan.ops[0].b, 0x3E, "offset 6 does not select the 0x0F mask");
+    // Special mode (E3 bit 4): 16K/32K ladders and the pointer bit-6 swap.
+    m.set_expr0(0x02);
+    m.set_expr_at(2, 0x2A);
+    m.set_expr_at(3, 0x10);
+    m.set_expr_at(4, 0x44);
+    m.set_expr_at(5, 0x55);
+    m.set_bs_pointer(0x40);
+    plan.clear();
+    m.pwrap(&mut plan, 0x8000, 0).unwrap();
+    assert_eq!(plan.len, 5);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x8000, 0x2E));
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xA000, 0x25));
+    assert_eq!((plan.ops[2].a, plan.ops[2].b), (0xC000, 0x2E));
+    assert_eq!((plan.ops[3].a, plan.ops[3].b), (0xE000, 0x25));
+    assert_eq!((plan.ops[4].kind, plan.ops[4].aux), (OpKind::SetPrg8r as u8, 0x10));
+    m.set_bs_pointer(0);
+    m.set_expr_at(3, 0x12); // bit 1: 32K mode
+    plan.clear();
+    m.pwrap(&mut plan, 0x8000, 0).unwrap();
+    assert_eq!((plan.ops[0].b, plan.ops[2].b, plan.ops[3].b), (0x24, 0x26, 0x27));
+    // CHR wrap: E3 bit 4 selects setchr8 (E2 low nibble | E0 bits 5:3 << 4);
+    // otherwise setchr1 with E0 bits 5:3 << 7.
+    m.set_expr0(0x08);
+    m.set_expr_at(2, 0x2A);
+    m.set_expr_at(3, 0x00);
+    plan.clear();
+    m.cwrap(&mut plan, 0x0400, 0x15).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr1 as u8, 0x95));
+    m.set_expr_at(3, 0x10);
+    plan.clear();
+    m.cwrap(&mut plan, 0x0400, 0x15).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr8 as u8, 0x1A));
+    // LoWrite: A bit 11 clear writes the board WRAM; bit 11 set latches
+    // EXPREGS[A & 3] unless E3 bit 7 is set without bit 4.
+    m.set_expr_at(3, 0);
+    plan.clear();
+    m.write_into(0x6000, 0xAB, 0, &mut plan).unwrap();
+    assert_eq!(m.wram2_byte(0), 0xAB);
+    assert_eq!(plan.len, 0);
+    m.write_into(0x6840, 0x02, 0, &mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x02);
+    assert!(plan.len > 0);
+    m.set_expr_at(3, 0x80);
+    plan.clear();
+    m.write_into(0x6841, 0xCC, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(1), 0);
+    assert_eq!(m.wram2_byte(0x841), 0xCC, "E3 bit 7 without bit 4 routes to WRAM");
+    m.set_expr_at(3, 0x90);
+    plan.clear();
+    m.write_into(0x6841, 0xDD, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(1), 0xDD, "E3 bit 4 re-enables the latch");
+    // HiWrite: $8000 captures pointer = cmd ^ V before the command write;
+    // $8001 updates E4/E5 only when cmd & 7 > 5.
+    m.set_expr_at(3, 0);
+    m.set_cmd(0x42);
+    plan.clear();
+    m.write_into(0x8000, 0x05, 0, &mut plan).unwrap();
+    assert_eq!(m.bs_pointer(), 0x47);
+    assert_eq!(m.cmd(), 0x05);
+    m.set_cmd(0x05);
+    m.write_into(0x8001, 0xAA, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(4), 0x44, "cmd & 7 == 5 does not latch E4/E5");
+    assert_eq!(m.expr_at(5), 0x55, "E5 is untouched for cmd & 7 == 5");
+    m.set_cmd(0x06);
+    m.write_into(0x8001, 0x77, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(4), 0x77);
+    m.set_cmd(0x07);
+    m.write_into(0x8001, 0x88, 0, &mut plan).unwrap();
+    assert_eq!(m.expr_at(5), 0x88);
+    // Reset (default MMC3RegReset) leaves EXPREGS and the pointer alone.
+    m.set_expr0(0x33);
+    m.reset_into(&mut plan).unwrap();
+    assert_eq!(m.expr0(), 0x33);
+    assert_eq!(m.bs_pointer(), 0x47);
+}
+
 #[test]
 fn external_p3d1_bmc810131c_and_bmw8544_state_and_windows() {
     let _l = lock();
