@@ -291,8 +291,22 @@ public:
 
     explicit Driver(const BoardCase& board)
         : board_(board), prg_(kPrgSize, 0), chr_(kChrSize, 0) {
+        // T-227-1's read handler redirects the low four address bits to its
+        // reset flag, so a bank-constant fill cannot tell the redirected read
+        // from the plain one.  XOR the low nibble into the byte: the snapshot
+        // reads each 2 KiB page at offset 0, where the low nibble is 0, so
+        // every page-start value (all other boards included) is unchanged,
+        // while a read at $8008 returns a different byte from one at $8000.
+        const bool fine_fill = board_.name && std::strcmp(board_.name, "T-227-1") == 0;
         for (size_t i = 0; i < kPrgSize / 0x2000; ++i) {
-            std::memset(prg_.data() + i * 0x2000, static_cast<int>(0x40 + (i & 0x3F)), 0x2000);
+            const int bank = 0x40 + static_cast<int>(i & 0x3F);
+            if (fine_fill) {
+                for (size_t j = 0; j < 0x2000; ++j) {
+                    prg_[i * 0x2000 + j] = static_cast<uint8_t>(bank ^ (j & 0x0F));
+                }
+            } else {
+                std::memset(prg_.data() + i * 0x2000, bank, 0x2000);
+            }
         }
         for (size_t i = 0; i < kChrSize / 0x400; ++i) {
             std::memset(chr_.data() + i * 0x400, static_cast<int>(i & 0xFF), 0x400);

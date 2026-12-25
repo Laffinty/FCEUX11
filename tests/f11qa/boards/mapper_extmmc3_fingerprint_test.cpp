@@ -146,6 +146,38 @@ std::vector<Record> drive(const extmmc3_probe::BoardCase& board) {
         steps.push_back(Record{label, extmmc3_probe::hex_byte(value)});
     }
     steps.push_back(Record{"reset", driver.snapshot().text});
+    // External plan P3c-2 (anchor-first, captured from the legacy code):
+    // post-reset steps for t-227-1 / fk23c that the fixed sequence cannot
+    // reach.
+    auto add_write = [&](uint32_t addr, uint8_t value, const char* label) {
+        driver.cpu_write(addr, value);
+        steps.push_back(Record{label, driver.snapshot().text});
+    };
+    if (std::strcmp(board.name, "T-227-1") == 0) {
+        // Reset advances reset_flag (0x07 -> 0x08).  Re-latch EXPREGS[0]
+        // bit 6 and read $8000: the handler substitutes the flag into the
+        // low nibble, so CartBR sees $8008 (byte 0x48 under the fine fill).
+        add_write(0x6040, 0x01, "p6040b");
+        readfunc reader = GetReadHandler(0x8000);
+        const uint8_t value = reader ? reader(0x8000) : 0;
+        steps.push_back(Record{"p8000b", extmmc3_probe::hex_byte(value)});
+    }
+    if (board.unif && (std::strcmp(board.unif, "FK23C") == 0 ||
+                       std::strcmp(board.unif, "FK23CA") == 0)) {
+        // After Reset dipswitch == 1, so the low-write gate is address bit 5.
+        add_write(0x5020, 0x01, "p5020a");  // E0=1 (latch passes)
+        add_write(0x5022, 0x10, "p5022a");  // E2=0x10
+        add_write(0x5023, 0x02, "p5023a");  // E3=2 (extra banking; FK23CA clears E0&7)
+        add_write(0x8000, 0x46, "p8000a");  // command write through the high handler
+        add_write(0x5020, 0x40, "p5020b");  // E0=0x40 (CHR8 mode)
+        add_write(0x8000, 0x03, "p8000b");  // unromchr=3, CHR8=E2|3
+        add_write(0x8000, 0x02, "p8000c");  // unromchr=2, CHR8=E2|2
+        add_write(0x5020, 0x50, "p5020c");  // E0=0x50: high write no longer fixes CHR
+        add_write(0x8000, 0x01, "p8000d");  // unromchr=0 without FixMMC3CHR
+        add_write(0x5020, 0x00, "p5020d");  // E0=0
+        add_write(0x8008, 0x48, "p8008a");  // cmd=0x48 (bit 3 set)
+        add_write(0x8001, 0x07, "p8001a");  // E4=7; FixPRG + FixCHR (E3&2)
+    }
     return steps;
 }
 
