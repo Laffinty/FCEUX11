@@ -122,6 +122,9 @@ impl MapperSpec {
             unif_chrram: self.unif_chrram,
             split_prg_chip: self.split_prg_chip,
             split_chr_chip: self.split_chr_chip,
+            prg_banks_16k: self.prg_banks_16k,
+            submapper: self.submapper,
+            chr_kb: self.chr_kb,
         }
     }
 

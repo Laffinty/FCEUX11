@@ -6,6 +6,7 @@ fn wram_kb_for(board: u32) -> u32 {
         | 250 | 254 | 361 | 366 | BOARD_TKROM | BOARD_TSROM | BOARD_TLSROM => 8,
         BOARD_FK23C | BOARD_FK23CA | BOARD_T2271 | BOARD_BMC810131C => 8,
         BOARD_BS400R | BOARD_BS4040R => 8,
+        BOARD_COOLBOY | BOARD_MINDKIDS | BOARD_AA6023 => 8,
         195 | 198 => 16,
         BOARD_HKROM => 1,
         _ => 0,
@@ -25,6 +26,9 @@ fn spec(board: u32, crc: u32) -> Mmc3Spec {
         unif_chrram: 0,
         split_prg_chip: 0,
         split_chr_chip: 0,
+        prg_banks_16k: 0,
+        submapper: 0,
+        chr_kb: 0,
     }
 }
 
@@ -1322,6 +1326,123 @@ fn external_p3c_hpxx_state_and_windows() {
     assert_eq!(m.lock(), 0);
     assert_eq!(m.dpsw(), 1);
 }
+#[test]
+fn external_p3d2b_coolboy_family_state_and_flash() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // COOLBOY (submapper 0): registers at $6000-$6FFF, CartBW at $5000.
+    let mut c = Mmc3::new(spec(BOARD_COOLBOY, 0)).unwrap();
+    c.power_into(&mut plan).unwrap();
+    assert_eq!(c.cells.len(), 10);
+    assert_eq!(c.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(c.cells.len_at(9), Some(4));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8 && op.aux == HANDLER_CART_BW && op.a == 0x5000 && op.b == 0x5FFF
+    }));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8 && op.aux == HANDLER_MMC3_AA6023_WRITE && op.a == 0x6000 && op.b == 0x6FFF
+    }));
+    // MINDKIDS (submapper 1): registers at $5000-$5FFF (no CartBW there).
+    let mut k = Mmc3::new(spec(BOARD_MINDKIDS, 0)).unwrap();
+    k.power_into(&mut plan).unwrap();
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8 && op.aux == HANDLER_MMC3_AA6023_WRITE && op.a == 0x5000 && op.b == 0x5FFF
+    }));
+    assert!(!plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8 && op.aux == HANDLER_CART_BW && op.a == 0x5000
+    }));
+    k.set_a001(0);
+    k.write_into(0x5000, 0x05, 0, &mut plan).unwrap();
+    assert_eq!(k.expr0(), 0x05);
+    // AA6023 with NES 2.0 submapper 2: registers at $7000-$7FFF; $6000 is WRAM.
+    let spec_a2 = Mmc3Spec { submapper: 2, ..spec(BOARD_AA6023, 0) };
+    let mut a = Mmc3::new(spec_a2).unwrap();
+    a.power_into(&mut plan).unwrap();
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8 && op.aux == HANDLER_MMC3_AA6023_WRITE && op.a == 0x7000 && op.b == 0x7FFF
+    }));
+    a.set_a001(0x80);
+    a.write_into(0x6000, 0x77, 0, &mut plan).unwrap();
+    assert_eq!(a.expr0(), 0);
+    assert_eq!(a.wram.as_ref().unwrap()[0], 0x77);
+    a.write_into(0x7010, 0x33, 0, &mut plan).unwrap();
+    assert_eq!(a.expr_at(0), 0x33); // $7010 & 3 == 0, written to E0
+    assert_eq!(a.wram.as_ref().unwrap()[0x1010], 0x33);
+
+    // Battery cart: EXPR + FLST/FLBA/FLBV/CFIM/FLAS (flash length = PRG size).
+    let spec_b = Mmc3Spec { battery: 1, prg_banks_16k: 2, ..spec(BOARD_COOLBOY, 0) };
+    let mut b = Mmc3::new(spec_b).unwrap();
+    b.power_into(&mut plan).unwrap();
+    assert_eq!(b.cells.len(), 15);
+    assert_eq!(b.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(b.cells.tag_at(10), Some(&b"FLST\0"[..]));
+    assert_eq!(b.cells.tag_at(11), Some(&b"FLBA\0"[..]));
+    assert_eq!(b.cells.tag_at(12), Some(&b"FLBV\0"[..]));
+    assert_eq!(b.cells.tag_at(13), Some(&b"CFIM\0"[..]));
+    assert_eq!(b.cells.tag_at(14), Some(&b"FLAS\0"[..]));
+    assert_eq!(b.cells.len_at(11), Some(20));
+    assert_eq!(b.cells.len_at(12), Some(10));
+    assert_eq!(b.cells.len_at(14), Some(32768));
+    // CFI entry command: 0x8AAA <- 0x98 sets CFI mode and resets the state.
+    b.write_into(0x8AAA, 0x98, 0, &mut plan).unwrap();
+    assert_eq!(b.cfi_mode(), 1);
+    assert_eq!(b.flash_state(), 0);
+    plan.clear();
+    b.pwrap(&mut plan, 0x8000, 0).unwrap();
+    assert_eq!(plan.len, 4);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].aux, plan.ops[0].a, plan.ops[0].b), (OpKind::SetPrg8r as u8, 0x11, 0x8000, 0));
+    assert_eq!((plan.ops[3].aux, plan.ops[3].a, plan.ops[3].b), (0x11, 0xE000, 3));
+    // 0xF0 exits CFI mode.
+    b.write_into(0x8AAA, 0xF0, 0, &mut plan).unwrap();
+    assert_eq!(b.cfi_mode(), 0);
+    // Fill the flash buffer and erase it with the 6-write sector command.
+    for i in 0..b.flash_len { b.set_flash_byte(i, 0x55); }
+    for (addr, val) in [
+        (0x8AAAu32, 0xAAu8), (0x8555, 0x55), (0x8AAA, 0x80),
+        (0x8AAA, 0xAA), (0x8555, 0x55), (0x8AAA, 0x30),
+    ] {
+        b.write_into(addr, val, 0, &mut plan).unwrap();
+    }
+    assert_eq!(b.flash_state(), 0);
+    assert!(b.flash_byte(0) == 0xFF && b.flash_byte(100) == 0xFF);
+    // Byte program: 3 unlock writes then the data write (addr low12 not AAA/555).
+    b.write_into(0x8AAA, 0xAA, 0, &mut plan).unwrap();
+    b.write_into(0x8555, 0x55, 0, &mut plan).unwrap();
+    b.write_into(0x8AAA, 0xA0, 0, &mut plan).unwrap();
+    b.write_into(0x9000, 0x12, 0, &mut plan).unwrap();
+    assert_eq!(b.flash_state(), 0);
+    let hits = (0..b.flash_len).filter(|&i| b.flash_byte(i) == 0x12).count();
+    assert_eq!(hits, 1, "one flash byte programmed");
+    // Reset clears EXPREGS and the flash/cfi runtime bytes.
+    b.set_cmd(0);
+    b.set_expr_at(1, 0x22);
+    b.set_flash_state(5);
+    b.set_cfi_mode(1);
+    b.reset_into(&mut plan).unwrap();
+    assert_eq!(b.expr_at(1), 0);
+    assert_eq!((b.flash_state(), b.cfi_mode()), (0, 0));
+    // CHR wrap: E3 bit4 mixes E2 bits 3..0, E0 bits 5..3 and window bits.
+    let mut w = Mmc3::new(spec(BOARD_COOLBOY, 0)).unwrap();
+    w.power_into(&mut plan).unwrap();
+    w.set_expr_at(0, 0x00);
+    w.set_expr_at(2, 0x05);
+    w.set_expr_at(3, 0x10);
+    plan.clear();
+    w.cwrap(&mut plan, 0x0400, 0x80).unwrap();
+    assert_eq!(plan.ops[0].b, 0x80 | ((0x05u32 << 3) | ((0x0400u32 >> 10) & 7)));
+    w.set_expr_at(3, 0x00);
+    w.set_expr_at(0, 0x08);
+    plan.clear();
+    w.cwrap(&mut plan, 0x0400, 0x15).unwrap();
+    assert_eq!(plan.ops[0].b, 0x15);
+    w.set_expr_at(0, 0x88); // mask=0x7F: bit 3 supplies the top bit
+    plan.clear();
+    w.cwrap(&mut plan, 0x0400, 0x95).unwrap();
+    assert_eq!(plan.ops[0].b, 0x95);
+}
+
 #[test]
 fn external_p3d2a_bs4xxxr_state_and_windows() {
     let _l = lock();

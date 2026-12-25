@@ -58,6 +58,7 @@
 #include "rust/fceux11_rust.h"
 
 extern uint8* UNIFchrrama;
+extern void GenMMC3Power(void);
 
 namespace {
 
@@ -160,6 +161,10 @@ constexpr BoardProfile kProfiles[] = {
     // External plan P3d-2a.
     {fceu11::kMmc3BoardBs400r, 512, 256, 8, false, "UNIF BS-400R"},
     {fceu11::kMmc3BoardBs4040r, 512, 256, 8, false, "UNIF BS-4040R"},
+    // External plan P3d-2b.
+    {fceu11::kMmc3BoardCoolboy, 2048, 0, 8, true, "UNIF COOLBOY"},
+    {fceu11::kMmc3BoardMindkids, 2048, 0, 8, true, "UNIF MINDKIDS"},
+    {fceu11::kMmc3BoardAA6023, 2048, 0, 8, true, "AA6023"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -191,6 +196,35 @@ uint32_t g_chrr_len = 0;
 // GenMMC3Power in legacy (its CHRRAM static shadows the kernel's); keep
 // the fill off for it.
 bool g_chrr_memory_rand = true;
+
+// External plan P3d-2b: coolboy was the last board TU referencing the legacy
+// kernel directly, so with it migrated nothing pulls boards/mmc3.cpp from the
+// static archive (its kMapper116Register constructor would vanish).  Hold a
+// volatile function pointer until P3e removes the kernel and moves 116.
+void (*volatile g_legacy_mmc3_kernel_keepalive)(void) = &::GenMMC3Power;
+
+// External plan P3d-2b: coolboy's CFI table (Macronix 256-mbit, doubled to
+// the 16-bit bus layout exactly as the legacy Init copied it).
+const uint8_t kCoolboyCfiData[128] = {
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0x51, 0x52, 0x59, 0x02, 0x00, 0x40, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x27, 0x36, 0x00, 0x00, 0x03,
+    0x06, 0x09, 0x13, 0x03, 0x05, 0x03, 0x02, 0x19,
+    0x02, 0x00, 0x06, 0x00, 0x01, 0xFF, 0x00, 0x00,
+    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF,
+    0x50, 0x52, 0x49, 0x31, 0x33, 0x14, 0x02, 0x01,
+    0x00, 0x08, 0x00, 0x00, 0x02, 0x95, 0xA5, 0x05,
+    0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+};
+uint8_t g_coolboy_cfi[sizeof(kCoolboyCfiData) * 2];
+bool g_coolboy_cfi_ready = false;
 
 // Test hook: one byte of the Rust-owned EXPR cell (the legacy global no
 // longer receives a migrated board's seeds).
@@ -356,6 +390,9 @@ void Mmc3RustBmc810131cWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MA
 void Mmc3RustBmw8544Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_WRITE); }
 void Mmc3RustBs4xxxrLoWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_LO_WRITE); }
 void Mmc3RustBs4xxxrHiWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_HI_WRITE); }
+void Mmc3RustAA6023WramWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_AA6023_WRAM_WRITE); }
+void Mmc3RustAA6023Write(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_AA6023_WRITE); }
+void Mmc3RustAA6023FlashWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_AA6023_FLASH_WRITE); }
 // BMW8544's read handler latches a low-bus byte ($6a when EXPREGS[0] &
 // 0xE0 == 0xC0, otherwise $ff) and re-runs FixMMC3CHR(cmd & 0x7F); Rust
 // computes the side effect and returns the mapping plan.
@@ -506,6 +543,9 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_BMW8544_WRITE, Mmc3RustBmw8544Write},
     {FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_LO_WRITE, Mmc3RustBs4xxxrLoWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_BS4XXXR_HI_WRITE, Mmc3RustBs4xxxrHiWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_AA6023_WRAM_WRITE, Mmc3RustAA6023WramWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_AA6023_WRITE, Mmc3RustAA6023Write},
+    {FCEUX11_MAPPER_HANDLER_MMC3_AA6023_FLASH_WRITE, Mmc3RustAA6023FlashWrite},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
@@ -594,6 +634,19 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     spec.battery = (prof->battery_from_info && info && info->battery) ? 1 : 0;
     spec.split_prg_chip = (fceu11::g_bus.prg_size()[1] != 0) ? 1 : 0;
     spec.split_chr_chip = (fceu11::g_bus.chr_size()[1] != 0) ? 1 : 0;
+    // External plan P3d-2b: coolboy derives chr/wram sizes from CartInfo
+    // and the actual PRG chip size from the bus (legacy CommonInit formulas).
+    const bool coolboy = board == fceu11::kMmc3BoardCoolboy ||
+                         board == fceu11::kMmc3BoardMindkids ||
+                         board == fceu11::kMmc3BoardAA6023;
+    if (coolboy) {
+        spec.chr_kb = info ? static_cast<uint32_t>(info->vram_size / 1024) : 0;
+        spec.wram_kb = info
+            ? (info->ines2 ? static_cast<uint32_t>((info->wram_size + info->battery_wram_size) / 1024)
+                           : 8u)
+            : 0;
+        spec.prg_banks_16k = fceu11::g_bus.prg_size()[0] >> 14;
+    }
 
     // D1=b: the bank-mask rewrite stays in C++ Init, exactly as
     // GenMMC3_Init (uint32 arithmetic, including any wrap).
@@ -651,6 +704,31 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
         uint8_t* second_wram = find_cell(init, "WRAM", &second_wram_len);
         if (second_wram && second_wram_len > 0) {
             SetupCartPRGMapping(0x10, second_wram, second_wram_len, 1);
+        }
+    }
+    // External plan P3d-2b: coolboy's CFI (chip 0x11) and Flash (chip 0x12)
+    // buffers exist only for battery carts; the Flash cell (FLAS) holds the
+    // PRG image copy and is the battery save buffer.
+    if (coolboy && info && info->battery) {
+        if (!g_coolboy_cfi_ready) {
+            for (size_t i = 0; i < sizeof(kCoolboyCfiData); ++i) {
+                g_coolboy_cfi[i * 2] = g_coolboy_cfi[i * 2 + 1] = kCoolboyCfiData[i];
+            }
+            g_coolboy_cfi_ready = true;
+        }
+        SetupCartPRGMapping(0x11, g_coolboy_cfi, sizeof(g_coolboy_cfi), 0);
+        uint32_t flash_len = 0;
+        uint8_t* flash_cell = find_cell(init, "FLAS", &flash_len);
+        if (flash_cell && flash_len > 0) {
+            const uint32_t prg_size = fceu11::g_bus.prg_size()[0];
+            const uint8_t* prg = fceu11::g_bus.prg_ptr()[0];
+            if (prg && prg_size > 0) {
+                for (uint32_t i = 0; i < flash_len; ++i) {
+                    flash_cell[i] = prg[i % prg_size];
+                }
+            }
+            SetupCartPRGMapping(0x12, flash_cell, flash_len, 1);
+            info->addSaveGameBuf(flash_cell, flash_len);
         }
     }
     // SA-9602B registers the UNIF CHR-RAM as its battery buffer (its Init

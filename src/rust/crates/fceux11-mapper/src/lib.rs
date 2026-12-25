@@ -473,7 +473,6 @@ mod tests {
         // unnoticed while a different file left the family (plan §五
         // M-G7-1 / M-G7-2 / M-G7-3).
         const EXPECTED_CALLERS: &[&str] = &[
-            "src/boards/coolboy.cpp",
             "src/boards/mmc3_base_cart.cpp",
         ];
         let mut expected: Vec<String> =
@@ -481,7 +480,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 2 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 1 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 
@@ -572,6 +571,18 @@ mod tests {
             (
                 "src/boards/bs4xxxr.cpp",
                 "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardBs4040r)",
+            ),
+            (
+                "src/boards/coolboy.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardCoolboy)",
+            ),
+            (
+                "src/boards/coolboy.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardMindkids)",
+            ),
+            (
+                "src/boards/coolboy.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardAA6023)",
             ),
         ] {
             let text = read_code_lines(rel);

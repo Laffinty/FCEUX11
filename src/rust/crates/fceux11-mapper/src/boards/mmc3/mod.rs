@@ -63,6 +63,7 @@ use crate::plan::{
     HANDLER_MMC3_FK23C_WRITE, HANDLER_MMC3_FK23C_HI_WRITE,
     HANDLER_MMC3_BMC810131C_WRITE, HANDLER_MMC3_BMW8544_WRITE, HANDLER_MMC3_BMW8544_READ,
     HANDLER_MMC3_BS4XXXR_LO_WRITE, HANDLER_MMC3_BS4XXXR_HI_WRITE,
+    HANDLER_MMC3_AA6023_WRAM_WRITE, HANDLER_MMC3_AA6023_WRITE, HANDLER_MMC3_AA6023_FLASH_WRITE,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -126,6 +127,11 @@ pub const BOARD_BMW8544: u32 = 331;
 // External plan P3d-2a: bs4xxxr (both UNIF-only).
 pub const BOARD_BS400R: u32 = 332;
 pub const BOARD_BS4040R: u32 = 333;
+
+// External plan P3d-2b: COOLBOY/MINDKIDS are UNIF-only; AA6023 keeps 268.
+pub const BOARD_COOLBOY: u32 = 334;
+pub const BOARD_MINDKIDS: u32 = 335;
+pub const BOARD_AA6023: u32 = 268;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -216,6 +222,10 @@ pub enum Board {
     /// External plan P3d-2a: BS-400R (offset 1) and BS-4040R (offset 6).
     UnlBs400r,
     UnlBs4040r,
+    /// External plan P3d-2b: COOLBOY / MINDKIDS / AA6023.
+    BmcCoolboy,
+    BmcMindkids,
+    M268,
 }
 
 impl Board {
@@ -292,6 +302,9 @@ impl Board {
             BOARD_BMW8544 => Board::UnlBmw8544,
             BOARD_BS400R => Board::UnlBs400r,
             BOARD_BS4040R => Board::UnlBs4040r,
+            BOARD_COOLBOY => Board::BmcCoolboy,
+            BOARD_MINDKIDS => Board::BmcMindkids,
+            BOARD_AA6023 => Board::M268,
             _ => return None,
         })
     }
@@ -369,6 +382,9 @@ impl Board {
             Board::UnlBmw8544 => BOARD_BMW8544,
             Board::UnlBs400r => BOARD_BS400R,
             Board::UnlBs4040r => BOARD_BS4040R,
+            Board::BmcCoolboy => BOARD_COOLBOY,
+            Board::BmcMindkids => BOARD_MINDKIDS,
+            Board::M268 => BOARD_AA6023,
         }
     }
 
@@ -398,7 +414,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C, 121, 187, 199,
     BOARD_411120C, BOARD_1024CA1, BOARD_SUPER24, BOARD_8237, BOARD_8237A, BOARD_HPXX,
     BOARD_FK23C, BOARD_T2271, BOARD_FK23CA, BOARD_BMC810131C, BOARD_BMW8544,
-    BOARD_BS400R, BOARD_BS4040R,
+    BOARD_BS400R, BOARD_BS4040R, BOARD_COOLBOY, BOARD_MINDKIDS, BOARD_AA6023,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -439,6 +455,13 @@ pub struct Mmc3Spec {
     pub unif_chrram: u8,
     pub split_prg_chip: u8,
     pub split_chr_chip: u8,
+    /// Actual PRG chip 0 size in 16 KiB banks (coolboy's Flash buffer size /
+    /// chip_offset; from the engine's SetupCartPRGMapping, not GenMMC3_Init).
+    pub prg_banks_16k: u32,
+    /// CartInfo::submapper (AA6023's CommonInit argument).
+    pub submapper: u8,
+    /// GenMMC3_Init's chr argument in KiB (coolboy's flag89 SetupCartCHRMapping).
+    pub chr_kb: u32,
 }
 
 /// CRC32 -> GameHBIRQHook variant (legacy GenMMC3_Init:394-401).
@@ -514,6 +537,17 @@ pub struct Mmc3 {
     /// registered after the generic cells) and its runtime pointer byte.
     wram2: *mut u8,
     bs_pointer: UnsafeCell<u8>,
+    /// External plan P3d-2b: coolboy's five Flash state cells (only when
+    /// battery-backed), its Flash buffer length, runtime shadow banks and
+    /// the runtime flag (the legacy static flash_save = info->battery).
+    flst: *mut u8,
+    flba: *mut u8,
+    flbv: *mut u8,
+    cfim: *mut u8,
+    flash: *mut u8,
+    flash_len: usize,
+    flash_save: bool,
+    flash_bank: UnsafeCell<[u32; 4]>,
     wram: Option<Box<[u8]>>,
     wram_len: u32,
     battery: bool,
@@ -615,6 +649,12 @@ impl Mmc3 {
         let mut dpsw: *mut u8 = core::ptr::null_mut();
         let mut lock: *mut u8 = core::ptr::null_mut();
         let mut wram2: *mut u8 = core::ptr::null_mut();
+        let mut flst: *mut u8 = core::ptr::null_mut();
+        let mut flba: *mut u8 = core::ptr::null_mut();
+        let mut flbv: *mut u8 = core::ptr::null_mut();
+        let mut cfim: *mut u8 = core::ptr::null_mut();
+        let mut flash: *mut u8 = core::ptr::null_mut();
+        let mut flash_len = 0usize;
 
         // Board extras, in legacy AddExState order.
         match board {
@@ -793,6 +833,20 @@ impl Mmc3 {
                 expr = add_expr_cell(&mut cells, 8)?;
                 expr_len = 8;
             }
+            // External plan P3d-2b.
+            Board::BmcCoolboy | Board::BmcMindkids | Board::M268 => {
+                expr = add_expr_cell(&mut cells, 4)?;
+                expr_len = 4;
+                if battery {
+                    flst = add_cell(&mut cells, b"FLST\0", 1)?;
+                    flba = add_cell(&mut cells, b"FLBA\0", 20)?;
+                    flbv = add_cell(&mut cells, b"FLBV\0", 10)?;
+                    cfim = add_cell(&mut cells, b"CFIM\0", 1)?;
+                    let flen = spec.prg_banks_16k as usize * 16384;
+                    flash_len = if flen > 0 { flen } else { 16384 };
+                    flash = add_cell(&mut cells, b"FLAS\0", flash_len)?;
+                }
+            }
             Board::Unl411120c => {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
@@ -901,6 +955,14 @@ impl Mmc3 {
             ppu_bus_rt: UnsafeCell::new(0),
             wram2,
             bs_pointer: UnsafeCell::new(0),
+            flst,
+            flba,
+            flbv,
+            cfim,
+            flash,
+            flash_len,
+            flash_save: battery,
+            flash_bank: UnsafeCell::new([0; 4]),
             wram,
             wram_len,
             battery,
@@ -1073,6 +1135,86 @@ impl Mmc3 {
             // SAFETY: same as wram2_write().
             unsafe { *self.wram2.add(off) }
         }
+    }
+
+    // ---- external plan P3d-2b (coolboy) helpers ---------------------------
+
+    fn coolboy_submap(&self) -> u32 {
+        match self.board {
+            Board::BmcCoolboy => 0,
+            Board::BmcMindkids => 1,
+            Board::M268 => self.spec.submapper as u32,
+            _ => 0,
+        }
+    }
+    fn coolboy_regs_base(&self) -> u32 {
+        match self.coolboy_submap() {
+            2 => 0x7000,
+            0 | 4 | 6 | 8 => 0x6000,
+            1 | 3 | 5 | 7 | 9 => 0x5000,
+            _ => 0,
+        }
+    }
+    fn flash_state(&self) -> u8 {
+        if self.flst.is_null() { 0 } else { rd(self.flst) }
+    }
+    fn set_flash_state(&self, v: u8) {
+        if !self.flst.is_null() { wr(self.flst, v); }
+    }
+    fn cfi_mode(&self) -> u8 {
+        if self.cfim.is_null() { 0 } else { rd(self.cfim) }
+    }
+    fn set_cfi_mode(&self, v: u8) {
+        if !self.cfim.is_null() { wr(self.cfim, v); }
+    }
+    fn flash_buf_a(&self, i: usize) -> u16 {
+        if self.flba.is_null() { return 0; }
+        let i = i % 10;
+        // SAFETY: FLBA holds 10 little-endian u16 values.
+        unsafe {
+            let p = self.flba.add(i * 2);
+            (*p as u16) | ((*p.add(1) as u16) << 8)
+        }
+    }
+    fn set_flash_buf_a(&self, i: usize, v: u16) {
+        if self.flba.is_null() { return; }
+        let i = i % 10;
+        // SAFETY: same as flash_buf_a().
+        unsafe {
+            let p = self.flba.add(i * 2);
+            *p = (v & 0xFF) as u8;
+            *p.add(1) = (v >> 8) as u8;
+        }
+    }
+    fn flash_buf_v(&self, i: usize) -> u8 {
+        if self.flbv.is_null() { 0 } else { unsafe { *self.flbv.add(i % 10) } }
+    }
+    fn set_flash_buf_v(&self, i: usize, v: u8) {
+        if !self.flbv.is_null() { unsafe { *self.flbv.add(i % 10) = v; } }
+    }
+    fn flash_byte(&self, off: usize) -> u8 {
+        if self.flash.is_null() || self.flash_len == 0 { return 0; }
+        // SAFETY: index is reduced modulo the cell length.
+        unsafe { *self.flash.add(off % self.flash_len) }
+    }
+    fn set_flash_byte(&self, off: usize, v: u8) {
+        if self.flash.is_null() || self.flash_len == 0 { return; }
+        // SAFETY: same as flash_byte().
+        unsafe { *self.flash.add(off % self.flash_len) = v; }
+    }
+    fn flash_bank(&self, w: usize) -> u32 {
+        // SAFETY: single-threaded per context.
+        unsafe { (*self.flash_bank.get())[w & 3] }
+    }
+    fn set_flash_bank(&self, w: usize, v: u32) {
+        // SAFETY: single-threaded per context.
+        unsafe { (*self.flash_bank.get())[w & 3] = v; }
+    }
+    fn flash_offset(&self, addr: u32) -> usize {
+        if self.flash_len == 0 { return 0; }
+        let w = ((addr >> 13) & 3) as usize;
+        let off = self.flash_bank(w) as usize * 8192 + ((addr as usize) & 0x1FFF);
+        off % self.flash_len
     }
 
     /// super24 three state bytes (the state chunk under the tag BIG2).
@@ -1569,6 +1711,80 @@ impl Mmc3 {
                 }
                 return emit(plan, OpKind::SetPrg8r, 0x10, 0x6000, 0);
             }
+            // External plan P3d-2b.
+            Board::BmcCoolboy | Board::BmcMindkids | Board::M268 => {
+                let e0 = self.expr_at(0);
+                let mut e1 = self.expr_at(1);
+                let e2 = self.expr_at(2);
+                let e3 = self.expr_at(3);
+                let sub = self.coolboy_submap();
+                let flag23 = sub == 2 || sub == 3;
+                let flag45 = sub == 4 || sub == 5;
+                let flag67 = sub == 6 || sub == 7;
+                if flag23 {
+                    e1 = (e1 & 0b1110_0101)
+                        | ((e1 & 0b0000_1000) << 1)
+                        | ((e1 & 0b0000_0010) << 2)
+                        | (((e1 ^ 0b0001_0000) & 0b0001_0000) >> 3);
+                }
+                let mut ce0 = e0;
+                if flag45 {
+                    e1 = (e1 & 0b1110_0011)
+                        | ((ce0 & 0b0010_0000) >> 3)
+                        | (ce0 & 0b0001_0000);
+                    ce0 &= 0b1100_1111;
+                }
+                let e1u = e1 as u32;
+                let ce0u = ce0 as u32;
+                let mask = ((0x3Fu32 | (e1u & 0x40) | ((e1u & 0x20) << 2))
+                    ^ ((ce0u & 0x40) >> 2))
+                    ^ ((e1u & 0x80) >> 2);
+                let base = (ce0u & 7)
+                    | ((e1u & 0x10) >> 1)
+                    | ((e1u & 0x0C) << 2)
+                    | ((ce0u & 0x30) << 2);
+                if self.flash_save && self.cfi_mode() != 0 {
+                    // setprg32r(CFI_CHIP, 0x8000, 0): four 8 KiB banks.
+                    for w in 0..4u32 {
+                        emit(plan, OpKind::SetPrg8r, 0x11, 0x8000 + (w << 13), w)?;
+                    }
+                    return Ok(());
+                }
+                let chip: u8 = if !self.flash_save { 0 } else { 0x12 };
+                let chip_offset = if flag67 && (e0 & 8) != 0 {
+                    self.spec.prg_banks_16k
+                } else {
+                    0
+                };
+                let mut vv = v as u32;
+                if (e3 & 0x40) != 0 && vv >= 0xFE && (self.cmd() & 0x40) == 0 {
+                    match a & 0xE000 {
+                        0xC000 | 0xE000 => vv = 0,
+                        _ => {}
+                    }
+                }
+                let bank = if (e3 & 0x10) == 0 {
+                    (((base << 4) & (!mask)) | (vv & mask)).wrapping_add(chip_offset)
+                } else {
+                    let mask2 = mask & 0xF0;
+                    let emask = if (e1 & 0b10) != 0 {
+                        ((e3 as u32) & 0x0C) | ((a & 0x4000) >> 13)
+                    } else {
+                        (e3 as u32) & 0x0E
+                    };
+                    (((base << 4) & (!mask2))
+                        | (vv & mask2)
+                        | emask
+                        | ((a & 0x2000) >> 13))
+                        .wrapping_add(chip_offset)
+                };
+                if chip == 0x12 {
+                    let banks = (self.flash_len / 8192) as u32;
+                    let m = if banks > 0 { banks - 1 } else { 0 };
+                    self.set_flash_bank(((a >> 13) & 3) as usize, bank & m);
+                }
+                return emit(plan, OpKind::SetPrg8r, chip, a, bank);
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 let e0 = self.expr0();
@@ -1992,6 +2208,53 @@ impl Mmc3 {
                 } else {
                     let chr_or = (((e0 >> 3) & 7) as u32) << 7;
                     emit(plan, OpKind::SetChr1, 0, a, (v as u32) | chr_or)
+                }
+            }
+            // External plan P3d-2b.
+            Board::BmcCoolboy | Board::BmcMindkids | Board::M268 => {
+                let e0 = self.expr_at(0);
+                let e2 = self.expr_at(2);
+                let e3 = self.expr_at(3);
+                let sub = self.coolboy_submap();
+                if sub == 8 || sub == 9 {
+                    let writable = if (e0 & 0x10) != 0 { 0u32 } else { 1u32 };
+                    emit(
+                        plan,
+                        OpKind::SetChrMappingWritable,
+                        0,
+                        self.spec.chr_kb * 1024,
+                        writable,
+                    )?;
+                }
+                let mask = 0xFFu32 ^ ((e0 & 0x80) as u32);
+                let mut vv = v;
+                if (e3 & 0x10) != 0 {
+                    if (e3 & 0x40) != 0 {
+                        let cbase = (((self.cmd() & 0x80) as u32) << 5) ^ a;
+                        if cbase == 0x0400 || cbase == 0x0C00 {
+                            vv &= 0x7F;
+                        }
+                    }
+                    let val = ((vv as u32 & 0x80) & mask)
+                        | ((((e0 & 0x08) as u32) << 4) & (!mask))
+                        | (((e2 & 0x0F) as u32) << 3)
+                        | ((a >> 10) & 7)
+                        | (((e0 as u32) & 0x30) << 4);
+                    emit(plan, OpKind::SetChr1, 0, a, val)
+                } else {
+                    if (e3 & 0x40) != 0 {
+                        let cbase = (((self.cmd() & 0x80) as u32) << 5) ^ a;
+                        match cbase {
+                            0x0000 => vv = self.dreg(0),
+                            0x0800 => vv = self.dreg(1),
+                            0x0400 | 0x0C00 => vv = 0,
+                            _ => {}
+                        }
+                    }
+                    let val = ((vv as u32) & mask)
+                        | ((((e0 & 0x08) as u32) << 4) & (!mask))
+                        | (((e0 as u32) & 0x30) << 4);
+                    emit(plan, OpKind::SetChr1, 0, a, val)
                 }
             }
             // External plan P3b2.
@@ -2875,6 +3138,21 @@ impl Mmc3 {
                 emit(plan, OpKind::InstallWrite, HANDLER_MMC3_BS4XXXR_LO_WRITE, 0x6000, 0x7FFF)?;
                 emit(plan, OpKind::InstallWrite, HANDLER_MMC3_BS4XXXR_HI_WRITE, 0x8000, 0x9FFF)?;
             }
+            // External plan P3d-2b.
+            Board::BmcCoolboy | Board::BmcMindkids | Board::M268 => {
+                for i in 0..4 {
+                    self.set_expr_at(i, 0);
+                }
+                self.gen_power(plan)?;
+                let rb = self.coolboy_regs_base();
+                if rb != 0x5000 {
+                    emit(plan, OpKind::InstallWrite, HANDLER_CART_BW, 0x5000, 0x5FFF)?;
+                }
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_AA6023_WRAM_WRITE, 0x6000, 0x7FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_AA6023_WRITE, rb, rb + 0x0FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_AA6023_FLASH_WRITE, 0x8000, 0xFFFF)?;
+                emit(plan, OpKind::InstallRead, HANDLER_CART_BR, 0x8000, 0xFFFF)?;
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 self.set_expr0(0);
@@ -3105,6 +3383,16 @@ impl Mmc3 {
             }
             Board::UnlBmc810131c => {
                 self.set_expr0(0);
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::BmcCoolboy | Board::BmcMindkids | Board::M268 => {
+                for i in 0..4 {
+                    self.set_expr_at(i, 0);
+                }
+                if self.flash_save {
+                    self.set_flash_state(0);
+                    self.set_cfi_mode(0);
+                }
                 self.mmc3_reg_reset(plan)?;
             }
             Board::Unl411120c => {
@@ -3891,6 +4179,109 @@ impl Mmc3 {
         self.cmd_write(addr, val, plan)
     }
 
+    // ---- external plan P3d-2b handlers -----------------------------------
+
+    fn aa6023_wram_write(&self, addr: u32, val: u8) {
+        if (self.a001() & 0x80) != 0 && addr >= 0x6000 {
+            if let Some(w) = &self.wram {
+                let off = (addr - 0x6000) as usize;
+                if off < w.len() {
+                    // SAFETY: single-byte write inside the boxed WRAM.
+                    unsafe { *(w.as_ptr().add(off) as *mut u8) = val; }
+                }
+            }
+        }
+    }
+
+    fn aa6023_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr >= 0x6000 {
+            self.aa6023_wram_write(addr, val);
+        }
+        if (self.expr_at(3) & 0x90) != 0x80 {
+            self.set_expr_at((addr & 3) as usize, val);
+        }
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    fn aa6023_flash_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if addr < 0xC000 {
+            self.cmd_write(addr, val, plan)?;
+        } else {
+            self.irq_write(addr, val, plan)?;
+        }
+        if self.flash_save {
+            let mut fs = self.flash_state();
+            if fs < 10 {
+                self.set_flash_buf_a(fs as usize, (addr & 0xFFF) as u16);
+                self.set_flash_buf_v(fs as usize, val);
+                fs += 1;
+                self.set_flash_state(fs);
+                if fs == 1
+                    && self.flash_buf_a(0) == 0x0AAA
+                    && self.flash_buf_v(0) == 0x98
+                {
+                    self.set_cfi_mode(1);
+                    fs = 0;
+                    self.set_flash_state(0);
+                }
+                const SECTOR: usize = 128 * 1024;
+                let erase_cmd = fs == 6
+                    && self.flash_buf_a(0) == 0x0AAA
+                    && self.flash_buf_v(0) == 0xAA
+                    && self.flash_buf_a(1) == 0x0555
+                    && self.flash_buf_v(1) == 0x55
+                    && self.flash_buf_a(2) == 0x0AAA
+                    && self.flash_buf_v(2) == 0x80
+                    && self.flash_buf_a(3) == 0x0AAA
+                    && self.flash_buf_v(3) == 0xAA
+                    && self.flash_buf_a(4) == 0x0555
+                    && self.flash_buf_v(4) == 0x55;
+                if erase_cmd && self.flash_buf_v(5) == 0x30 {
+                    let offset = self.flash_offset(addr);
+                    let sector = offset / SECTOR;
+                    let mut i = sector * SECTOR;
+                    while i < (sector + 1) * SECTOR {
+                        self.set_flash_byte(i, 0xFF);
+                        i += 1;
+                    }
+                    fs = 0;
+                    self.set_flash_state(0);
+                }
+                if erase_cmd && self.flash_buf_v(5) == 0x10 {
+                    for i in 0..self.flash_len {
+                        self.set_flash_byte(i, 0xFF);
+                    }
+                    fs = 0;
+                    self.set_flash_state(0);
+                }
+                if fs == 4
+                    && self.flash_buf_a(0) == 0x0AAA
+                    && self.flash_buf_v(0) == 0xAA
+                    && self.flash_buf_a(1) == 0x0555
+                    && self.flash_buf_v(1) == 0x55
+                    && self.flash_buf_a(2) == 0x0AAA
+                    && self.flash_buf_v(2) == 0xA0
+                {
+                    let offset = self.flash_offset(addr);
+                    if self.flash_byte(offset) == 0xFF {
+                        self.set_flash_byte(offset, val);
+                    }
+                    fs = 0;
+                    self.set_flash_state(0);
+                }
+            }
+        }
+        if (addr & 0xFFF) != 0x0AAA && (addr & 0xFFF) != 0x0555 {
+            self.set_flash_state(0);
+        }
+        if val == 0xF0 {
+            self.set_flash_state(0);
+            self.set_cfi_mode(0);
+        }
+        self.fix_prg(plan, self.cmd() as i32)
+    }
+
     // ---- external plan P3b2 handlers --------------------------------------
 
     /// 10-24-C-A1's write ($6000-$7FFF): the multicart register, or the
@@ -4366,6 +4757,27 @@ impl Mmc3 {
                 }
                 if (0x8000..=0x9FFF).contains(&addr) {
                     return self.bs4_hi_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P3d-2b.
+            Board::BmcCoolboy | Board::BmcMindkids | Board::M268 => {
+                let rb = self.coolboy_regs_base();
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.aa6023_flash_write(addr, val, plan);
+                }
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    if addr >= rb && addr < rb + 0x1000 {
+                        return self.aa6023_write(addr, val, plan);
+                    }
+                    self.aa6023_wram_write(addr, val);
+                    return Ok(());
+                }
+                if (0x5000..=0x5FFF).contains(&addr) {
+                    if rb == 0x5000 {
+                        return self.aa6023_write(addr, val, plan);
+                    }
+                    return Ok(());
                 }
                 self.generic_write(addr, val, plan)
             }
