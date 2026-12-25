@@ -178,6 +178,25 @@ std::vector<Record> drive(const extmmc3_probe::BoardCase& board) {
         add_write(0x8008, 0x48, "p8008a");  // cmd=0x48 (bit 3 set)
         add_write(0x8001, 0x07, "p8001a");  // E4=7; FixPRG + FixCHR (E3&2)
     }
+    // External plan P3d-1 (anchor-first): BMW8544's read handler latches a
+    // low-bus byte into EXPREGS[1] (E0 & 0xE0 == 0xC0, bus $6a) or
+    // EXPREGS[2] (otherwise, bus $ff) and re-runs FixMMC3CHR(cmd & 0x7F).
+    if (std::strcmp(board.name, "DRAGONFIGHTER") == 0) {
+        add_write(0x6000, 0xC0, "p6000c");  // E0=0xC0 selects the $6a branch
+        readfunc reader = GetReadHandler(0x6000);
+        if (reader) (void)reader(0x6000);
+        steps.push_back(Record{"p6000r", driver.snapshot().text});
+        add_write(0x6001, 0x11, "p6001a");  // odd address: ignored
+    }
+    // External plan P3d-1 (anchor-first): et-4320's multicart register only
+    // accepts writes while $A001 bits 7:6 == 10 and EXPREGS[0] & 7 == 0.
+    if (std::strcmp(board.name, "81-01-31-C") == 0) {
+        add_write(0xA001, 0x80, "pA001");
+        add_write(0x6021, 0x00, "p6021");   // E0=0x21: S=1, BBB=1
+        driver.reset();                     // Reset clears E0, keeps $A001
+        steps.push_back(Record{"pResetB", driver.snapshot().text});
+        add_write(0x6030, 0x00, "p6030");   // E0=0x30: R=1 (CHR-RAM mode)
+    }
     return steps;
 }
 

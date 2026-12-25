@@ -89,8 +89,10 @@ namespace extmmc3_probe {
 /// The low-area read handler the probe installs: a defined value for boards
 /// whose read handler peeks at the bus.
 inline uint8 read_lo(uint32 A) {
-    (void)A;
-    return 0;
+    // A defined, address-dependent value: BMW8544 latches $6a / $ff through
+    // this handler into EXPREGS[1] / EXPREGS[2], so a constant 0 would hide
+    // the read side effect.  Only BMW8544 reads these pages.
+    return static_cast<uint8>((A & 0xFF) ^ 0xA5);
 }
 
 /// Zero the legacy kernel's file-scope registers (see above).
