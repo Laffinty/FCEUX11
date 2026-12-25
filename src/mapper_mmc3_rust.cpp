@@ -44,6 +44,7 @@
 #include "mapper_rust_exec.h"
 
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -149,6 +150,10 @@ constexpr BoardProfile kProfiles[] = {
     {fceu11::kMmc3Board8237A, 256, 256, 0, false, "UNIF 8237A"},
     // External plan P3c.
     {fceu11::kMmc3BoardHpxx, 256, 256, 8, false, "UNIF HPxx"},
+    // External plan P3c-2.
+    {fceu11::kMmc3BoardFk23c, 512, 256, 8, false, "FK23C"},
+    {fceu11::kMmc3BoardFk23ca, 512, 256, 8, false, "UNIF FK23CA"},
+    {fceu11::kMmc3BoardT2271, 128, 128, 8, false, "UNIF T-227-1"},
     {kSentinelMalisb, 128, 128, 0, false, "UNIF MALISB"},
     {kSentinelTbrom, 64, 64, 0, false, "UNIF TBROM"},
     {kSentinelTerom, 32, 32, 0, false, "UNIF TEROM"},
@@ -176,6 +181,10 @@ uint8_t* g_expr = nullptr;   // Rust-owned EXPREGS cell backing buffer (capacity
 uint8_t* g_dipsw = nullptr;  // SHERO's DIPSW byte (Rust-owned cell)
 uint8_t* g_dpsw = nullptr;   // hp10xx's DPSW byte (Rust-owned cell)
 uint32_t g_chrr_len = 0;
+// FK23CA's own CHR-RAM cell (tag CRAM) is not filled by the kernel's
+// GenMMC3Power in legacy (its CHRRAM static shadows the kernel's); keep
+// the fill off for it.
+bool g_chrr_memory_rand = true;
 
 // Test hook: one byte of the Rust-owned EXPR cell (the legacy global no
 // longer receives a migrated board's seeds).
@@ -304,6 +313,23 @@ void Mmc3RustHpxxWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_H
 void Mmc3RustHpxxHiWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_HPXX_HI_WRITE); }
 uint8_t Mmc3RustHpxxRead(uint32 A) { (void)A; return g_dpsw ? *g_dpsw : 0; }
 
+// External plan P3c-2.
+void Mmc3RustT2271LoWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_T2271_LO_WRITE); }
+void Mmc3RustFk23cWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_FK23C_WRITE); }
+void Mmc3RustFk23cHiWrite(uint32 A, uint8 V) { forward_write(A, V, FCEUX11_MAPPER_HANDLER_MMC3_FK23C_HI_WRITE); }
+// t-227-1's read handler substitutes a runtime-only byte (reset_flag) into
+// the low address nibble when EXPREGS[0] bit 6 is set; the byte is read back
+// from the Rust context (never a savestate cell).
+uint8_t Mmc3RustT2271Read(uint32 A) {
+    uint32_t av = A;
+    if (g_expr && (g_expr[0] & 0x40) != 0) {
+        uint8_t flag = 0;
+        if (g_state.ctx) flag = fceux11_mapper_mmc3_reset_flag(g_state.ctx);
+        av = (av & 0xFFF0u) | static_cast<uint32_t>(flag);
+    }
+    return CartBR(av);
+}
+
 // C++ read handlers: thin observers of the Rust-owned state cell bytes.
 // This mirrors the addrlatch bridge's custom readers (latche / dipswitch).
 uint8_t Mmc3RustM12Read(uint32 A) {
@@ -371,6 +397,7 @@ const fceu11::mapper_exec::ReadHandlerEntry kReads[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_M121_READ, Mmc3Rust121Read},
     {FCEUX11_MAPPER_HANDLER_MMC3_M187_READ, Mmc3Rust187Read},
     {FCEUX11_MAPPER_HANDLER_MMC3_HPXX_READ, Mmc3RustHpxxRead},
+    {FCEUX11_MAPPER_HANDLER_MMC3_T2271_READ, Mmc3RustT2271Read},
 };
 
 const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
@@ -430,6 +457,9 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_MMC3_8237_EX_WRITE, Mmc3Rust8237ExWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_HPXX_WRITE, Mmc3RustHpxxWrite},
     {FCEUX11_MAPPER_HANDLER_MMC3_HPXX_HI_WRITE, Mmc3RustHpxxHiWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_T2271_LO_WRITE, Mmc3RustT2271LoWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_FK23C_WRITE, Mmc3RustFk23cWrite},
+    {FCEUX11_MAPPER_HANDLER_MMC3_FK23C_HI_WRITE, Mmc3RustFk23cHiWrite},
 };
 
 fceu11::mapper_exec::Env make_env(fceu11::mapper_bridge::BridgeState& s,
@@ -461,7 +491,7 @@ void memory_rand_after_power() {
         !(*opts & 2)) {
         FCEU_MemoryRand(g_state.wram, g_state.wram_len, true);
     }
-    if (g_chrr && g_chrr_len > 0) {
+    if (g_chrr_memory_rand && g_chrr && g_chrr_len > 0) {
         FCEU_MemoryRand(g_chrr, g_chrr_len, true);
     }
 }
@@ -497,6 +527,7 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     mapper_bridge::release(g_state);
     g_chrr = nullptr;
     g_chrr_len = 0;
+    g_chrr_memory_rand = true;
     g_expr = nullptr;
     g_hooks.release();
 
@@ -529,6 +560,16 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
     if (!mapper_bridge::create_context(g_state, spec, "mapper mmc3 rust", &init)) {
         return;
     }
+    // External plan P3c-2: fk23c derives its PRG mask from the game database
+    // (MasterRomInfoParams["bonus"], default 1 -> 0x3F), read at Init time
+    // exactly as the legacy board did.
+    if (board == fceu11::kMmc3BoardFk23c || board == fceu11::kMmc3BoardFk23ca) {
+        int prg_bonus = 1;
+        auto it = MasterRomInfoParams.find("bonus");
+        if (it != MasterRomInfoParams.end()) prg_bonus = std::atoi(it->second.c_str());
+        const uint8_t mask = static_cast<uint8_t>(0x7F >> prg_bonus);
+        (void)fceux11_mapper_mmc3_set_prg_mask(g_state.ctx, mask);
+    }
 
     // Engine registration in legacy order:
     // WRAM chunk -> battery buffer -> (cells: KTEX, REGS.., CHRR/EXPR/CMDI/
@@ -541,6 +582,11 @@ void fceu11::Mmc3RustInit(CartInfo* info, uint32_t board) {
         info->addSaveGameBuf(init.wram, init.wram_len);
     }
     g_chrr = find_cell(init, "CHRR", &g_chrr_len);
+    if (!g_chrr) {
+        // FK23CA registers its own 8 KiB CHR-RAM under the legacy tag "CRAM".
+        g_chrr = find_cell(init, "CRAM", &g_chrr_len);
+        if (g_chrr) g_chrr_memory_rand = false;
+    }
     if (g_chrr) {
         SetupCartCHRMapping(0x10, g_chrr, g_chrr_len, 1);
     }
@@ -642,6 +688,9 @@ MMC3_RUST_ENTRY(kMapper14RustRegister, 14, "REX SL-1632", UNLSL1632_Init)
 MMC3_RUST_ENTRY(kMapper121RustRegister, 121, "MMC3 PIRATE PROT. A", Mapper121_Init)
 MMC3_RUST_ENTRY(kMapper187RustRegister, 187, "", Mapper187_Init)
 MMC3_RUST_ENTRY(kMapper199RustRegister, 199, "Waixing DBZ variant", Mapper199_Init)
+// External plan P3c-2: mapper 176 used to register itself from boards/fk23c.cpp;
+// the number and the name are unchanged.
+MMC3_RUST_ENTRY(kMapper176RustRegister, 176, "BMCFK23C", BMCFK23C_Init)
 MMC3_RUST_ENTRY(kMapper191RustRegister, 191, "TW MMC3+VRAM Rev. A", Mapper191_Init)
 MMC3_RUST_ENTRY(kMapper192RustRegister, 192, "MMC3 BMC Pirate 192", Mapper192_Init)
 MMC3_RUST_ENTRY(kMapper194RustRegister, 194, "MMC3 BMC Pirate 194", Mapper194_Init)

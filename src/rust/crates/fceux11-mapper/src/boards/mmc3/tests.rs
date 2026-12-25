@@ -4,6 +4,7 @@ fn wram_kb_for(board: u32) -> u32 {
     match board {
         4 | 12 | 37 | 44 | 45 | 47 | 52 | 74 | 118 | 165 | 191 | 192 | 194 | 197 | 245 | 249
         | 250 | 254 | 361 | 366 | BOARD_TKROM | BOARD_TSROM | BOARD_TLSROM => 8,
+        BOARD_FK23C | BOARD_FK23CA | BOARD_T2271 => 8,
         195 | 198 => 16,
         BOARD_HKROM => 1,
         _ => 0,
@@ -1309,11 +1310,338 @@ fn external_p3c_hpxx_state_and_windows() {
     assert_eq!(m.lock(), 0x80);
     m.write_into(0x5000, 0x11, 0, &mut plan).unwrap();
     assert_eq!(m.expr_at(0), 0, "the lock blocks the low writes");
+    // UOROM-mode cwrap maps the whole window to the selected CHR8 bank.
+    m.set_expr_at(2, 0x2A);
+    m.set_expr0(4);
+    plan.clear();
+    m.cwrap(&mut plan, 0x0400, 0).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr8 as u8, 0x2A));
     // The Reset clears the lock and advances the DPSW byte.
     m.reset_into(&mut plan).unwrap();
     assert_eq!(m.lock(), 0);
     assert_eq!(m.dpsw(), 1);
 }
+#[test]
+fn external_p3c2_t2271_and_fk23c_state_and_windows() {
+    let _l = lock();
+    let _g = ProcGuard::new();
+    let mut plan = Plan::new();
+
+    // ---- t-227-1 ---------------------------------------------------------
+    let mut t = Mmc3::new(spec(BOARD_T2271, 0)).unwrap();
+    t.power_into(&mut plan).unwrap();
+    assert_eq!(t.cells.len(), 10);
+    assert_eq!(t.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(t.cells.len_at(9), Some(1));
+    assert_eq!(t.cells.capacity_at(9), Some(8));
+    assert_eq!(t.runtime_reset_flag(), 0x07, "t-227-1 initial reset flag");
+    assert_eq!(t.expr0(), 0);
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_T2271_LO_WRITE
+            && op.a == 0x6000
+            && op.b == 0x7FFF
+    }));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallRead as u8
+            && op.aux == HANDLER_MMC3_T2271_READ
+            && op.a == 0x8000
+            && op.b == 0xFFFF
+    }));
+    // Reset clears EXPREGS[0], advances the runtime flag and wraps mod 16.
+    t.set_expr0(0x55);
+    t.reset_into(&mut plan).unwrap();
+    assert_eq!(t.expr0(), 0);
+    assert_eq!(t.runtime_reset_flag(), 0x08);
+    for _ in 0..8 {
+        t.reset_into(&mut plan).unwrap();
+    }
+    assert_eq!(t.runtime_reset_flag(), 0x00, "the flag wraps mod 16");
+    // Low write: latches A & 0xFF unless bit 7 is set; both fixes run.
+    t.set_expr0(0xFF);
+    t.write_into(0x6040, 0, 0, &mut plan).unwrap();
+    assert_eq!(t.expr0(), 0xFF, "bit 7 locks the latch");
+    t.set_expr0(0);
+    t.write_into(0x6040, 0, 0, &mut plan).unwrap();
+    assert_eq!(t.expr0(), 0x40);
+    // PRG wrap modes.
+    t.set_expr0(0x00);
+    plan.clear();
+    t.pwrap(&mut plan, 0x8000, 0x1F).unwrap();
+    assert_eq!(plan.len, 1);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a, plan.ops[0].b), (OpKind::SetPrg8 as u8, 0x8000, 0x0F));
+    t.set_expr0(0x20);
+    plan.clear();
+    t.pwrap(&mut plan, 0x8000, 0x7F).unwrap();
+    assert_eq!(plan.ops[0].b, 0x5F);
+    t.set_expr0(0x30);
+    plan.clear();
+    t.pwrap(&mut plan, 0x8000, 0x7F).unwrap();
+    assert_eq!(plan.ops[0].b, 0x7F);
+    t.set_expr0(0x02);
+    plan.clear();
+    t.pwrap(&mut plan, 0x8000, 0x05).unwrap();
+    assert_eq!(plan.len, 2);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a, plan.ops[0].b), (OpKind::SetPrg16 as u8, 0x8000, 2));
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 2));
+    plan.clear();
+    t.pwrap(&mut plan, 0xC000, 0x05).unwrap();
+    assert_eq!(plan.len, 0, "mode 2 ignores the high windows");
+    t.set_expr0(0x06);
+    plan.clear();
+    t.pwrap(&mut plan, 0x8000, 0x05).unwrap();
+    assert_eq!(plan.ops[0].b, 3, "mode 2 folds EXPREGS[0] bit 2 into bit 1");
+    t.set_expr0(0x01);
+    plan.clear();
+    t.pwrap(&mut plan, 0x8000, 0x05).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a, plan.ops[0].b), (OpKind::SetPrg32 as u8, 0x8000, 1));
+    plan.clear();
+    t.pwrap(&mut plan, 0xC000, 0x05).unwrap();
+    assert_eq!(plan.len, 0, "mode 1 ignores the high windows");
+    // CHR wrap modes.
+    t.set_expr0(0x00);
+    plan.clear();
+    t.cwrap(&mut plan, 0x0400, 0x95).unwrap();
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x0400, 0x15));
+    t.set_expr0(0x08);
+    plan.clear();
+    t.cwrap(&mut plan, 0x0400, 0x95).unwrap();
+    assert_eq!(plan.ops[0].b, 0x95);
+    t.set_expr0(0x20);
+    plan.clear();
+    t.cwrap(&mut plan, 0x0400, 0x83).unwrap();
+    assert_eq!(plan.ops[0].b, 0x283);
+    t.set_expr0(0x30);
+    plan.clear();
+    t.cwrap(&mut plan, 0x0400, 0x83).unwrap();
+    assert_eq!(plan.ops[0].b, 0x383);
+
+    // ---- FK23C / FK23CA --------------------------------------------------
+    let mut f = Mmc3::new(spec(BOARD_FK23C, 0)).unwrap();
+    f.power_into(&mut plan).unwrap();
+    assert_eq!(f.cells.len(), 12);
+    assert_eq!(f.cells.tag_at(9), Some(&b"EXPR\0"[..]));
+    assert_eq!(f.cells.len_at(9), Some(8));
+    assert_eq!(f.cells.tag_at(10), Some(&b"UCHR\0"[..]));
+    assert_eq!(f.cells.tag_at(11), Some(&b"DPSW\0"[..]));
+    assert!(f.chrr_ptr().is_null());
+    assert_eq!((f.expr_at(0), f.expr_at(4), f.dpsw(), f.unromchr()), (0, 0xFF, 0, 0));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_FK23C_WRITE
+            && op.a == 0x5000
+            && op.b == 0x5FFF
+    }));
+    assert!(plan.ops[..plan.len as usize].iter().any(|op| {
+        op.kind == OpKind::InstallWrite as u8
+            && op.aux == HANDLER_MMC3_FK23C_HI_WRITE
+            && op.a == 0x8000
+            && op.b == 0xFFFF
+    }));
+    let mut fa = Mmc3::new(spec(BOARD_FK23CA, 0)).unwrap();
+    fa.power_into(&mut plan).unwrap();
+    assert_eq!(fa.cells.len(), 13);
+    assert_eq!(fa.cells.tag_at(9), Some(&b"CRAM\0"[..]));
+    assert_eq!(fa.cells.len_at(9), Some(8192));
+    assert_eq!(fa.cells.tag_at(10), Some(&b"EXPR\0"[..]));
+    assert_eq!(fa.cells.tag_at(11), Some(&b"UCHR\0"[..]));
+    assert_eq!(fa.cells.tag_at(12), Some(&b"DPSW\0"[..]));
+    assert!(!fa.chrr_ptr().is_null());
+    // The low write is gated by address bit (dipswitch + 4).
+    f.write_into(0x5011, 0x22, 0, &mut plan).unwrap();
+    assert_eq!(f.expr_at(1), 0x22);
+    f.write_into(0x5001, 0x77, 0, &mut plan).unwrap();
+    assert_eq!(f.expr_at(1), 0x22, "the gate rejects the write");
+    // Reset advances DPSW mod 8 and re-seeds the EXP registers, not UCHR.
+    f.set_unromchr(2);
+    f.reset_into(&mut plan).unwrap();
+    assert_eq!(f.dpsw(), 1);
+    assert_eq!((f.expr_at(0), f.expr_at(3), f.expr_at(4), f.expr_at(7)), (0, 0, 0xFF, 0xFF));
+    assert_eq!(f.unromchr(), 2, "Reset leaves UCHR alone");
+    f.set_dpsw(7);
+    f.reset_into(&mut plan).unwrap();
+    assert_eq!(f.dpsw(), 0);
+    // PRG mask: default 0x3F, overridable by the database hook.
+    f.set_dpsw(0);
+    f.set_expr_at(0, 0);
+    f.set_expr_at(3, 0);
+    plan.clear();
+    f.pwrap(&mut plan, 0x8000, 0xFF).unwrap();
+    assert_eq!(plan.ops[0].b, 0x3F);
+    f.set_prg_mask(0x1F);
+    plan.clear();
+    f.pwrap(&mut plan, 0x8000, 0xFF).unwrap();
+    assert_eq!(plan.ops[0].b, 0x1F);
+    // PRG wrap modes.
+    f.set_expr_at(0, 4);
+    f.set_expr_at(1, 0x0A);
+    f.set_a001(3);
+    plan.clear();
+    f.pwrap(&mut plan, 0x8000, 0).unwrap();
+    assert_eq!(plan.len, 2);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetPrg32 as u8, 5));
+    assert_eq!((plan.ops[1].kind, plan.ops[1].aux, plan.ops[1].b), (OpKind::SetPrg8r as u8, 0x10, 3));
+    f.set_expr_at(0, 3);
+    f.set_expr_at(1, 0x08);
+    plan.clear();
+    f.pwrap(&mut plan, 0x8000, 0).unwrap();
+    assert_eq!(plan.len, 3);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetPrg16 as u8, 8));
+    assert_eq!((plan.ops[1].kind, plan.ops[1].a, plan.ops[1].b), (OpKind::SetPrg16 as u8, 0xC000, 8));
+    f.set_expr_at(0, 1);
+    f.set_expr_at(1, 0x02);
+    plan.clear();
+    f.pwrap(&mut plan, 0x8000, 0xE0).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetPrg8 as u8, 4));
+    f.set_expr_at(0, 0);
+    f.set_expr_at(1, 0);
+    f.set_expr_at(3, 2);
+    f.set_expr_at(4, 0x21);
+    f.set_expr_at(5, 0x22);
+    plan.clear();
+    f.pwrap(&mut plan, 0x8000, 0x07).unwrap();
+    assert_eq!(plan.len, 4);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].a, plan.ops[0].b), (OpKind::SetPrg8 as u8, 0x8000, 7));
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0xC000, 0x21));
+    assert_eq!((plan.ops[2].a, plan.ops[2].b), (0xE000, 0x22));
+    assert_eq!((plan.ops[3].kind, plan.ops[3].aux), (OpKind::SetPrg8r as u8, 0x10));
+    // CHR wrap modes.
+    f.set_expr_at(0, 0x40);
+    f.set_expr_at(2, 0x10);
+    f.set_unromchr(3);
+    plan.clear();
+    f.cwrap(&mut plan, 0, 0).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr8 as u8, 0x13));
+    f.set_expr_at(0, 0x20);
+    plan.clear();
+    f.cwrap(&mut plan, 0x0400, 0x55).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].aux, plan.ops[0].b), (OpKind::SetChr1r as u8, 0x10, 0x55));
+    f.set_expr_at(0, 0);
+    f.set_expr_at(3, 0);
+    plan.clear();
+    f.cwrap(&mut plan, 0x0400, 0x15).unwrap();
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr1 as u8, 0x95));
+    f.set_expr_at(3, 2);
+    f.set_expr_at(6, 0xAA);
+    f.set_expr_at(7, 0xBB);
+    f.set_dreg(0, 1);
+    f.set_dreg(1, 3);
+    f.set_cmd(0);
+    plan.clear();
+    f.cwrap(&mut plan, 0x0400, 0x15).unwrap();
+    assert_eq!(plan.len, 5);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x0400, 0x95));
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x0000, 0x81));
+    assert_eq!((plan.ops[2].a, plan.ops[2].b), (0x0400, 0xAA));
+    assert_eq!((plan.ops[3].a, plan.ops[3].b), (0x0800, 0x83));
+    assert_eq!((plan.ops[4].a, plan.ops[4].b), (0x0C00, 0xBB));
+    // fix_chr pruning: E0 bit 6 -> one CHR8 + mwrap; E0 bit 5 -> 8 CHR1R;
+    // E3 bit 2 -> the surviving four variable windows + four fixed windows.
+    f.set_expr_at(0, 0x40);
+    f.set_expr_at(2, 0x10);
+    f.set_unromchr(2);
+    plan.clear();
+    f.fix_chr(&mut plan, 0).unwrap();
+    assert_eq!(plan.len, 2);
+    assert_eq!((plan.ops[0].kind, plan.ops[0].b), (OpKind::SetChr8 as u8, 0x12));
+    assert_eq!((plan.ops[1].kind, plan.ops[1].a), (OpKind::SetMirror as u8, 1));
+    f.set_expr_at(0, 0x20);
+    plan.clear();
+    f.fix_chr(&mut plan, 0).unwrap();
+    assert_eq!(plan.len, 9);
+    assert!(plan.ops[..8].iter().all(|op| op.kind == OpKind::SetChr1r as u8 && op.aux == 0x10));
+    f.set_expr_at(0, 0);
+    f.set_expr_at(2, 0x10);
+    f.set_expr_at(3, 2);
+    f.set_cmd(0);
+    f.set_dreg(0, 0);
+    f.set_dreg(1, 2);
+    plan.clear();
+    f.fix_chr(&mut plan, 0).unwrap();
+    assert_eq!(plan.len, 9);
+    // fixed == cbase: the i=4..7 variable windows survive.
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x1000, 0x84));
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1400, 0x85));
+    assert_eq!((plan.ops[2].a, plan.ops[2].b), (0x1800, 0x86));
+    assert_eq!((plan.ops[3].a, plan.ops[3].b), (0x1C00, 0x87));
+    assert_eq!((plan.ops[4].a, plan.ops[4].b), (0x0000, 0x80));
+    assert_eq!((plan.ops[5].a, plan.ops[5].b), (0x0400, 0xAA));
+    assert_eq!((plan.ops[6].a, plan.ops[6].b), (0x0800, 0x82));
+    assert_eq!((plan.ops[7].a, plan.ops[7].b), (0x0C00, 0xBB));
+    // bit 7 toggling mid-cmd_write: fixed sits in the other half, so the
+    // i=0..3 variable windows survive and the fixed windows overwrite 4..7.
+    plan.clear();
+    f.fix_chr(&mut plan, 0x80).unwrap();
+    assert_eq!(plan.len, 9);
+    assert_eq!((plan.ops[0].a, plan.ops[0].b), (0x1000, 0x80));
+    assert_eq!((plan.ops[1].a, plan.ops[1].b), (0x1400, 0x81));
+    assert_eq!((plan.ops[2].a, plan.ops[2].b), (0x1800, 0x82));
+    assert_eq!((plan.ops[3].a, plan.ops[3].b), (0x1C00, 0x83));
+    assert_eq!((plan.ops[4].a, plan.ops[4].b), (0x0000, 0x80));
+    // High write: the E0 bit 6/5 branch, the $8001 branch, the command write
+    // (bit 6/7 toggles inside the 32-op budget) and the IRQ branch.
+    f.set_expr_at(0, 0x40);
+    f.set_expr_at(2, 0x10);
+    f.set_expr_at(3, 0);
+    f.set_unromchr(0);
+    f.write_into(0x8000, 0x03, 0, &mut plan).unwrap();
+    assert_eq!(f.unromchr(), 3);
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetChr8 as u8 && op.b == 0x13));
+    f.set_expr_at(0, 0x50);
+    f.write_into(0x8000, 0x01, 0, &mut plan).unwrap();
+    assert_eq!(f.unromchr(), 0);
+    assert_eq!(plan.len, 0, "E0 bit 4 suppresses the CHR fix");
+    f.set_expr_at(0, 0);
+    f.set_expr_at(3, 2);
+    f.set_cmd(0x49);
+    f.write_into(0x8001, 0x09, 0, &mut plan).unwrap();
+    assert_eq!(f.expr_at(5), 9, "E4|(cmd & 3) selects E5");
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetPrg8 as u8 && op.a == 0xE000 && op.b == 9));
+    f.set_cmd(0);
+    f.set_expr_at(3, 0);
+    plan.clear();
+    f.write_into(0xC000, 0x06, 0, &mut plan).unwrap();
+    assert_eq!(f.irql(), 0x06);
+    f.write_into(0xC001, 0x00, 0, &mut plan).unwrap();
+    assert_eq!(f.irqr(), 1);
+    f.write_into(0x8000, 0x46, 0, &mut plan).unwrap();
+    assert_eq!(f.cmd(), 0x46);
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetPrg8r as u8 && op.aux == 0x10 && op.a == 0x6000));
+    // Toggling both command bits in one write stays within the 32-op plan.
+    f.set_expr_at(3, 2);
+    f.write_into(0x8000, 0xC0, 0, &mut plan).unwrap();
+    assert_eq!(f.cmd(), 0xC0);
+    assert!(plan.ops[..plan.len as usize]
+        .iter()
+        .any(|op| op.kind == OpKind::SetChr1 as u8 && op.a == 0x1000 && op.b == 0x80));
+    // FK23CA's low write clears E0 bits 0..2 when E3 bit 1 is set.
+    let mut fc = Mmc3::new(spec(BOARD_FK23C, 0)).unwrap();
+    fc.power_into(&mut plan).unwrap();
+    fc.write_into(0x5010, 0x45, 0, &mut plan).unwrap();
+    fc.write_into(0x5013, 0x02, 0, &mut plan).unwrap();
+    assert_eq!(fc.expr0(), 0x45, "FK23C leaves E0 alone");
+    let mut fa2 = Mmc3::new(spec(BOARD_FK23CA, 0)).unwrap();
+    fa2.power_into(&mut plan).unwrap();
+    fa2.write_into(0x5010, 0x45, 0, &mut plan).unwrap();
+    fa2.write_into(0x5013, 0x02, 0, &mut plan).unwrap();
+    assert_eq!(fa2.expr0(), 0x40, "FK23CA clears E0 & 7");
+    // The UNIF CHR-RAM swap on $8000 0x46 / 0x47.
+    let mut fu = Mmc3::new(Mmc3Spec { unif_chrram: 1, ..spec(BOARD_FK23C, 0) }).unwrap();
+    fu.power_into(&mut plan).unwrap();
+    fu.set_expr_at(0, 0);
+    fu.set_cmd(0);
+    fu.write_into(0x8000, 0x46, 0, &mut plan).unwrap();
+    assert_eq!(fu.cmd(), 0x47);
+    fu.write_into(0x8000, 0x47, 0, &mut plan).unwrap();
+    assert_eq!(fu.cmd(), 0x46);
+}
+
 #[test]
 fn external_p3b2_boards_state_and_windows() {
     let _l = lock();

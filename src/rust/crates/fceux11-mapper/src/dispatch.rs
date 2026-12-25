@@ -83,6 +83,16 @@ pub trait MapperBoard {
     fn cells_mut(&mut self) -> Option<&mut StateCells> {
         None
     }
+
+    /// Runtime-only board byte (never part of any savestate): MMC3 t-227-1's
+    /// reset flag, read by its C++ read handler. Families without one return 0.
+    fn runtime_reset_flag(&self) -> u8 {
+        0
+    }
+
+    /// Set an MMC3 board parameter that is not part of the saved state: fk23c's
+    /// PRG mask from the game database. Families that have none ignore it.
+    fn set_mmc3_prg_mask(&mut self, _mask: u8) {}
 }
 
 /// One registered family row.
@@ -291,6 +301,14 @@ impl MapperBoard for Mmc3 {
 
     fn cells_mut(&mut self) -> Option<&mut StateCells> {
         Some(self.state_cells_mut())
+    }
+
+    fn runtime_reset_flag(&self) -> u8 {
+        Mmc3::runtime_reset_flag(self)
+    }
+
+    fn set_mmc3_prg_mask(&mut self, mask: u8) {
+        Mmc3::set_prg_mask(self, mask);
     }
 }
 

@@ -453,6 +453,46 @@ pub unsafe extern "C" fn fceux11_mapper_process_cell(id: u32, out_len: *mut u32)
     ptr
 }
 
+/// Read a board's runtime-only byte (never part of any savestate): the MMC3
+/// t-227-1 reset flag used by that board's C++ read handler. Returns 0 for a
+/// null context, a closed context, or a family without the byte.
+///
+/// # Safety
+/// `ctx` must be null or a live context from `fceux11_mapper_create`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_mmc3_reset_flag(ctx: *mut MapperCtx) -> u8 {
+    if ctx.is_null() {
+        return 0;
+    }
+    // SAFETY: null-checked above; the caller owns a live context.
+    let ctx = unsafe { &*ctx };
+    match ctx.board() {
+        Ok(board) => board.runtime_reset_flag(),
+        Err(_) => 0,
+    }
+}
+
+/// Pass the game-database PRG bonus mask to an fk23c board (runtime-only, not
+/// saved in any savestate). Returns 0 on success or a negative mapper error.
+///
+/// # Safety
+/// `ctx` must be null or a live context from `fceux11_mapper_create`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_mmc3_set_prg_mask(ctx: *mut MapperCtx, mask: u8) -> i32 {
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    // SAFETY: null-checked above; the caller owns a live context.
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.set_mmc3_prg_mask(mask);
+            0
+        }
+        Err(e) => e.code(),
+    }
+}
+
 /// Write the state body: 16 bytes for NROM, 17 for the datalatch family.
 /// Returns bytes written, or 0 on failure (null arguments, a closed context,
 /// or a `cap` below that board's body length).

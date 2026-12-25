@@ -59,6 +59,8 @@ use crate::plan::{
     HANDLER_MMC3_411120C_WRITE, HANDLER_MMC3_1024CA1_WRITE, HANDLER_MMC3_SUPER24_WRITE,
     HANDLER_MMC3_8237_WRITE, HANDLER_MMC3_8237_EX_WRITE,
     HANDLER_MMC3_HPXX_WRITE, HANDLER_MMC3_HPXX_HI_WRITE, HANDLER_MMC3_HPXX_READ,
+    HANDLER_MMC3_T2271_LO_WRITE, HANDLER_MMC3_T2271_READ,
+    HANDLER_MMC3_FK23C_WRITE, HANDLER_MMC3_FK23C_HI_WRITE,
     HANDLER_MMC3_M196_WRITE, HANDLER_MMC3_M196_WRITE_LO, HANDLER_MMC3_M205_WRITE,
     HANDLER_MMC3_M249_WRITE, HANDLER_MMC3_M250_IRQ_WRITE, HANDLER_MMC3_M250_WRITE,
     HANDLER_MMC3_M254_WRAM_READ, HANDLER_MMC3_M254_WRITE, HANDLER_MMC3_M37_WRITE,
@@ -108,6 +110,12 @@ pub const BOARD_8237A: u32 = 326;
 
 // External plan P3c: hp10xx (UNIF HPxx) is UNIF-only.
 pub const BOARD_HPXX: u32 = 327;
+
+// External plan P3c-2: FK23C keeps its iNES number (176); FK23CA and
+// T-227-1 are UNIF-only and take the next free sentinels.
+pub const BOARD_FK23C: u32 = 176;
+pub const BOARD_T2271: u32 = 328;
+pub const BOARD_FK23CA: u32 = 329;
 
 /// Every board identity the MMC3 family owns after P3.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -186,6 +194,11 @@ pub enum Board {
     Unl8237A,
     /// External plan P3c: UNIF-only board.
     UnlHpxx,
+    /// External plan P3c-2: FK23C (iNES 176), FK23CA (UNIF-only) and T-227-1
+    /// (UNIF-only).
+    BmcFk23c,
+    BmcFk23ca,
+    UnlT2271,
 }
 
 impl Board {
@@ -255,6 +268,9 @@ impl Board {
             BOARD_8237 => Board::Unl8237,
             BOARD_8237A => Board::Unl8237A,
             BOARD_HPXX => Board::UnlHpxx,
+            BOARD_FK23C => Board::BmcFk23c,
+            BOARD_T2271 => Board::UnlT2271,
+            BOARD_FK23CA => Board::BmcFk23ca,
             _ => return None,
         })
     }
@@ -325,6 +341,9 @@ impl Board {
             Board::Unl8237 => BOARD_8237,
             Board::Unl8237A => BOARD_8237A,
             Board::UnlHpxx => BOARD_HPXX,
+            Board::BmcFk23c => BOARD_FK23C,
+            Board::BmcFk23ca => BOARD_FK23CA,
+            Board::UnlT2271 => BOARD_T2271,
         }
     }
 
@@ -353,6 +372,7 @@ pub const ALL_BOARD_CODES: &[u32] = &[
     BOARD_TQROM, BOARD_HKROM, 238, 219, BOARD_KOF97, 258, 189, 208, 259, 123, 14,
     BOARD_SA9602B, BOARD_SHEROES, BOARD_8IN1, BOARD_830118C, 121, 187, 199,
     BOARD_411120C, BOARD_1024CA1, BOARD_SUPER24, BOARD_8237, BOARD_8237A, BOARD_HPXX,
+    BOARD_FK23C, BOARD_T2271, BOARD_FK23CA,
 ];
 
 /// Legacy Mapper114's command permutation table (also exported by mmc3.cpp
@@ -458,6 +478,9 @@ pub struct Mmc3 {
     unromchr: *mut u8,
     dpsw: *mut u8,
     lock: *mut u8,
+    /// External plan P3c-2: fk23c's PRG mask from the game database
+    /// (MasterRomInfoParams["bonus"], default 1 -> 0x3F).
+    prg_mask: u8,
     wram: Option<Box<[u8]>>,
     wram_len: u32,
     battery: bool,
@@ -698,6 +721,26 @@ impl Mmc3 {
                 dpsw = add_cell(&mut cells, b"DPSW\0", 1)?;
                 lock = add_cell(&mut cells, b"LOCK\0", 1)?;
             }
+            // External plan P3c-2.
+            Board::BmcFk23c => {
+                expr = add_expr_cell(&mut cells, 8)?;
+                expr_len = 8;
+                unromchr = add_cell(&mut cells, b"UCHR\0", 1)?;
+                dpsw = add_cell(&mut cells, b"DPSW\0", 1)?;
+            }
+            Board::BmcFk23ca => {
+                // The legacy registers its own 8 KiB CHR-RAM as "CRAM"
+                // before EXPR / UCHR / DPSW.
+                chrr = add_cell(&mut cells, b"CRAM\0", 8192)?;
+                expr = add_expr_cell(&mut cells, 8)?;
+                expr_len = 8;
+                unromchr = add_cell(&mut cells, b"UCHR\0", 1)?;
+                dpsw = add_cell(&mut cells, b"DPSW\0", 1)?;
+            }
+            Board::UnlT2271 => {
+                expr = add_expr_cell(&mut cells, 1)?;
+                expr_len = 1;
+            }
             Board::Unl411120c => {
                 expr = add_expr_cell(&mut cells, 1)?;
                 expr_len = 1;
@@ -797,11 +840,12 @@ impl Mmc3 {
             mirr,
             swap,
             tksmir: UnsafeCell::new([0u8; 8]),
-            reset_flag: UnsafeCell::new(0),
+            reset_flag: UnsafeCell::new(if board == Board::UnlT2271 { 0x07 } else { 0 }),
             big2,
             unromchr,
             dpsw,
             lock,
+            prg_mask: 0x3F,
             wram,
             wram_len,
             battery,
@@ -1136,6 +1180,17 @@ impl Mmc3 {
         self.board
     }
 
+    /// External plan P3c-2: t-227-1's runtime-only reset flag (never a
+    /// savestate cell).
+    pub fn runtime_reset_flag(&self) -> u8 {
+        self.reset_flag()
+    }
+
+    /// External plan P3c-2: fk23c's PRG mask from the game database.
+    pub fn set_prg_mask(&mut self, v: u8) {
+        self.prg_mask = v;
+    }
+
     // ---- wrap functions ----------------------------------------------------
 
     fn pwrap(&self, plan: &mut Plan, a: u32, v: u8) -> Result<(), MapperError> {
@@ -1298,6 +1353,77 @@ impl Mmc3 {
                     ((e1 & 0x10) as u32, 0x1F)
                 };
                 emit(plan, OpKind::SetPrg8, 0, a, ((v as u32) & mask) | (base << 1))?;
+                return emit(plan, OpKind::SetPrg8r, 0x10, 0x6000, (self.a001() & 3) as u32);
+            }
+            // External plan P3c-2.
+            Board::UnlT2271 => {
+                let e0 = self.expr0();
+                let mut va: u32 = (v & 0x3F) as u32;
+                if (e0 & 0x20) != 0 {
+                    va &= 0x1F;
+                    va |= 0x40;
+                    va |= ((e0 & 0x10) as u32) << 1;
+                } else {
+                    va &= 0x0F;
+                    va |= ((e0 & 0x18) as u32) << 1;
+                }
+                match e0 & 3 {
+                    0 => {}
+                    2 => {
+                        let v2 = (va & 0xFD) | (((e0 & 4) >> 1) as u32);
+                        if a < 0xC000 {
+                            emit(plan, OpKind::SetPrg16, 0, 0x8000, v2 >> 1)?;
+                            return emit(plan, OpKind::SetPrg16, 0, 0xC000, v2 >> 1);
+                        }
+                        return Ok(());
+                    }
+                    _ => {
+                        // Modes 1 and 3.
+                        if a < 0xC000 {
+                            return emit(plan, OpKind::SetPrg32, 0, 0x8000, va >> 2);
+                        }
+                        return Ok(());
+                    }
+                }
+                return emit(plan, OpKind::SetPrg8, 0, a, va);
+            }
+            Board::BmcFk23c | Board::BmcFk23ca => {
+                let e0 = self.expr_at(0);
+                let e1 = self.expr_at(1);
+                match e0 & 7 {
+                    4 => {
+                        emit(plan, OpKind::SetPrg32, 0, 0x8000, (e1 >> 1) as u32)?;
+                    }
+                    3 => {
+                        emit(plan, OpKind::SetPrg16, 0, 0x8000, e1 as u32)?;
+                        emit(plan, OpKind::SetPrg16, 0, 0xC000, e1 as u32)?;
+                    }
+                    _ => {
+                        if (e0 & 3) != 0 {
+                            let blocksize = 6u32 - ((e0 & 3) as u32);
+                            let mask = (1u32 << blocksize) - 1;
+                            emit(
+                                plan,
+                                OpKind::SetPrg8,
+                                0,
+                                a,
+                                ((v as u32) & mask) | ((e1 as u32) << 1),
+                            )?;
+                        } else {
+                            emit(
+                                plan,
+                                OpKind::SetPrg8,
+                                0,
+                                a,
+                                (v as u32) & (self.prg_mask as u32),
+                            )?;
+                        }
+                        if (self.expr_at(3) & 2) != 0 {
+                            emit(plan, OpKind::SetPrg8, 0, 0xC000, self.expr_at(4) as u32)?;
+                            emit(plan, OpKind::SetPrg8, 0, 0xE000, self.expr_at(5) as u32)?;
+                        }
+                    }
+                }
                 return emit(plan, OpKind::SetPrg8r, 0x10, 0x6000, (self.a001() & 3) as u32);
             }
             // External plan P3b2.
@@ -1614,7 +1740,7 @@ impl Mmc3 {
                         2 => ((e2 & 0x3E) | (u & 1)) as u32,
                         _ => ((e2 & 0x3C) | (u & 3)) as u32,
                     };
-                    return emit(plan, OpKind::SetChr8, 0, val, 0);
+                    return emit(plan, OpKind::SetChr8, 0, 0, val);
                 }
                 let (base, mask): (u32, u32) = if (e0 & 1) != 0 {
                     ((self.expr_at(2) & 0x30) as u32, 0x7F)
@@ -1622,6 +1748,44 @@ impl Mmc3 {
                     ((self.expr_at(2) & 0x20) as u32, 0xFF)
                 };
                 emit(plan, OpKind::SetChr1, 0, a, ((v as u32) & mask) | (base << 3))
+            }
+            // External plan P3c-2.
+            Board::UnlT2271 => {
+                let e0 = self.expr0();
+                let mut va: u32 = v as u32;
+                if (e0 & 0x20) != 0 {
+                    va |= 0x200;
+                    va |= ((e0 & 0x10) as u32) << 4;
+                } else {
+                    va &= 0x7F;
+                    va |= ((e0 & 0x18) as u32) << 4;
+                }
+                emit(plan, OpKind::SetChr1, 0, a, va)
+            }
+            Board::BmcFk23c | Board::BmcFk23ca => {
+                let e0 = self.expr_at(0);
+                if (e0 & 0x40) != 0 {
+                    return emit(
+                        plan,
+                        OpKind::SetChr8,
+                        0,
+                        0,
+                        (self.expr_at(2) | self.unromchr()) as u32,
+                    );
+                }
+                if (e0 & 0x20) != 0 {
+                    return emit(plan, OpKind::SetChr1r, 0x10, a, v as u32);
+                }
+                let base = ((self.expr_at(2) & 0x7F) as u32) << 3;
+                if (self.expr_at(3) & 2) != 0 {
+                    let fixed = ((self.cmd() & 0x80) as u32) << 5;
+                    emit(plan, OpKind::SetChr1, 0, a, (v as u32) | base)?;
+                    emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0000, (self.dreg(0) as u32) | base)?;
+                    emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0400, (self.expr_at(6) as u32) | base)?;
+                    emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0800, (self.dreg(1) as u32) | base)?;
+                    return emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0C00, (self.expr_at(7) as u32) | base);
+                }
+                emit(plan, OpKind::SetChr1, 0, a, (v as u32) | base)
             }
             // External plan P3b2.
             Board::Unl411120c => {
@@ -1862,6 +2026,70 @@ impl Mmc3 {
             // the intermediate mapping writes are unobservable (the same
             // argument mapper 245 uses).
             self.cwrap(plan, 0, 0)?;
+            let a000 = self.a000();
+            return self.mwrap(plan, a000);
+        }
+
+        if self.board == Board::BmcFk23c || self.board == Board::BmcFk23ca {
+            let e0 = self.expr_at(0);
+            if (e0 & 0x40) != 0 {
+                // Every cwrap call maps the whole window to E2 | unromchr:
+                // one op is the final state of the eight calls.
+                emit(
+                    plan,
+                    OpKind::SetChr8,
+                    0,
+                    0,
+                    (self.expr_at(2) | self.unromchr()) as u32,
+                )?;
+            } else if (e0 & 0x20) != 0 {
+                for (i, val) in vals.iter().enumerate() {
+                    emit(
+                        plan,
+                        OpKind::SetChr1r,
+                        0x10,
+                        cbase ^ Self::CHR_FIX_OFFSETS[i],
+                        *val as u32,
+                    )?;
+                }
+            } else {
+                let base = ((self.expr_at(2) & 0x7F) as u32) << 3;
+                if (self.expr_at(3) & 2) != 0 {
+                    // The legacy cwrap writes the variable window at A
+                    // (cbase-based) and four fixed windows at MMC3_cmd's
+                    // cbase.  When the command's bit 7 is mid-change
+                    // (cmd_write calls FixMMC3CHR with the new V before
+                    // MMC3_cmd is updated) the two halves are disjoint and
+                    // the fixed windows overwrite the opposite half; emit
+                    // only the surviving variable half plus the four fixed
+                    // windows (8 ops instead of 40).
+                    let fixed = ((self.cmd() & 0x80) as u32) << 5;
+                    let first = if fixed == cbase { 4 } else { 0 };
+                    for (i, val) in vals.iter().enumerate().skip(first).take(4) {
+                        emit(
+                            plan,
+                            OpKind::SetChr1,
+                            0,
+                            cbase ^ Self::CHR_FIX_OFFSETS[i],
+                            (*val as u32) | base,
+                        )?;
+                    }
+                    emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0000, (self.dreg(0) as u32) | base)?;
+                    emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0400, (self.expr_at(6) as u32) | base)?;
+                    emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0800, (self.dreg(1) as u32) | base)?;
+                    emit(plan, OpKind::SetChr1, 0, fixed ^ 0x0C00, (self.expr_at(7) as u32) | base)?;
+                } else {
+                    for (i, val) in vals.iter().enumerate() {
+                        emit(
+                            plan,
+                            OpKind::SetChr1,
+                            0,
+                            cbase ^ Self::CHR_FIX_OFFSETS[i],
+                            (*val as u32) | base,
+                        )?;
+                    }
+                }
+            }
             let a000 = self.a000();
             return self.mwrap(plan, a000);
         }
@@ -2396,6 +2624,30 @@ impl Mmc3 {
                 emit(plan, OpKind::InstallWrite, HANDLER_MMC3_HPXX_WRITE, 0x5000, 0x5FFF)?;
                 emit(plan, OpKind::InstallWrite, HANDLER_MMC3_HPXX_HI_WRITE, 0x8000, 0xFFFF)?;
             }
+            // External plan P3c-2.
+            Board::BmcFk23c | Board::BmcFk23ca => {
+                // The legacy runs GenMMC3Power, seeds its registers, then
+                // re-runs FixPRG/FixCHR (the second pass overwrites the
+                // first): seeding first keeps the plan inside the 32-op
+                // budget with the same final state.  unromchr is not
+                // touched by Power, matching the legacy static.
+                self.set_dpsw(0);
+                for i in 0..4 {
+                    self.set_expr_at(i, 0);
+                }
+                for i in 4..8 {
+                    self.set_expr_at(i, 0xFF);
+                }
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_FK23C_WRITE, 0x5000, 0x5FFF)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_FK23C_HI_WRITE, 0x8000, 0xFFFF)?;
+            }
+            Board::UnlT2271 => {
+                self.set_expr0(0);
+                self.gen_power(plan)?;
+                emit(plan, OpKind::InstallWrite, HANDLER_MMC3_T2271_LO_WRITE, 0x6000, 0x7FFF)?;
+                emit(plan, OpKind::InstallRead, HANDLER_MMC3_T2271_READ, 0x8000, 0xFFFF)?;
+            }
             // External plan P3b2.
             Board::Unl411120c => {
                 self.set_expr0(0);
@@ -2602,6 +2854,26 @@ impl Mmc3 {
                 self.set_expr_at(3, 0);
                 // MMC3RegReset already runs both fixes; the legacy's
                 // explicit repeats are the same ops again (32-op budget).
+                self.mmc3_reg_reset(plan)?;
+            }
+            // External plan P3c-2.
+            Board::BmcFk23c | Board::BmcFk23ca => {
+                let d = (self.dpsw() + 1) & 7;
+                self.set_dpsw(d);
+                for i in 0..4 {
+                    self.set_expr_at(i, 0);
+                }
+                for i in 4..8 {
+                    self.set_expr_at(i, 0xFF);
+                }
+                // MMC3RegReset runs both fixes; the legacy's explicit
+                // repeats after it are the same ops again.
+                self.mmc3_reg_reset(plan)?;
+            }
+            Board::UnlT2271 => {
+                self.set_expr0(0);
+                let f = (self.reset_flag() + 1) & 0x0F;
+                self.set_reset_flag(f);
                 self.mmc3_reg_reset(plan)?;
             }
             Board::Unl411120c => {
@@ -3227,6 +3499,81 @@ impl Mmc3 {
         }
     }
 
+    /// t-227-1's low write ($6000-$7FFF): latches EXPREGS[0] = A & 0xFF
+    /// unless bit 7 is already set, then re-runs both fixes.
+    fn t2271_lo_write(&self, addr: u32, _val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.expr0() & 0x80) == 0 {
+            self.set_expr0((addr & 0xFF) as u8);
+        }
+        self.fix_prg(plan, self.cmd() as i32)?;
+        self.fix_chr(plan, self.cmd() as i32)
+    }
+
+    /// fk23c's low write ($5000-$5FFF): the dipswitch-gated EXP latch, then
+    /// the FK23CA-only E0 &= ~7 adjustment.
+    fn fk23c_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        let d = self.dpsw() as u32;
+        if (addr & 1u32.wrapping_shl(d + 4)) != 0 {
+            self.set_expr_at((addr & 3) as usize, val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            self.fix_chr(plan, self.cmd() as i32)?;
+        }
+        if self.board == Board::BmcFk23ca && (self.expr_at(3) & 2) != 0 {
+            let e0 = self.expr0();
+            self.set_expr0(e0 & !7);
+        }
+        Ok(())
+    }
+
+    /// fk23c's high write ($8000-$FFFF): the CHR8/unromchr branch, the
+    /// DBZ-style $8001 branch, the command write plus FixPRG, or the IRQ
+    /// write.
+    fn fk23c_hi_write(&self, addr: u32, val: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        if (self.expr_at(0) & 0x60) == 0x40 {
+            if (self.expr_at(0) & 0x30) != 0 {
+                self.set_unromchr(0);
+            } else {
+                self.set_unromchr(val & 3);
+                self.fix_chr(plan, self.cmd() as i32)?;
+            }
+            return Ok(());
+        }
+        if addr == 0x8001 && (self.expr_at(3) & 2) != 0 && (self.cmd() & 8) != 0 {
+            let idx = 4 | (self.cmd() & 3);
+            self.set_expr_at(idx as usize, val);
+            self.fix_prg(plan, self.cmd() as i32)?;
+            return self.fix_chr(plan, self.cmd() as i32);
+        }
+        if addr < 0xC000 {
+            let mut v = val;
+            if self.spec.unif_chrram != 0 && addr == 0x8000 {
+                if v == 0x46 {
+                    v = 0x47;
+                } else if v == 0x47 {
+                    v = 0x46;
+                }
+            }
+            if (addr & 0xE001) == 0x8000 {
+                // Legacy: MMC3_CMDWrite (FixPRG only when bit 6 toggles,
+                // FixCHR only when bit 7 toggles) then the board's own
+                // FixMMC3PRG(MMC3_cmd) unconditionally.  The surviving final
+                // state is FixPRG(new cmd) plus FixCHR(new cmd) when bit 7
+                // toggled; emitting each once also keeps the 32-op budget.
+                let old = self.cmd();
+                if (v & 0x80) != (old & 0x80) {
+                    self.fix_chr(plan, v as i32)?;
+                }
+                self.set_cmd(v);
+                self.fix_prg(plan, self.cmd() as i32)
+            } else {
+                self.cmd_write(addr, v, plan)?;
+                self.fix_prg(plan, self.cmd() as i32)
+            }
+        } else {
+            self.irq_write(addr, val, plan)
+        }
+    }
+
     // ---- external plan P3b2 handlers --------------------------------------
 
     /// 10-24-C-A1's write ($6000-$7FFF): the multicart register, or the
@@ -3663,6 +4010,22 @@ impl Mmc3 {
                 }
                 if (0x8000..=0xFFFF).contains(&addr) {
                     return self.hpxx_hi_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            // External plan P3c-2.
+            Board::UnlT2271 => {
+                if (0x6000..=0x7FFF).contains(&addr) {
+                    return self.t2271_lo_write(addr, val, plan);
+                }
+                self.generic_write(addr, val, plan)
+            }
+            Board::BmcFk23c | Board::BmcFk23ca => {
+                if (0x5000..=0x5FFF).contains(&addr) {
+                    return self.fk23c_write(addr, val, plan);
+                }
+                if (0x8000..=0xFFFF).contains(&addr) {
+                    return self.fk23c_hi_write(addr, val, plan);
                 }
                 self.generic_write(addr, val, plan)
             }

@@ -363,6 +363,7 @@ mod tests {
             "MMC3_RUST_ENTRY(kMapper4RustRegister",
             "MMC3_RUST_ENTRY(kMapper134RustRegister",
             "MMC3_RUST_ENTRY(kMapper361RustRegister",
+            "MMC3_RUST_ENTRY(kMapper176RustRegister",
             "MMC3_UNIF_ENTRY(kUnifMaliSbRegister",
             "MMC3_UNIF_ENTRY(kUnifHkromRegister",
         ] {
@@ -474,16 +475,14 @@ mod tests {
             "src/boards/bs4xxxr.cpp",
             "src/boards/coolboy.cpp",
             "src/boards/et-4320.cpp",
-            "src/boards/fk23c.cpp",
             "src/boards/mmc3_base_cart.cpp",
-            "src/boards/t-227-1.cpp",
         ];
         let mut expected: Vec<String> =
             EXPECTED_CALLERS.iter().map(|s| s.to_string()).collect();
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 7 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 5 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 
@@ -546,6 +545,18 @@ mod tests {
             (
                 "src/boards/hp10xx_hp20xx.cpp",
                 "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardHpxx)",
+            ),
+            (
+                "src/boards/fk23c.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardFk23c)",
+            ),
+            (
+                "src/boards/fk23c.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardFk23ca)",
+            ),
+            (
+                "src/boards/t-227-1.cpp",
+                "fceu11::Mmc3RustInit(info, fceu11::kMmc3BoardT2271)",
             ),
         ] {
             let text = read_code_lines(rel);
