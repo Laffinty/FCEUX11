@@ -21,7 +21,6 @@
 #include "../fceu.h"            // DECLFR/DECLFW macros (must precede cart.h + mmc3.h)
 #include "../cart.h"           // currCartInfo + CartInfo (uses DECLFR/DECLFW)
 #include "_cart_helpers.h"     // release_mapper_resources
-#include "mmc3.h"              // MMC3RegReset (uses DECLFW)
 
 namespace fceu11 {
 
@@ -34,16 +33,14 @@ Mmc3BaseCart::Mmc3BaseCart(Bus& bus) noexcept {
 }
 
 void Mmc3BaseCart::on_power() noexcept {
-    // v1.15 B.1: Direct call to the per-mapper power function.
-    // Each MMC3 variant subclass overrides on_power() to call its
-    // specific power function (e.g. Mapper12Power, Mapper37Power).
-    // The base class provides a default that calls GenMMC3Power.
-    GenMMC3Power();
+    // External plan P3e: thin base.  The legacy GenMMC3Power call was removed
+    // with the 116/199 registrations (116 overrides on_power and calls
+    // UNLSL12Power from boards/116.cpp; 199 runs on the Rust backend).
 }
 
 void Mmc3BaseCart::on_reset() noexcept {
-    // All 24 MMC3 variants share MMC3RegReset.
-    MMC3RegReset();
+    // External plan P3e: the legacy MMC3RegReset call was removed; the
+    // remaining derived class (Mapper116Cart) has no legacy kernel reset.
 }
 
 void Mmc3BaseCart::on_close() noexcept {

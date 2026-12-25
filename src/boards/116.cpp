@@ -35,6 +35,8 @@
 
 #include "mapinc_bus.h"
 #include "../ppu.h"
+#include "mmc3_variants_carts.h"
+#include "registry.h"
 
 static uint8 mode;
 static uint8 vrc2_chr[8], vrc2_prg[2], vrc2_mirr;
@@ -323,3 +325,19 @@ void UNLSL12_Init(CartInfo *info) {
 	GameStateRestore = StateRestore;
 	AddExState(&StateRegs, ~0, 0, 0);
 }
+
+// External plan P3e (D3-B): mapper 116 keeps its own C++ implementation; the
+// Cart on_power and registration move back here from boards/mmc3.cpp.
+namespace fceu11 {
+
+void Mapper116Cart::on_power() noexcept {
+    UNLSL12Power();
+}
+
+namespace {
+static MapperEntryRegister kMapper116Register{
+    MapperEntry{116, "MMC1/MMC3/VRC PIRATE", &UNLSL12_Init,
+        [](Bus& bus) { return std::make_unique<Mapper116Cart>(bus); }}
+};
+}  // namespace
+}  // namespace fceu11

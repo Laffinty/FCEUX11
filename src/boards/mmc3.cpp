@@ -421,26 +421,6 @@ uint8 m114_perm[8] = { 0, 3, 1, 5, 6, 7, 2, 4 };
 // Mapper 199's power function lives in boards/199.cpp and mapper 116's in
 // boards/116.cpp. The loader overwrites info->Power with
 // CartInfo_PowerForward, so the v1.8 Cart subclasses call them directly.
-extern void M199Power(void);
-extern void UNLSL12Power(void);
-
-namespace fceu11 {
-
-void Mapper116Cart::on_power() noexcept {
-	UNLSL12Power();
-}
-
-namespace {
-
-// The two external legacy MMC3-derived boards stay on the legacy kernel
-// (MMC3 P4: the 28 external files are the preserved transition island).
-static MapperEntryRegister kMapper116Register{
-    MapperEntry{116, "MMC1/MMC3/VRC PIRATE", &UNLSL12_Init,
-        [](Bus& bus) { return std::make_unique<Mapper116Cart>(bus); }}
-};
-// External plan P3b: mapper 199 is registered from the bridge and served by
-// the Rust cart (the legacy Mapper199Cart registration lived here).
-
-}  // namespace
-
-} // namespace fceu11
+// External plan P3e: mapper 116's Cart on_power and registration moved back
+// to boards/116.cpp (D3-B: 116 keeps its own C++ implementation); mapper 199
+// is served by the Rust cart and registered from the bridge.

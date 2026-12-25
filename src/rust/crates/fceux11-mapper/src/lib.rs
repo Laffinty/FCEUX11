@@ -429,9 +429,9 @@ mod tests {
             "DECLFW(MMC3_IRQWrite)",
             "void GenMMC3Restore(",
             "uint8 m114_perm[8]",
-            "kMapper116Register",
-            // kMapper199Register moved to the bridge in P3b1 (mapper 199 is
-            // Rust-backed now); the label is no longer a legacy symbol.
+            // External plan P3e: kMapper116Register moved back to
+            // boards/116.cpp (D3-B); kMapper199Register moved to the bridge
+            // in P3b1.  Neither label is a legacy kernel symbol any more.
         ] {
             assert!(legacy.contains(needle), "legacy mmc3.cpp lost: {needle}");
         }
@@ -440,6 +440,7 @@ mod tests {
             "no migrated Init may call the legacy kernel (G7 ①)"
         );
         assert!(!legacy.contains("kMapper12Register"));
+        assert!(!legacy.contains("kMapper116Register"));
         let bridge = read_code_lines("src/mapper_mmc3_rust.cpp");
         let trampolines = bridge.matches("fceu11::Mmc3RustInit(info, ").count();
         assert_eq!(trampolines, 41, "41 MMC3 Init trampolines in the bridge");
@@ -473,14 +474,14 @@ mod tests {
         // unnoticed while a different file left the family (plan §五
         // M-G7-1 / M-G7-2 / M-G7-3).
         const EXPECTED_CALLERS: &[&str] = &[
-            "src/boards/mmc3_base_cart.cpp",
+            // External plan P3e: no legacy kernel callers remain (G7 == 0).
         ];
         let mut expected: Vec<String> =
             EXPECTED_CALLERS.iter().map(|s| s.to_string()).collect();
         expected.sort();
         assert_eq!(
             callers, expected,
-            "legacy MMC3 kernel callers must be exactly the 1 unmigrated external files"
+            "legacy MMC3 kernel callers must be exactly the 0 unmigrated external files"
         );
         assert!(!callers.contains(&"src/mapper_mmc3_rust.cpp".to_string()));
 

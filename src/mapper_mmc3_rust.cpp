@@ -58,7 +58,6 @@
 #include "rust/fceux11_rust.h"
 
 extern uint8* UNIFchrrama;
-extern void GenMMC3Power(void);
 
 namespace {
 
@@ -197,11 +196,6 @@ uint32_t g_chrr_len = 0;
 // the fill off for it.
 bool g_chrr_memory_rand = true;
 
-// External plan P3d-2b: coolboy was the last board TU referencing the legacy
-// kernel directly, so with it migrated nothing pulls boards/mmc3.cpp from the
-// static archive (its kMapper116Register constructor would vanish).  Hold a
-// volatile function pointer until P3e removes the kernel and moves 116.
-void (*volatile g_legacy_mmc3_kernel_keepalive)(void) = &::GenMMC3Power;
 
 // External plan P3d-2b: coolboy's CFI table (Macronix 256-mbit, doubled to
 // the 16-bit bus layout exactly as the legacy Init copied it).
