@@ -162,7 +162,9 @@ int main() {
 
     check(fceux11_mapper_probe() == FCEUX11_MAPPER_ABI_REVISION,
           "probe equals FCEUX11_MAPPER_ABI_REVISION");
-    check(FCEUX11_MAPPER_ABI_REVISION == 5u, "ABI revision is 5");
+    // Rev 6 (full mapper migration, P1-0 ABI freeze): seven new entry points
+    // and two new event kinds, no layout change.
+    check(FCEUX11_MAPPER_ABI_REVISION == 6u, "ABI revision is 6");
     check(FCEUX11_MAPPER_MAX_PLAN_OPS == 32u, "MAX_PLAN_OPS is 32");
     check(FCEUX11_MAPPER_HANDLER_ANULL == 22u, "handler id 22 is ANull");
 

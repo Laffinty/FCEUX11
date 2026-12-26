@@ -47,7 +47,21 @@ pub mod state_cells;
 /// additive fields (cells table), the event entry point and the process-cell
 /// accessor. The switch to trait-object dispatch is internal and does not
 /// change any signature by itself.
-pub const ABI_REVISION: u32 = 5;
+///
+/// Rev 6 (full mapper migration, P1-0 "ABI freeze"): **seven new entry
+/// points and two new event kinds, no layout change.**  The new entry points
+/// are the CPU tick (`fceux11_mapper_tick`) and the six expansion-audio
+/// entries (`fill` / `neo_fill` / `hi_fill` / `hi_sync` / `region_changed` /
+/// `kill`); the new event kinds are the full-address PPU event and the
+/// second scanline hook slot.  The P0 capacity demand table decided that
+/// `aux` stays `u8` (handler id demand peaks at 11 of the remaining 154),
+/// `MAX_CELLS` stays 24 (demand peaks at 23) and `MAX_PLAN_OPS` stays 32
+/// (power-path demand peaks at 6) — so rev 6 is **additive only** and the
+/// existing four families' layouts are untouched.
+/// The rev-6 entry points are *declared and frozen* here: their behaviour
+/// is wired in P1-1 (tick) and P1-2 (audio).  Until then they report
+/// [`crate::ffi::ABI_REV6_NOT_WIRED`] instead of silently doing nothing.
+pub const ABI_REVISION: u32 = 6;
 
 /// Return [`ABI_REVISION`] as a plain value.
 pub const fn abi_revision() -> u32 {
@@ -60,7 +74,7 @@ mod tests {
 
     #[test]
     fn abi_revision_is_stable() {
-        assert_eq!(ABI_REVISION, 5);
+        assert_eq!(ABI_REVISION, 6);
         assert_eq!(abi_revision(), ABI_REVISION);
     }
 

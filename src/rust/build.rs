@@ -398,11 +398,23 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_AA6023_WRITE 100\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_AA6023_FLASH_WRITE 101\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
-    output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 5\n");
+    output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 6\n");
     // P1-d events and hook variant ids.
     output.push_str("#define FCEUX11_MAPPER_EVENT_HBLANK 1\n");
     output.push_str("#define FCEUX11_MAPPER_EVENT_PPU_CHR_READ 2\n");
+    // Rev 6 (full mapper migration, P1-0 ABI freeze): the full-address PPU
+    // event and the second scanline hook slot.  These values are watched by
+    // the mapper crate's `the_mapper_constants_reach_the_generated_header`
+    // test -- this hand-written list and the Rust constants must agree.
+    output.push_str("#define FCEUX11_MAPPER_EVENT_PPU_FULL 3\n");
+    output.push_str("#define FCEUX11_MAPPER_EVENT_SCANLINE2 4\n");
     output.push_str("#define FCEUX11_MAPPER_HOOK_HB_NORMAL 0\n");
+    // Rev 6 entry-point status codes.  ABI_REV6_NOT_WIRED is negative on
+    // purpose: a rev-6 entry point that is not wired yet must report an
+    // error instead of silently doing nothing.
+    output.push_str("#define FCEUX11_MAPPER_ABI_REV6_NOT_WIRED -1\n");
+    output.push_str("#define FCEUX11_MAPPER_TICK_RESULT_NO_IRQ 0\n");
+    output.push_str("#define FCEUX11_MAPPER_TICK_RESULT_IRQ_EXTERNAL 1\n");
     output.push_str("#define FCEUX11_MAPPER_HOOK_HB_KICKMASTER 1\n");
     output.push_str("#define FCEUX11_MAPPER_HOOK_HB_PALSTARWARS 2\n");
     // P1-b process-level cells and the per-context cell table cap.

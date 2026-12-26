@@ -72,8 +72,12 @@ int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== mapper reset phase ABI lock (addrlatch P1-b) ===\n\n");
 
-    check(fceux11_mapper_probe() == 5u,
-          "probe reports ABI revision 5");
+    // Rev 6 (full mapper migration, P1-0 ABI freeze) added the tick and the
+    // six expansion-audio entry points plus two event kinds.  The revision
+    // number is the only thing that changes for the already migrated
+    // families: no layout moved, so their frozen fingerprints stay valid.
+    check(fceux11_mapper_probe() == 6u,
+          "probe reports ABI revision 6");
 
     // ---- NROM -------------------------------------------------------------
     {

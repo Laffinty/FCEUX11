@@ -824,6 +824,15 @@ mod tests {
                 "FCEUX11_MAPPER_EVENT_PPU_CHR_READ",
                 crate::events::EVENT_PPU_CHR_READ,
             ),
+            // Rev 6 (full mapper migration P1-0 ABI freeze).
+            (
+                "FCEUX11_MAPPER_EVENT_PPU_FULL",
+                crate::events::EVENT_PPU_FULL,
+            ),
+            (
+                "FCEUX11_MAPPER_EVENT_SCANLINE2",
+                crate::events::EVENT_SCANLINE2,
+            ),
             (
                 "FCEUX11_MAPPER_HOOK_HB_NORMAL",
                 crate::events::HOOK_HB_NORMAL as u32,
@@ -861,6 +870,33 @@ mod tests {
                  notices when the two disagree. If the header looks current in the \
                  repo but not here, it is stale: it is written by the ROOT crate's \
                  build script, so run a root-crate build first",
+                expected.trim()
+            );
+        }
+
+        // The signed rev-6 constants live in their own loop: the list above
+        // is typed `u32` (it holds op kinds and handler ids), and the
+        // "not wired" sentinel is negative on purpose.
+        for (name, value) in [
+            (
+                "FCEUX11_MAPPER_ABI_REV6_NOT_WIRED",
+                crate::ffi::ABI_REV6_NOT_WIRED,
+            ),
+            (
+                "FCEUX11_MAPPER_TICK_RESULT_NO_IRQ",
+                crate::ffi::TICK_RESULT_NO_IRQ,
+            ),
+            (
+                "FCEUX11_MAPPER_TICK_RESULT_IRQ_EXTERNAL",
+                crate::ffi::TICK_RESULT_IRQ_EXTERNAL,
+            ),
+        ] {
+            let expected = format!("#define {name} {value}\n");
+            assert!(
+                header.contains(&expected),
+                "the generated header is missing `{}`, or defines it differently -- \
+                 it is written by the ROOT crate's build script, so run a \
+                 root-crate build first",
                 expected.trim()
             );
         }

@@ -1,7 +1,8 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · 可行性分析与构建计划
 
-> **状态：P0 已完成（r5）· Q1–Q9 已由业主采纳为裁决 · 未动产品代码**
+> **状态：P0 已完成（r5）· P1-0 ABI rev 6 已定档（r6）· Q1–Q9 已由业主采纳为裁决**
 > **P0 交付物**：`docs/plans/FCEUX11-mapper全量Rust迁移-P0-清点与基线冻结-2026-12-26.md`（+ `…-P0-逐板矩阵.md`）—— **r5 已在 §1.2 / §1.3 / §1.5 就地标注三处事实底座更正与一处闭合**；本计划其余内容以 r4 为准。
+> **P1-0 交付物**：`docs/plans/FCEUX11-mapper全量Rust迁移-P1-0-ABI定档-2026-12-26.md`（Q3 要求的 rev 6 **单独评审件**）—— **r6 已在 §1.4 就地标注 rev 6 的面表与两处「生成头」坑**。
 > 本文件只做「可行性判定 + 架构缺口 + 裁决 + 阶段编排 + 门禁 / 守卫 / 风险」，**不含逐板实现方案**。
 > 记录日期：2026-12-26 · 基线：`main` @ `4c9d467`（v2.1.5 树内）
 > 本轮**未修改任何源码 / 配置 / ROM**，**未构建**、**未运行任何门禁**、**未 push**。
@@ -84,7 +85,10 @@
 - op kind **1–21 已实装**；**op 9 / op 10 在 `mapper_rust_exec.cpp:269-275` 被直接报错拒绝**；**op 22 / 23 不存在**（执行器 `static_assert` 链止于 21）。
 - handler id **0..101**（`plan.rs:249`），`aux: u8` ⇒ **硬上限 255**。
 - `MAX_CELLS = 24`；进程级 cell 2 个（`MMC3OPTS` / `ISREVB`）；固定槽 `latche` / `dipswitch`。
-- ABI **rev 5**；C ABI 导出符号 **14** 个（probe / create / begin / power / write / read / resync / reset / event / process_cell / mmc3_reset_flag / mmc3_set_prg_mask / snapshot / close）。
+- ABI **rev 6**（r6 定档，见 `docs/plans/FCEUX11-mapper全量Rust迁移-P1-0-ABI定档-2026-12-26.md`）；C ABI 导出符号 **21** 个（probe / create / begin / power / write / read / resync / reset / event / process_cell / mmc3_reset_flag / mmc3_set_prg_mask / snapshot / close ＋ **rev 6 新增 7 个**：tick / audio_fill / audio_neo_fill / audio_hi_fill / audio_hi_sync / audio_region_changed / audio_kill）。
+  - ⚠️ **rev 6 是加性的**：`aux` 仍 `u8`、handler id 仍止于 101、`MAX_CELLS` 仍 24、`MAX_PLAN_OPS` 仍 32（按 P0 容量需求表）⇒ **四族布局零变化**。新增的 7 个入口在接线前返回 `FCEUX11_MAPPER_ABI_REV6_NOT_WIRED`（-1），**绝不静默成功**。
+  - ⚠️ **生成头的 mapper `#define` 块是手写的**（`src/rust/build.rs`）⇒ 只改 Rust 常量**不会**改生成头；两边由 mapper crate 的 `the_mapper_constants_reach_the_generated_header` 钉住。
+  - ⚠️ **生成头不被 ninja 跟踪** ⇒ C++ 侧 `static_assert` 只在 TU 重编时求值 ⇒ rev 6 的原型另有 **Rust 侧文本锁**（`the_rev6_prototypes_reach_the_generated_header`）。
 - 事件**只有 2 种**（`EVENT_HBLANK` / `EVENT_PPU_CHR_READ`），hook 变体 3 种。
 - **既有 PPU 事件载荷被截断**：`mapper_mmc3_rust.cpp:558-560` 转发 `A & 0x1FFF` ⇒ **nametable 域（0x2000–0x3FFF）不可见**；而 `PPU_hook` 调用点包含 NT 取指（`pputile_template.cpp:136,239` · `ppu.cpp:1290,1428,1482` · `ppu_rendering.cpp:1001-1030,1248-1252`）。
 - 唯一执行器 `apply_plan`；共享桥 `mapper_rust_bridge.{h,cpp}`（`HookHolder` 只有 hb / ppu 两槽，`mapper_rust_bridge.cpp:282-296`）；分派 `MapperBoard` trait + `FAMILIES` 表。
@@ -300,6 +304,7 @@
 | r1 | 2026-12-26 | 立项 + 可行性分析（只读清点）。**未改代码、未构建、未跑门禁、未 push。** |
 | r2 | 2026-12-26 | 自复核：修正 r1 三处错误（`set_map_irq_hook` 35 文件；UNIF 58→63；定位 `mapper 218` legacy 岛）；补 CPU 钩子调用点与纯净度、PPU 事件地址截断、音频抽象与调用频次、hook2 频次；重写缺口表与分档；给出 Q1–Q9 建议裁决。 |
 | r4 | 2026-12-26 | **业主采纳 Q1–Q9 为裁决**：§三 由「建议裁决」转为「业主裁决」，P1 内容与 VRC7 处置改为按裁决表述；其余内容不变。**仍未改代码、未构建、未跑门禁、未 push。** |
+| **r6** | **2026-12-26** | **P1-0 完成：ABI rev 5 → 6 定档（Q3 的「单独提交、单独评审」件）**：① Rust：`ABI_REVISION` 5→6 · 新增 **7 个 rev 6 入口**（`tick` + 6 个扩展音频；**未接线时返回硬错哨兵 -1**，绝不静默成功）· 新增 **2 个事件 kind**（`EVENT_PPU_FULL`=3 全地址 PPU / `EVENT_SCANLINE2`=4 第二扫描线 hook 槽）· 新增 6 条锁测试（crate **197 → 203**）；② 生成头：`src/rust/build.rs` 的**手写** `#define` 清单同步（rev 号 + 2 kind + 3 状态码）——cbindgen 不覆盖、只有手写清单会漂移的地方；③ C++：新门禁 `mapper_abi_v6_test`（**7 条编译期签名锁 + 6 条常量锁 + 7 条哨兵断言 + buffer 未写断言 + 无调用点源码扫描 + 容量不扩容锁**）⇒ ctest **71 → 72**；④ 两处旧版号断言随 rev 6 同步（`mapper_reset_phase_test` / `mapper_p1_framework_test`）；⑤ **容量不扩容**：`aux` 不扩宽、handler id 仍止于 101、`MAX_CELLS` 24、`MAX_PLAN_OPS` 32（按 P0 需求表）⇒ **四族布局零变化**；⑥ 变异体 **6/6** 实跑闭合 —— 其中 M-A1 暴露了守卫缺陷（「C++ 静态断言在增量构建里不生效」，因生成头不被 ninja 跟踪）⇒ 追加 **Rust 侧生成头原型文本锁**；⑦ 验证：构建 EXIT=0 · `ctest -LE perf` **72/72** · license **680/58** · mapper crate **203/0** · 四族指纹逐字不变 · byte-diff 176 案零漂移。**未迁板、未接线、未改版本号、未 push / 未 tag。** |
 | **r5** | **2026-12-26** | **P0 完成（清点 / 锚盘点 / 基线冻结）**：① 基线冻结实测（构建 EXIT=0 · `ctest -LE perf` **71/71** · license **680/58** · mapper crate **197/0** · f11qa **199/0**）；② 清点脚本 `scripts/mapper_audit/mapper_legacy_audit.py` 落地（两法交叉 + **6 条变异体自检全绿**），**本计划 r3 的 14 项头部读数逐字复现**；③ 逐板矩阵落 `docs/plans/FCEUX11-mapper全量Rust迁移-P0-逐板矩阵.md`（**200** 个已注册 legacy Init / **236** 条注册条目 × 13 维度）；④ **档位定案**（文件级 **A 76 · B 21 · C 44**，与粗筛 83 的 −7 已逐条核销）；⑤ **容量需求表**：handler 需求上限 **11** ⇒ **`aux` 不扩宽**、cells **23** ≤ 24、plan（上电路径口径）**6** ≤ 32 ⇒ **均不扩容**；⑥ **锚缺口**：141 个 legacy 板文件 **64 个无锚**（45%）、5 个扩展音频板只有 `vrc6` 有音频锚、UNIF 面 **0 个 `.unf` 夹具** ⇒ Q4「无锚板不得迁」是 P3 的主要前置工作量；⑦ 计数同步清单 10 项；⑧ 口径核定：`mapper 218` **计入全量（档 C）**、`116.cpp` **计入全量（档 A，建议与 MMC3 家族同批）**、13 个未注册 legacy Init 清单**逐字一致**；⑨ §1.3「未展开 helper」**已闭合：35/35 CPU 钩子纯净**；⑩ **§1.2 三处事实底座更正**（`public Cart` 子类 0 → **78/141 已用新式 `MapperEntry` + Cart 工厂** · EEPROM 2 → **1**（仅 `bandai`）· `GameHBIRQHook` 14 补写「只认安装点」口径）。**未改任何产品源码 / 注册表 / 版本号 / web；未迁板；未改 ABI；未 push / 未 tag。** P0 交付物：`docs/plans/FCEUX11-mapper全量Rust迁移-P0-清点与基线冻结-2026-12-26.md`。 |
 | r3 | 2026-12-26 | 独立复核 agent 回执并逐条核对：修正 r2 因 `registry.cpp` **声明遮蔽定义**导致的 **mapper 406 误判**（iNES 回到 **94 / 141**）；统一 legacy 口径为「已注册」（141 文件 / 200 Init / 22,562 行，13 个未注册单列）；修正 `GameHBIRQHook` 安装数 14、`timestamp_ref` 真用户 3、mmc3 board code 74 + sentinel **306–316**、C ABI **14**、`PlanOp._pad`、`MasterRomInfo` 归属、`SetWriteHandler` 307、`golden_mapper` 154；删除「重状态仅 15/164」断言；新增 R12（清点脚本自身出错风险）。**仍未改代码、未构建、未跑门禁、未 push。** |
 

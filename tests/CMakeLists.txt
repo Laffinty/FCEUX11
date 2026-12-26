@@ -288,6 +288,20 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p1_framework_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # Mapper ABI rev 6 freeze (full mapper migration P1-0) -- compile-time
+    # signature locks for the seven new entry points, the rev-6 constants,
+    # the "not wired" sentinel, and the guard that no C++ file calls a
+    # rev-6 entry point yet.  No board is migrated by this test.
+    fceux11_add_test_executable(fceux11_mapper_abi_v6_test
+        f11qa/boards/mapper_abi_v6_test.cpp
+        git_info_stub.cpp
+    )
+    target_compile_definitions(fceux11_mapper_abi_v6_test PRIVATE
+        FCEUX11_REPO_SRC_ROOT="${CMAKE_SOURCE_DIR}/src")
+    add_test(NAME mapper_abi_v6_test
+             COMMAND fceux11_mapper_abi_v6_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # MMC3 P2 pilot boards (4 / 165 / 134) — golden bodies, event channels,
     # topology registration and G12 process-cell sharing / second-load leak.
     fceux11_add_test_executable(fceux11_mapper_mmc3_p2_test

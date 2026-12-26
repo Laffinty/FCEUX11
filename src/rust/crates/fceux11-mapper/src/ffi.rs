@@ -572,7 +572,181 @@ pub unsafe extern "C" fn fceux11_mapper_close(ctx: *mut MapperCtx) {
     // SAFETY: the pointer came from Box::into_raw in `create`, and the caller
     // promises not to reuse it. Reclaiming it twice is the caller's bug, the
     // same as any C free.
-    drop(unsafe { Box::from_raw(ctx) });
+drop(unsafe { Box::from_raw(ctx) });
+}
+
+// ---------------------------------------------------------------------------
+// Rev 6 entry points — P1-0 "ABI freeze"
+//
+// The signatures below are the **frozen** rev-6 contract.  The shapes are
+// decided once, here, so that the behavioural commits that follow (P1-1 for
+// the CPU tick, P1-2 for the expansion audio) cannot cause another ABI bump.
+//
+// Status convention — every rev-6 entry point returns `i32`:
+//   0       success, and for the tick "no IRQ requested"
+//   > 0     success with a request (tick: 1 = assert the external IRQ line)
+//   < 0     hard error (never a silent no-op)
+//
+// An entry point that is not wired yet returns `ABI_REV6_NOT_WIRED` (-1).
+// Returning "success / no IRQ" instead would break parity on the first
+// migrated CPU-tick board **without any error surfacing** — the exact
+// failure mode the framework's "unknown == hard error" rule exists to stop.
+//
+// The rev-6 surface is **additive**: no layout changed (`aux` stays `u8`,
+// `MAX_CELLS` stays 24, `MAX_PLAN_OPS` stays 32), so the four already
+// migrated families are untouched.
+//
+// # Safety
+// `ctx` must be a live context from `fceux11_mapper_create` or null (which
+// is reported as an error, never dereferenced).  `out` must point to `count`
+// writable `i32` slots or be null (also an error).
+// ---------------------------------------------------------------------------
+
+/// Rev 6 status: the entry point exists but is not wired yet.
+pub const ABI_REV6_NOT_WIRED: i32 = -1;
+
+/// Tick result: no IRQ requested.
+pub const TICK_RESULT_NO_IRQ: i32 = 0;
+
+/// Tick result: assert the external IRQ line (`X6502_IRQBegin(FCEU_IQEXT)`).
+pub const TICK_RESULT_IRQ_EXTERNAL: i32 = 1;
+
+/// The frozen rev-6 symbol list (names only — the signatures live in the
+/// functions below and are locked by the C++ side's compile-time asserts).
+/// Adding an eighth symbol is an ABI change and needs a revision bump.
+pub const REV6_ENTRY_POINTS: [&str; 7] = [
+    "fceux11_mapper_tick",
+    "fceux11_mapper_audio_fill",
+    "fceux11_mapper_audio_neo_fill",
+    "fceux11_mapper_audio_hi_fill",
+    "fceux11_mapper_audio_hi_sync",
+    "fceux11_mapper_audio_region_changed",
+    "fceux11_mapper_audio_kill",
+];
+
+/// **Rev 6** — the per-instruction CPU tick entry point.
+///
+/// Called once per executed instruction with the cycle count of that
+/// instruction (`cycles`), mirroring the legacy `g_cpu.set_map_irq_hook`
+/// hook exactly: same call site, same frequency, same payload.  Rust owns
+/// the cycle counter and decides when the IRQ line must be asserted; C++
+/// executes the assertion (returns [`TICK_RESULT_IRQ_EXTERNAL`]).
+///
+/// The entry point is **pure**: no allocation, no callback into C++, no bus
+/// access, no plan — the purity guard is G13.
+///
+/// Wired in P1-1.
+///
+/// # Safety
+/// `ctx` must be a live context or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_tick(ctx: *mut MapperCtx, cycles: u32) -> i32 {
+    let _ = (ctx, cycles);
+    ABI_REV6_NOT_WIRED
+}
+
+/// **Rev 6** — expansion audio, low-quality mix path.
+///
+/// Rust owns the chip state and the synthesis; it only **writes** into the
+/// caller's buffer (`count` mono `i32` slots in the engine's `Wave` domain)
+/// and never calls back into C++ (guard G14).  The C++ side adds the buffer
+/// into the engine's mix buffer.
+///
+/// Mirrors `EXPSOUND::Fill` / `ExpansionAudio::fill`.
+///
+/// Wired in P1-2.
+///
+/// # Safety
+/// `ctx` must be a live context or null; `out` must point to `count`
+/// writable `i32` slots or be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_audio_fill(
+    ctx: *mut MapperCtx,
+    count: u32,
+    out: *mut i32,
+) -> i32 {
+    let _ = (ctx, count, out);
+    ABI_REV6_NOT_WIRED
+}
+
+/// **Rev 6** — expansion audio, VRC7-style LQ path.
+///
+/// Mirrors `EXPSOUND::NeoFill` / `ExpansionAudio::neo_fill`.
+///
+/// Wired in P1-2.
+///
+/// # Safety
+/// Same contract as [`fceux11_mapper_audio_fill`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_audio_neo_fill(
+    ctx: *mut MapperCtx,
+    count: u32,
+    out: *mut i32,
+) -> i32 {
+    let _ = (ctx, count, out);
+    ABI_REV6_NOT_WIRED
+}
+
+/// **Rev 6** — expansion audio, high-quality mix path.
+///
+/// Mirrors `EXPSOUND::HiFill` / `ExpansionAudio::hi_fill`.  `out` holds
+/// `count` mono `i32` slots in the engine's `WaveHi` domain.
+///
+/// Wired in P1-2.
+///
+/// # Safety
+/// Same contract as [`fceux11_mapper_audio_fill`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_audio_hi_fill(
+    ctx: *mut MapperCtx,
+    count: u32,
+    out: *mut i32,
+) -> i32 {
+    let _ = (ctx, count, out);
+    ABI_REV6_NOT_WIRED
+}
+
+/// **Rev 6** — expansion audio, HQ resync after the filter.
+///
+/// Mirrors `EXPSOUND::HiSync` / `ExpansionAudio::hi_sync`; `ts` is the
+/// engine's timestamp passed to the legacy hook.
+///
+/// Wired in P1-2.
+///
+/// # Safety
+/// `ctx` must be a live context or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_audio_hi_sync(ctx: *mut MapperCtx, ts: i32) -> i32 {
+    let _ = (ctx, ts);
+    ABI_REV6_NOT_WIRED
+}
+
+/// **Rev 6** — expansion audio, region / sample-rate change.
+///
+/// Mirrors `EXPSOUND::RChange` / `ExpansionAudio::region_changed`.
+///
+/// Wired in P1-2.
+///
+/// # Safety
+/// `ctx` must be a live context or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_audio_region_changed(ctx: *mut MapperCtx) -> i32 {
+    let _ = ctx;
+    ABI_REV6_NOT_WIRED
+}
+
+/// **Rev 6** — expansion audio, cleanup (e.g. the VRC7 OPLL's `OPLL_free`).
+///
+/// Mirrors `EXPSOUND::Kill` / `ExpansionAudio::kill`.
+///
+/// Wired in P1-2.
+///
+/// # Safety
+/// `ctx` must be a live context or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_audio_kill(ctx: *mut MapperCtx) -> i32 {
+    let _ = ctx;
+    ABI_REV6_NOT_WIRED
 }
 
 #[cfg(test)]
@@ -629,9 +803,130 @@ mod tests {
         }
     }
 
-    #[test]
+#[test]
     fn probe_returns_abi_revision() {
         assert_eq!(fceux11_mapper_probe(), crate::ABI_REVISION);
+    }
+
+    // ---- rev 6 (P1-0 ABI freeze) ----------------------------------------
+
+    #[test]
+    fn the_rev6_surface_has_exactly_seven_entry_points() {
+        // Adding an eighth rev-6 symbol is an ABI change: it must go through
+        // a revision bump, not through a silent extension of this list.
+        assert_eq!(REV6_ENTRY_POINTS.len(), 7);
+        let mut sorted: Vec<&str> = REV6_ENTRY_POINTS.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), 7, "rev 6 symbol names must be unique");
+        for name in REV6_ENTRY_POINTS {
+            assert!(name.starts_with("fceux11_mapper_"), "{}", name);
+        }
+    }
+
+    #[test]
+    fn the_rev6_entry_points_are_declared_but_not_wired() {
+        // Every rev-6 entry point must report "not wired" until its
+        // behavioural commit lands.  A rev-6 entry point that silently
+        // returned success would break parity on the first migrated board
+        // without any error surfacing.
+        let ctx = std::ptr::null_mut::<MapperCtx>();
+        let mut buf = [0i32; 4];
+        let out = buf.as_mut_ptr();
+        assert_eq!(unsafe { fceux11_mapper_tick(ctx, 1) }, ABI_REV6_NOT_WIRED);
+        assert_eq!(
+            unsafe { fceux11_mapper_audio_fill(ctx, 4, out) },
+            ABI_REV6_NOT_WIRED
+        );
+        assert_eq!(
+            unsafe { fceux11_mapper_audio_neo_fill(ctx, 4, out) },
+            ABI_REV6_NOT_WIRED
+        );
+        assert_eq!(
+            unsafe { fceux11_mapper_audio_hi_fill(ctx, 4, out) },
+            ABI_REV6_NOT_WIRED
+        );
+        assert_eq!(
+            unsafe { fceux11_mapper_audio_hi_sync(ctx, 0) },
+            ABI_REV6_NOT_WIRED
+        );
+        assert_eq!(
+            unsafe { fceux11_mapper_audio_region_changed(ctx) },
+            ABI_REV6_NOT_WIRED
+        );
+        assert_eq!(unsafe { fceux11_mapper_audio_kill(ctx) }, ABI_REV6_NOT_WIRED);
+    }
+
+    #[test]
+    fn the_rev6_audio_entry_points_do_not_touch_the_output_buffer() {
+        // "Rust only writes into the caller's buffer" (G14) — before the
+        // entries are wired they must not write at all.
+        let mut buf = [7i32; 4];
+        let out = buf.as_mut_ptr();
+        unsafe {
+            fceux11_mapper_audio_fill(std::ptr::null_mut(), 4, out);
+            fceux11_mapper_audio_neo_fill(std::ptr::null_mut(), 4, out);
+            fceux11_mapper_audio_hi_fill(std::ptr::null_mut(), 4, out);
+        }
+        assert_eq!(buf, [7i32; 4]);
+    }
+
+    #[test]
+    fn the_rev6_status_values_are_frozen() {
+        assert_eq!(ABI_REV6_NOT_WIRED, -1);
+        assert_eq!(TICK_RESULT_NO_IRQ, 0);
+        assert_eq!(TICK_RESULT_IRQ_EXTERNAL, 1);
+        // A negative status is an error, a non-negative one is a result.
+        assert!(ABI_REV6_NOT_WIRED < 0);
+        assert!(TICK_RESULT_NO_IRQ >= 0);
+        assert!(TICK_RESULT_IRQ_EXTERNAL > 0);
+    }
+
+    /// The merged header, as `src/rust/build.rs` wrote it.
+    fn merged_header() -> String {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fceux11_rust.h");
+        std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("the merged header at {path} must exist: {e}"))
+            .replace("\r\n", "\n")
+    }
+
+    #[test]
+    fn the_rev6_prototypes_reach_the_generated_header() {
+        // The C-visible prototypes ARE the rev-6 contract, so they are locked
+        // here as text.
+        //
+        // The C++ side also locks them with compile-time asserts, but that
+        // layer only fires when the C++ translation unit is recompiled --
+        // and the generated header is NOT tracked by ninja (the repo's
+        // documented pitfall: "ninja does not track the included header"),
+        // so an incremental build can keep a stale prototype and the
+        // compile-time assert would never be evaluated.  This lock lives on
+        // the Rust side, where a source change always rebuilds the crate
+        // that reads the header.
+        //
+        // Note: the header is written by the ROOT crate's build script, so a
+        // root-crate build must run before this test for it to see the
+        // current prototypes.
+        let header = merged_header();
+        for expected in [
+            "int32_t fceux11_mapper_tick(struct MapperCtx *ctx, uint32_t cycles);",
+            "int32_t fceux11_mapper_audio_fill(struct MapperCtx *ctx, uint32_t count, int32_t *out);",
+            "int32_t fceux11_mapper_audio_neo_fill(struct MapperCtx *ctx, uint32_t count, int32_t *out);",
+            "int32_t fceux11_mapper_audio_hi_fill(struct MapperCtx *ctx, uint32_t count, int32_t *out);",
+            "int32_t fceux11_mapper_audio_hi_sync(struct MapperCtx *ctx, int32_t ts);",
+            "int32_t fceux11_mapper_audio_region_changed(struct MapperCtx *ctx);",
+            "int32_t fceux11_mapper_audio_kill(struct MapperCtx *ctx);",
+        ] {
+            assert!(
+                header.contains(expected),
+                "the generated header does not carry the frozen rev-6 prototype \
+                 `{}` -- the C-visible signature is the ABI contract; if it \
+                 changed, rev 7 is due.  If the header looks current but this \
+                 test fails, it is stale: it is written by the ROOT crate's \
+                 build script, so run a root-crate build first",
+                expected
+            );
+        }
     }
 
     // ---- NROM (board 0) ---------------------------------------------------
