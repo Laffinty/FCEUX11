@@ -1,6 +1,7 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · 可行性分析与构建计划
 
-> **状态：立项 · r4（Q1–Q9 已由业主采纳为裁决）· 未动代码**
+> **状态：P0 已完成（r5）· Q1–Q9 已由业主采纳为裁决 · 未动产品代码**
+> **P0 交付物**：`docs/plans/FCEUX11-mapper全量Rust迁移-P0-清点与基线冻结-2026-12-26.md`（+ `…-P0-逐板矩阵.md`）—— **r5 已在 §1.2 / §1.3 / §1.5 就地标注三处事实底座更正与一处闭合**；本计划其余内容以 r4 为准。
 > 本文件只做「可行性判定 + 架构缺口 + 裁决 + 阶段编排 + 门禁 / 守卫 / 风险」，**不含逐板实现方案**。
 > 记录日期：2026-12-26 · 基线：`main` @ `4c9d467`（v2.1.5 树内）
 > 本轮**未修改任何源码 / 配置 / ROM**，**未构建**、**未运行任何门禁**、**未 push**。
@@ -53,7 +54,7 @@
 | 扩展音频（`GameExpSound` / `EXPSOUND` / `expansion`） | 5 | 69 / mmc5 / n106 / vrc6 / vrc7 |
 | NT / 镜像（`setntamem` / `setmirrorw` / `SetupCartMirroring`） | 6 | 90 / cheapocabra / ks7037 / n106 / sachen / **datalatch.cpp（mapper 218）** |
 | `Page[]` / `PRGIsRAM` 直接访问 | 4 | 68 / coolgirl / mmc5 / n106 |
-| EEPROM（24C0x） / 条码 | 2 / 1 | bandai / yoko；bandai |
+| EEPROM（24C0x） / 条码 | 2 / 1 | bandai / yoko；bandai ⚠️ **r5 实测更正：全仓 `24C0x` 只出现在 `src/boards/bandai.cpp`（26 处）⇒ EEPROM = 1 文件；`yoko.cpp` 无 EEPROM / 条码 / Flash 代码（只有 WRAM + 状态寄存器）** |
 | Flash / CFI | 3 | cheapocabra / coolgirl / unrom512 |
 | **真正使用 `g_cpu.timestamp_ref()`** | 3 | coolgirl / fns / mmc1（r1 的「周期/时间戳 10 文件」是**过命中 + 漏命中**，已废） |
 | `FCEU_CheatAddRAM` | 45（49 处） | — |
@@ -62,7 +63,7 @@
 | `AddExState` | 141 文件 / 278 处 | 单文件最多 `sachen.cpp` = 21 |
 | `SetReadHandler` / `SetWriteHandler` | 256 / **307**（另有 3 行注释） | 口径：代码行 |
 | dipswitch | **0** | addrlatch 已覆盖 |
-| `public Cart` 子类 | **0** | legacy 板全是老式 `CartInfo` + handler 形态 |
+| `public Cart` 子类 | **0** | legacy 板全是老式 `CartInfo` + handler 形态 ⚠️ **r5 实测已过时：78/141 个已注册 legacy 板文件已用新式 `MapperEntry{n, name, &Init, factory}` + Cart 工厂（`make_unique<XxxCart>`），仅 63 个仍是老式 ⇒ 本行与备注均不可再照抄**，见 P0 交付物 §七.4 |
 | `MasterRomInfo`（game-DB） | **0（legacy 侧）** | 只出现在**已迁侧** `mapper_mmc3_rust.cpp:657-662` |
 
 **LOC 最大的 legacy 板**：`coolgirl` 2357 · `mmc5` 1151 · `bandai` 634 · `mmc1` 602 · `n106` 548 · `vrc6` 546 · `90` 521 · `sachen` 472 · `69` 343 · `116` 343 · `onebus` 328 · `cheapocabra` 282 · `fns` 266 · `vrc2and4` 265 · `164` 252。
@@ -75,6 +76,7 @@
   - **3 个例外**：`90.cpp:CPUWrap`（→ `ClockCounter()`，仍是纯计数）、`bandai.cpp:BarcodeIRQHook`（委托 + 条码）、`vrc6.cpp` 的 `set_map_irq_hook(nullptr)`（清钩子，非钩子体）。
 - **结论**：语义可完全迁 Rust；但**每指令 FFI 是唯一能保持 parity 的形态**（把周期数批量投递到扫描线 / 写 handler 会移动 IRQ 断言时刻，parity-first 不可接受）。
 - ⚠️ **未展开 helper**：以上只看了钩子**函数体**，P0 必须展开其调用链（如 `90` 的 `ClockCounter`、bandai 的条码分支）复核是否触碰总线 / PPU。
+  - ✅ **r5（2026-12-26）已闭合：35/35 纯净** —— 钩子体 ∪ 同文件传递闭包逐条展开，**0 个触碰总线 / PPU**；计划点名的三个例外（`90:CPUWrap→ClockCounter→CCL` / `bandai:BarcodeIRQHook` / `vrc6:set_map_irq_hook(nullptr)`）经人工复核同样纯净。⇒ **C1「每指令 tick」语义可完全迁 Rust**，剩余阻塞项只有 P2 的性能实测。证据见 P0 交付物 §三.5。
 
 ### 1.4 框架容量现状
 
@@ -93,6 +95,10 @@
 - 冻结指纹：`golden_mapper0_fingerprint.json` · `golden_mapper_latch_fingerprint.json`（40 用例）· `golden_addrlatch_fingerprint.txt`（18 板）· `golden_extmmc3_fingerprint.txt`（32 板）· `golden_mapper/*.bin` **154** 个 · `golden_savestate_hashes.json`；**音频锚已存在**：`tests/fixtures/golden_wav/` 与 `golden_wav_hq/`。
 - Rust 侧 `#[test]` **197** 个 / 14 文件。
 - **v2.1.5 收口基线**（来自外部 MMC3 计划 r13 记录，**P0 必须重跑复核**）：构建 EXIT=0 · license **680/58** · `ctest -LE perf` **71/71** · 外部板指纹 **411/0** · mapper crate **197/0** · f11qa **184/0** · G7 **0**。
+- ✅ **r5 已重跑复核（2026-12-26，本机实测）**：构建 EXIT=0（Release / Ninja / VS 18 Community）· `ctest -LE perf` **71/71**（90.23 s）· license **680/58** EXIT=0 · `cargo test -p fceux11-mapper --lib` **197/0** · `cargo test -p f11qa` **184/0**（lib）+ **15/0**（集成）· 外部板指纹 **411/0**（未重跑，随外部计划 r13 记录）· G7 **0**（未重跑）。
+  - ⚠️ 本机 `python` 是 Microsoft Store 存根（退出码 9009）⇒ 许可证门禁与 P0 脚本须用 `C:\Users\ikrx2\AppData\Local\Programs\Python\Python314\python.exe`。
+  - **锚资产实测**：byte-diff case **176 条 / 159 唯一名**（其中 5 个无 golden：`mapper27` / `mapper30` / `mapper31` / `mapper35` / `mapper178`）· `golden_mapper/*.bin` **154** · `golden_savestate_hashes.json` **12 板** · `golden_wav` / `golden_wav_hq` 各 **4 板**（apusq / mmc1 / nrom / vrc6）· **`.unf` 夹具 0 个**。
+  - **P0 交付物**：`docs/plans/FCEUX11-mapper全量Rust迁移-P0-清点与基线冻结-2026-12-26.md` + `docs/plans/FCEUX11-mapper全量Rust迁移-P0-逐板矩阵.md`（清点脚本 `scripts/mapper_audit/mapper_legacy_audit.py`）。
 
 ### 1.6 复核记录与对照表（r3 收敛）
 
@@ -283,7 +289,7 @@
 5. VRC7 OPLL（`emu2413.c` + `FCEUSTATE_INDIRECT "VRC7"`）⇒ 按 Q2 裁决走「状态迁 Rust、合成留 C++」；手写 Rust OPLL 另立项（且须保持零依赖）。
 6. 调试器 / trace 接口（G16）另立项。
 7. 已知 legacy 怪癖（parity-first 只登记不改）继续沿用；发现「已证实会破坏运行的缺陷」另立专项。
-8. 门禁基线数字（§1.5）来自 v2.1.5 收口记录，P0 必须重跑复核后再写进本计划。
+8. 门禁基线数字（§1.5）来自 v2.1.5 收口记录，P0 必须重跑复核后再写进本计划。 ✅ **r5 已重跑复核**，读数见 §1.5 与 P0 交付物 §一（外部板指纹 411/0 与 G7 0 未重跑，沿用外部计划 r13 记录）。
 
 ---
 
@@ -294,6 +300,7 @@
 | r1 | 2026-12-26 | 立项 + 可行性分析（只读清点）。**未改代码、未构建、未跑门禁、未 push。** |
 | r2 | 2026-12-26 | 自复核：修正 r1 三处错误（`set_map_irq_hook` 35 文件；UNIF 58→63；定位 `mapper 218` legacy 岛）；补 CPU 钩子调用点与纯净度、PPU 事件地址截断、音频抽象与调用频次、hook2 频次；重写缺口表与分档；给出 Q1–Q9 建议裁决。 |
 | r4 | 2026-12-26 | **业主采纳 Q1–Q9 为裁决**：§三 由「建议裁决」转为「业主裁决」，P1 内容与 VRC7 处置改为按裁决表述；其余内容不变。**仍未改代码、未构建、未跑门禁、未 push。** |
+| **r5** | **2026-12-26** | **P0 完成（清点 / 锚盘点 / 基线冻结）**：① 基线冻结实测（构建 EXIT=0 · `ctest -LE perf` **71/71** · license **680/58** · mapper crate **197/0** · f11qa **199/0**）；② 清点脚本 `scripts/mapper_audit/mapper_legacy_audit.py` 落地（两法交叉 + **6 条变异体自检全绿**），**本计划 r3 的 14 项头部读数逐字复现**；③ 逐板矩阵落 `docs/plans/FCEUX11-mapper全量Rust迁移-P0-逐板矩阵.md`（**200** 个已注册 legacy Init / **236** 条注册条目 × 13 维度）；④ **档位定案**（文件级 **A 76 · B 21 · C 44**，与粗筛 83 的 −7 已逐条核销）；⑤ **容量需求表**：handler 需求上限 **11** ⇒ **`aux` 不扩宽**、cells **23** ≤ 24、plan（上电路径口径）**6** ≤ 32 ⇒ **均不扩容**；⑥ **锚缺口**：141 个 legacy 板文件 **64 个无锚**（45%）、5 个扩展音频板只有 `vrc6` 有音频锚、UNIF 面 **0 个 `.unf` 夹具** ⇒ Q4「无锚板不得迁」是 P3 的主要前置工作量；⑦ 计数同步清单 10 项；⑧ 口径核定：`mapper 218` **计入全量（档 C）**、`116.cpp` **计入全量（档 A，建议与 MMC3 家族同批）**、13 个未注册 legacy Init 清单**逐字一致**；⑨ §1.3「未展开 helper」**已闭合：35/35 CPU 钩子纯净**；⑩ **§1.2 三处事实底座更正**（`public Cart` 子类 0 → **78/141 已用新式 `MapperEntry` + Cart 工厂** · EEPROM 2 → **1**（仅 `bandai`）· `GameHBIRQHook` 14 补写「只认安装点」口径）。**未改任何产品源码 / 注册表 / 版本号 / web；未迁板；未改 ABI；未 push / 未 tag。** P0 交付物：`docs/plans/FCEUX11-mapper全量Rust迁移-P0-清点与基线冻结-2026-12-26.md`。 |
 | r3 | 2026-12-26 | 独立复核 agent 回执并逐条核对：修正 r2 因 `registry.cpp` **声明遮蔽定义**导致的 **mapper 406 误判**（iNES 回到 **94 / 141**）；统一 legacy 口径为「已注册」（141 文件 / 200 Init / 22,562 行，13 个未注册单列）；修正 `GameHBIRQHook` 安装数 14、`timestamp_ref` 真用户 3、mmc3 board code 74 + sentinel **306–316**、C ABI **14**、`PlanOp._pad`、`MasterRomInfo` 归属、`SetWriteHandler` 307、`golden_mapper` 154；删除「重状态仅 15/164」断言；新增 R12（清点脚本自身出错风险）。**仍未改代码、未构建、未跑门禁、未 push。** |
 
 ---
