@@ -302,6 +302,17 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_abi_v6_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # Mapper ABI rev 6 CPU tick entry (P1-1) -- the entry is wired: a quiet
+    # board requests no IRQ, a null context is an error, and the shared bridge
+    # helper executes the IRQ decision only when Rust asks for it.
+    fceux11_add_test_executable(fceux11_mapper_tick_entry_test
+        f11qa/boards/mapper_tick_entry_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_tick_entry_test
+             COMMAND fceux11_mapper_tick_entry_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # MMC3 P2 pilot boards (4 / 165 / 134) — golden bodies, event channels,
     # topology registration and G12 process-cell sharing / second-load leak.
     fceux11_add_test_executable(fceux11_mapper_mmc3_p2_test
@@ -1001,6 +1012,18 @@ if(FCEUX11_BUILD_TESTS)
         target_compile_definitions(fceux11_bench_apu_mix PRIVATE __QT_DRIVER__)
         if(WIN32)
             target_link_libraries(fceux11_bench_apu_mix PRIVATE ntdll)
+        endif()
+
+        # P1-1: mapper CPU tick entry micro-benchmark (per-instruction cost).
+        add_executable(fceux11_bench_mapper_tick f11qa/benchmark/mapper_tick_bench.cpp git_info_stub.cpp)
+        target_link_libraries(fceux11_bench_mapper_tick PRIVATE
+            fceux11_drivers_qt fceux11_drivers_common fceux11_core fceux11_boards fceux11_utils
+            benchmark::benchmark
+        )
+        target_include_directories(fceux11_bench_mapper_tick PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/drivers)
+        target_compile_definitions(fceux11_bench_mapper_tick PRIVATE __QT_DRIVER__)
+        if(WIN32)
+            target_link_libraries(fceux11_bench_mapper_tick PRIVATE ntdll)
         endif()
 
         # v1.14 Anvil §14.1 — APU frame benchmark

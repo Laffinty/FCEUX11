@@ -129,11 +129,11 @@ const char* const kRev6Symbols[] = {
     "fceux11_mapper_audio_kill",
 };
 
-// Count the call sites of `symbol` in the C++ sources (src/, minus the
+// Collect the call sites of `symbol` in the C++ sources (src/, minus the
 // generated Rust tree).  The declarations live in the generated header
 // (src/rust/fceux11_rust.h), which is inside the skipped tree.
-int count_call_sites(const std::filesystem::path& root, const char* symbol) {
-    int hits = 0;
+std::vector<std::string> call_sites(const std::filesystem::path& root, const char* symbol) {
+    std::vector<std::string> hits;
     std::string needle = std::string(symbol) + "(";
     for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
         if (!entry.is_regular_file()) {
@@ -158,7 +158,7 @@ int count_call_sites(const std::filesystem::path& root, const char* symbol) {
                          std::istreambuf_iterator<char>());
         size_t pos = 0;
         while ((pos = text.find(needle, pos)) != std::string::npos) {
-            ++hits;
+            hits.push_back(rel);
             pos += needle.size();
         }
     }
@@ -172,8 +172,11 @@ int main() {
     MapperCtx* ctx = nullptr;
     int32_t buf[4] = {7, 7, 7, 7};
 
-    check(fceux11_mapper_tick(ctx, 1) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
-          "the tick entry reports 'not wired' until P1-1");
+    // P1-1 wired the tick entry.  A null context is still an error -- the
+    // NullPointer code happens to be -1, the same number as the not-wired
+    // sentinel -- so the positive path lives in mapper_tick_entry_test.
+    check(fceux11_mapper_tick(ctx, 1) < 0,
+          "the wired tick entry rejects a null context");
     check(fceux11_mapper_audio_fill(ctx, 4, buf) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
           "the LQ audio entry reports 'not wired' until P1-2");
     check(fceux11_mapper_audio_neo_fill(ctx, 4, buf) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
@@ -191,14 +194,27 @@ int main() {
     check(buf[0] == 7 && buf[1] == 7 && buf[2] == 7 && buf[3] == 7,
           "the unwired audio entries do not touch the caller's buffer");
 
-    // --- no C++ call site may exist yet ----------------------------------
+    // --- call-site allowlist (G-R5, evolved in P1-1) ----------------------
+    // P1-0: no C++ file calls a rev-6 entry point yet.  P1-1 wired the CPU
+    // tick, so it is now called from exactly one place -- the shared bridge
+    // trampoline in mapper_rust_bridge.cpp.  The six audio entries stay
+    // unwired (P1-2) and must have no C++ call site at all.
     const std::filesystem::path src_root(FCEUX11_REPO_SRC_ROOT);
     for (const char* symbol : kRev6Symbols) {
-        const int hits = count_call_sites(src_root, symbol);
-        check(hits == 0,
-              "no C++ file calls a rev-6 entry point yet (P1-0 freezes the ABI)");
-        if (hits != 0) {
-            std::printf("      %s: %d call site(s) in the C++ tree\n", symbol, hits);
+        const std::vector<std::string> sites = call_sites(src_root, symbol);
+        if (std::string(symbol) == "fceux11_mapper_tick") {
+            check(sites.size() == 1,
+                  "the wired tick entry is called from exactly one C++ place");
+            if (sites.size() == 1) {
+                check(sites[0].find("mapper_rust_bridge.cpp") != std::string::npos,
+                      "the tick call site is the shared bridge trampoline");
+            }
+        } else {
+            check(sites.empty(),
+                  "no C++ file calls an unwired rev-6 entry point yet (P1-2 wires audio)");
+        }
+        for (const std::string& s : sites) {
+            std::printf("      %s -> %s\n", symbol, s.c_str());
         }
     }
 

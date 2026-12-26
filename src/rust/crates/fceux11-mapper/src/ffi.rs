@@ -635,14 +635,27 @@ pub const REV6_ENTRY_POINTS: [&str; 7] = [
 /// The entry point is **pure**: no allocation, no callback into C++, no bus
 /// access, no plan — the purity guard is G13.
 ///
-/// Wired in P1-1.
+/// Wired in P1-1: the board decides (trait `tick`), C++ executes.
 ///
 /// # Safety
 /// `ctx` must be a live context or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fceux11_mapper_tick(ctx: *mut MapperCtx, cycles: u32) -> i32 {
-    let _ = (ctx, cycles);
-    ABI_REV6_NOT_WIRED
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    // SAFETY: null-checked above; the caller owns a live context.
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            if board.tick(cycles) {
+                TICK_RESULT_IRQ_EXTERNAL
+            } else {
+                TICK_RESULT_NO_IRQ
+            }
+        }
+        Err(e) => e.code(),
+    }
 }
 
 /// **Rev 6** — expansion audio, low-quality mix path.
@@ -826,14 +839,14 @@ mod tests {
 
     #[test]
     fn the_rev6_entry_points_are_declared_but_not_wired() {
-        // Every rev-6 entry point must report "not wired" until its
-        // behavioural commit lands.  A rev-6 entry point that silently
-        // returned success would break parity on the first migrated board
-        // without any error surfacing.
+        // P1-1 wired the CPU tick entry; the six audio entries are still
+        // waiting for P1-2 and must report "not wired" until then.
+        // (The wired tick is covered by the_tick_entry_is_wired_... below.)
         let ctx = std::ptr::null_mut::<MapperCtx>();
         let mut buf = [0i32; 4];
         let out = buf.as_mut_ptr();
-        assert_eq!(unsafe { fceux11_mapper_tick(ctx, 1) }, ABI_REV6_NOT_WIRED);
+        // A null context is an error for the wired entry -- never success.
+        assert!(unsafe { fceux11_mapper_tick(ctx, 1) } < 0);
         assert_eq!(
             unsafe { fceux11_mapper_audio_fill(ctx, 4, out) },
             ABI_REV6_NOT_WIRED
@@ -869,6 +882,79 @@ mod tests {
             fceux11_mapper_audio_hi_fill(std::ptr::null_mut(), 4, out);
         }
         assert_eq!(buf, [7i32; 4]);
+    }
+
+    #[test]
+    fn the_tick_entry_is_wired_and_a_quiet_board_requests_no_irq() {
+        // P1-1 wired the CPU tick.  With a live context it must answer with a
+        // result (no IRQ for a board that has no tick logic), not the
+        // "not wired" sentinel; a null context is an error.
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let ctx = init.ctx;
+        assert!(!ctx.is_null());
+        assert_eq!(unsafe { fceux11_mapper_tick(ctx, 1) }, TICK_RESULT_NO_IRQ);
+        assert_eq!(unsafe { fceux11_mapper_tick(ctx, 12345) }, TICK_RESULT_NO_IRQ);
+        assert!(unsafe { fceux11_mapper_tick(std::ptr::null_mut(), 1) } < 0);
+        unsafe { fceux11_mapper_close(ctx) };
+    }
+
+    #[test]
+    fn tick_impls_stay_pure() {
+        // Guard G13: the per-instruction tick may only count and raise the IRQ
+        // mask.  The trait signature gives tick no plan, no bus and no
+        // allocator; this scan keeps future board implementations honest --
+        // a tick that allocates or produces a plan would run on the hottest
+        // path in the emulator.
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, out);
+                    } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let mut checked = 0usize;
+        for file in &files {
+            let src = std::fs::read_to_string(file).unwrap_or_default();
+            let mut from = 0usize;
+            while let Some(i) = src[from..].find("fn tick(") {
+                let at = from + i;
+                let open = match src[at..].find('{') {
+                    Some(x) => at + x,
+                    None => break,
+                };
+                let close = src[open..].find('}').map(|x| open + x).unwrap_or(src.len() - 1);
+                let body: String = src[open..close]
+                    .lines()
+                    .map(|l| l.split("//").next().unwrap_or(""))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                for bad in [
+                    "plan", "Plan", "Vec", "Box", "String", "vec!", "alloc", "fceu11",
+                    "extern", "Bus", "bus",
+                ] {
+                    assert!(
+                        !body.contains(bad),
+                        "G13: the tick implementation touches `{}` in {}: {}",
+                        bad,
+                        file.display(),
+                        body
+                    );
+                }
+                checked += 1;
+                from = close + 1;
+            }
+        }
+        assert!(checked >= 1, "the trait default tick implementation must exist");
     }
 
     #[test]

@@ -116,6 +116,22 @@ struct HookHolder {
     void release() noexcept;
 };
 
+// Per-instruction CPU tick (ABI rev 6, P1-1).  Calls the Rust tick entry with
+// the live context and executes the IRQ decision -- Rust decides, C++ executes
+// (invariant 1).  Pure by construction: the only effect is the conditional
+// X6502_IRQBegin(FCEU_IQEXT); no plan, no allocation, no bus access, no
+// callback (guard G13).  Returns the raw tick result:
+//   FCEUX11_MAPPER_TICK_RESULT_NO_IRQ (0)          -> nothing to do
+//   FCEUX11_MAPPER_TICK_RESULT_IRQ_EXTERNAL (1)    -> the IRQ line was asserted
+//   negative                                       -> hard error, caller decides
+// A bridge with no live context returns 0 (nothing to tick).
+int tick(BridgeState& s, uint32_t cycles) noexcept;
+
+// Execute the IRQ decision of one tick result (invariant 1: Rust decides,
+// C++ executes).  Exposed so the P1-1 test can drive the asserting leg before
+// the first real tick board exists; tick() calls it for every result.
+void apply_tick_result(int rc) noexcept;
+
 }  // namespace mapper_bridge
 }  // namespace fceu11
 

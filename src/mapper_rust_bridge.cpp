@@ -26,6 +26,7 @@
 
 #include "boards/mapinc_bus.h"    // types, cart.h, fceu.h, state.h, cheat.h
 #include "ppu.h"                  // PPU_hook / GameHBIRQHook
+#include "x6502.h"                // X6502_IRQBegin, FCEU_IQEXT (rev 6 tick)
 
 namespace fceu11 {
 namespace mapper_bridge {
@@ -296,6 +297,25 @@ void HookHolder::release() noexcept {
         PPU_hook = nullptr;
         ppu = nullptr;
     }
+}
+
+// Per-instruction CPU tick (ABI rev 6, P1-1).  Rust decides, C++ executes.
+void apply_tick_result(int rc) noexcept {
+    if (rc > 0 && (rc & FCEUX11_MAPPER_TICK_RESULT_IRQ_EXTERNAL)) {
+        X6502_IRQBegin(FCEU_IQEXT);
+    }
+}
+
+int tick(BridgeState& s, uint32_t cycles) noexcept {
+    if (!s.ctx) {
+        return 0;
+    }
+    const int rc = fceux11_mapper_tick(s.ctx, cycles);
+    if (rc < 0) {
+        return rc;  // hard error -- the caller decides (unknown == hard error)
+    }
+    apply_tick_result(rc);
+    return rc;
 }
 
 }  // namespace mapper_bridge

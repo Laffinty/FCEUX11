@@ -76,6 +76,19 @@ pub trait MapperBoard {
         Ok(())
     }
 
+    /// Per-instruction CPU tick (ABI rev 6, P1-1).  Called once per executed
+    /// instruction with that instruction's cycle count, exactly like the
+    /// legacy g_cpu.set_map_irq_hook hook.  Returns true when the board wants
+    /// the external IRQ line asserted (X6502_IRQBegin(FCEU_IQEXT)); C++
+    /// executes the decision.
+    ///
+    /// Purity (guard G13): count and IRQ mask only.  The signature takes no
+    /// plan, no bus and no allocator, and the source-scan test
+    /// tick_impls_stay_pure in ffi.rs keeps future implementations honest.
+    fn tick(&mut self, _cycles: u32) -> bool {
+        false
+    }
+
     /// Length of the mapper-state snapshot body in bytes.
     fn state_len(&self) -> usize;
 
