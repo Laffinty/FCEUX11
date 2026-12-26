@@ -975,6 +975,8 @@ def main(argv=None):
                     help="与主计划 r3 参照读数对表")
     ap.add_argument("--matrix-doc", default=None,
                     help="逐板矩阵 Markdown 输出路径（随脚本刷新，勿手改）")
+    ap.add_argument("--families", action="store_true",
+                    help="同时产出 P3 的族划分表（families.csv / families.md）")
     args = ap.parse_args(argv)
 
     if args.self_test:
@@ -986,6 +988,18 @@ def main(argv=None):
         anc = anchor_inventory(res)
         write_matrix_doc(res, anc, args.matrix_doc)
         print("逐板矩阵: " + args.matrix_doc)
+    if args.families:
+        anc = anchor_inventory(res)
+        fams = build_families(res, anc)
+        write_families(fams, args.out)
+        risks = {}
+        for fam in fams:
+            risks[fam["risk"]] = risks.get(fam["risk"], 0) + 1
+        print("== 族划分 ==")
+        print("  族数: %d（最大 %d 板/族）" % (len(fams), max(f["count"] for f in fams)))
+        print("  风险分布: " + ", ".join("%s=%d" % (k, v) for k, v in sorted(risks.items())))
+        print("  无锚板合计: %d" % sum(f["unanchored"] for f in fams))
+        print("  输出: " + os.path.join(args.out, "families.csv"))
     s = res["summary"]
     print("== 面级计数 ==")
     for face in ("ines", "unif"):
@@ -1207,6 +1221,220 @@ def write_matrix_doc(res, anc, path):
         f.writelines(lines)
     return path
 
+
+# --------------------------------------------------------------------------
+# 族划分（P3 并行执行协议的事实底座）
+# --------------------------------------------------------------------------
+# 划族原则（写死，便于复核与反查）：
+#   * 一个「族」= 一份 Rust 板模块 = 一个并行执行单元；
+#   * 同族成员必须**共享同一套能力面**（IRQ 形态 / 档位成因 / 音频芯片 /
+#     外设 / handler·cells·plan 的量级），否则它们会需要不同的 op 与不同的
+#     锚手段，硬凑一族会让 agent 在共享文件上反复打架；
+#   * 任何族都不得超过 MAX_FAMILY 块板 —— 超过就按 mapper 号排序切块，
+#     因为一个 agent 一次能安全交付的板数是有限的；
+#   * 划分必须**互斥且穷尽**：每个已注册 legacy 板文件恰好属于一个族。
+
+MAX_FAMILY = 8
+
+
+def _bucket(value, edges):
+    for i, edge in enumerate(edges):
+        if value <= edge:
+            return i
+    return len(edges)
+
+
+def family_key(row):
+    """特征签名 → 族候选。"""
+    reasons = row["reasons"] or "-"
+    return (
+        row["irq"],
+        row["tier"],
+        row["audio"] or "-",
+        row["periph"] or "-",
+        _bucket(int(row["handlers"]), (1, 2, 3, 5, 8, 12)),
+        _bucket(int(row["cells"]), (2, 3, 5, 8, 12, 20)),
+        _bucket(int(row["plan_est"]), (0, 1, 2, 4, 8, 16)),
+        len(reasons),
+    )
+
+
+def family_risk(reasons):
+    """风险等级：能力面越靠近热路径 / 外设，越难迁。"""
+    r = reasons or ""
+    if "C1-cpu-tick" in r:
+        return "高"
+    if "C2-audio" in r or "C4-periph" in r:
+        return "高"
+    if r.startswith("C4") or "C3" in r:
+        return "中高"
+    if r.startswith("B"):
+        return "中"
+    return "低"
+
+
+def build_families(res, anc):
+    """把已注册 legacy 板文件切成族。"""
+    a1_numbers = set()
+    ml = os.path.join(REPO_ROOT, "tests", "f11qa", "boards", "mapper_load_test.cpp")
+    if os.path.exists(ml):
+        txt = read_text(ml)
+        m = re.search(r"kUnregisteredBoardPowerMappers\[\]\s*=\s*\{(.*?)\};", txt, re.S)
+        if m:
+            a1_numbers = {int(x) for x in re.findall(r"\d+", m.group(1))}
+
+    # 逐文件汇总：板文件 → 该文件承载的 iNES 号 / UNIF 板名 / 锚状态
+    anchor_by_init = {}
+    for row in anc["rows"]:
+        anchor_by_init[(row["face"], str(row["key"]), row["init"])] = row
+
+    per_file = {}
+    for r in res["rows"]:
+        f = r["file"]
+        e = per_file.setdefault(f, {"file": f, "ines": [], "unif": [], "inits": [],
+                                    "has_case": False, "has_bin": False})
+        if r["face"] == "ines":
+            e["ines"].append(int(r["key"]))
+        else:
+            e["unif"].append(str(r["key"]))
+        e["inits"].append(r["init"])
+        a = anchor_by_init.get((r["face"], str(r["key"]), r["init"]))
+        if a:
+            e["has_case"] = e["has_case"] or bool(a.get("byte_diff_case"))
+            e["has_bin"] = e["has_bin"] or bool(a.get("golden_bin"))
+
+    file_row = {}
+    for x in res["files"]:
+        file_row[x["file"]] = x
+
+    # 候选族：特征签名相同者归一堆
+    buckets = defaultdict(list)
+    for f, e in per_file.items():
+        x = file_row[f]
+        buckets[family_key({
+            "irq": "cpu-tick" if x["install"]["cpu_tick"] else
+                   ("hblank2" if x["install"]["hblank2"] else
+                    ("hblank" if x["install"]["hblank"] else "none")),
+            "tier": x["tier"],
+            "audio": x["audio_chip"] or "",
+            "periph": ",".join(x["periph"]),
+            "handlers": x["handler_demand"],
+            "cells": x["cell_demand"],
+            "plan_est": x["plan_ops_est"],
+            "reasons": ";".join(x["reasons"]),
+        })].append(f)
+
+    families = []
+    for key, files in sorted(buckets.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        files.sort(key=lambda f: (min(per_file[f]["ines"]) if per_file[f]["ines"] else 9999, f))
+        # 超过 MAX_FAMILY 就按 mapper 号顺序切块
+        chunks = [files[i:i + MAX_FAMILY] for i in range(0, len(files), MAX_FAMILY)]
+        for chunk in chunks:
+            families.append(make_family(chunk, per_file, file_row, a1_numbers))
+
+    for i, fam in enumerate(families, 1):
+        fam["id"] = "F%02d" % i
+    return families
+
+
+def make_family(files, per_file, file_row, a1_numbers):
+    rows = [file_row[f] for f in files]
+    members = []
+    in_a1 = []
+    unanchored = []
+    for f in files:
+        e = per_file[f]
+        x = file_row[f]
+        members.append({
+            "file": f.replace("src/boards/", ""),
+            "ines": ",".join(str(n) for n in sorted(e["ines"])),
+            "unif": ",".join(e["unif"][:4]) + ("…" if len(e["unif"]) > 4 else ""),
+            "init": ",".join(e["inits"][:3]) + ("…" if len(e["inits"]) > 3 else ""),
+            "irq": "cpu-tick" if x["install"]["cpu_tick"] else
+                   ("hblank2" if x["install"]["hblank2"] else
+                    ("hblank" if x["install"]["hblank"] else "none")),
+            "tier": x["tier"],
+            "handlers": x["handler_demand"],
+            "cells": x["cell_demand"],
+            "plan": x["plan_ops_est"],
+        })
+        if any(n in a1_numbers for n in e["ines"]):
+            in_a1.append(f)
+        if not (e["has_case"] or e["has_bin"]):
+            unanchored.append(f)
+
+    reasons = sorted({r for x in rows for r in x["reasons"]})
+    return {
+        "files": files,
+        "members": members,
+        "count": len(files),
+        "irq": members[0]["irq"],
+        "tier": rows[0]["tier"],
+        "reasons": reasons,
+        "risk": family_risk(";".join(reasons)),
+        "handlers": max(x["handler_demand"] for x in rows),
+        "cells": max(x["cell_demand"] for x in rows),
+        "plan": max(x["plan_ops_est"] for x in rows),
+        "audio": sorted({x["audio_chip"] for x in rows if x["audio_chip"]}),
+        "periph": sorted({p for x in rows for p in x["periph"]}),
+        "in_a1": len(in_a1),
+        "unanchored": len(unanchored),
+    }
+
+
+def families_csv(families):
+    out = []
+    for fam in families:
+        for m in fam["members"]:
+            out.append({
+                "family": fam["id"],
+                "risk": fam["risk"],
+                "file": m["file"],
+                "ines": m["ines"],
+                "unif": m["unif"],
+                "irq": m["irq"],
+                "tier": m["tier"],
+                "handlers": m["handlers"],
+                "cells": m["cells"],
+                "plan": m["plan"],
+                "reasons": ";".join(fam["reasons"]),
+                "unanchored": "yes" if m["file"] in [
+                    f.replace("src/boards/", "") for f in fam["files"]] and
+                    fam["unanchored"] else "",
+            })
+    return out
+
+
+def write_families(families, outdir):
+    """写出族划分表（机器可读 CSV + 人可读 Markdown）。"""
+    os.makedirs(outdir, exist_ok=True)
+    rows = families_csv(families)
+    cols = ["family", "risk", "file", "ines", "unif", "irq", "tier",
+            "handlers", "cells", "plan", "reasons"]
+    with open(os.path.join(outdir, "families.csv"), "w", encoding="utf-8",
+              newline="") as f:
+        w = csv.DictWriter(f, fieldnames=cols)
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: r.get(k, "") for k in cols})
+    with open(os.path.join(outdir, "families.md"), "w", encoding="utf-8") as f:
+        f.write("# 族划分（P3 并行执行单元）\n\n")
+        f.write(families_markdown(families))
+
+
+def families_markdown(families):
+    lines = [
+        "| 族 | 风险 | 板文件（成员） | iNES 号 | IRQ | 档 | 能力成因 | handler/cells/plan | 锚缺口 |",
+        "|---|---|---|---|---|---|---|---|---:|",
+    ]
+    for fam in families:
+        files = ", ".join(m["file"] for m in fam["members"])
+        ines = ", ".join(m["ines"] for m in fam["members"] if m["ines"])
+        lines.append("| **%s** | %s | %s | %s | %s | %s | %s | %s/%s/%s | %s |" % (
+            fam["id"], fam["risk"], files, ines or "-", fam["irq"], fam["tier"],
+            ", ".join(fam["reasons"]) or "-", fam["handlers"], fam["cells"], fam["plan"],
+            ("%d 板无锚" % fam["unanchored"]) if fam["unanchored"] else "0"))
+    return "\n".join(lines) + "\n"
 
 if __name__ == "__main__":
     sys.exit(main())
