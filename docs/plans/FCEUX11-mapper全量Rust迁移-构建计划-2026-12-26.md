@@ -1,0 +1,325 @@
+# FCEUX11 — mapper 全量 Rust 迁移 · 可行性分析与构建计划
+
+> **状态：立项 · r4（Q1–Q9 已由业主采纳为裁决）· 未动代码**
+> 本文件只做「可行性判定 + 架构缺口 + 裁决 + 阶段编排 + 门禁 / 守卫 / 风险」，**不含逐板实现方案**。
+> 记录日期：2026-12-26 · 基线：`main` @ `4c9d467`（v2.1.5 树内）
+> 本轮**未修改任何源码 / 配置 / ROM**，**未构建**、**未运行任何门禁**、**未 push**。
+> **r3 变更**：§一 读数经「r1 → r2 自复核 → 独立复核 agent → r3 终值」三轮收敛（见 §1.6 复核对照表）；修正 r2 因 `registry.cpp` **声明遮蔽定义**导致的 mapper 406 误判；统一 legacy 口径为「**已注册** legacy 板文件」。
+> **r4 变更**：Q1–Q9 由业主于 2026-12-26 采纳，「建议裁决」转为**裁决**（§三）；其余内容不变。
+
+---
+
+## 〇、结论（先给判定）
+
+**判定：可行 —— 但真正的分水岭不是音频，而是「每指令一次的 CPU 级 IRQ 钩子」（35 个文件）。**
+
+1. **框架内可迁（档 A）**：**83** 个已注册 legacy 板文件既无 CPU / hblank IRQ 钩子、也无任何「硬特征」——现有「Rust 纯状态机 + 单向 Plan + 事件通道 + N 格状态单元」直接可表达。
+2. **需框架扩容但不动不变式（档 B）**：op 9 `SetMirrorW` / op 10 `SetNtaMem` **声明但执行器直接拒绝**；op 22 / 23（运行期 chip 重设）不存在；`CheatRam` 只覆盖 WRAM（45 文件需要）；handler id 已用 **101 / 255**；`MAX_CELLS = 24`；UNIF 板名表仍在 C++。这些是**加性扩容**。
+3. **需架构裁决（档 C，四类）**：
+   - **C1 · CPU 级 IRQ 钩子（35 文件 / 37 个钩子）**——`x6502.cpp:1075-1080` **每条指令**调用一次 `hook(_tcount)`。**34/37 个钩子体是纯计数 + `X6502_IRQBegin`**（零总线读、零 PPU 触碰）⇒ 语义可完全迁 Rust，但**每指令 FFI 触碰既有不变式「Rust 不进取指与读热路径」**（Q9）。
+   - **C2 · 扩展音频（5 文件）**——已有 `fceu11::ExpansionAudio` 抽象 + `EXPSOUND` 适配，**每帧 LQ / HQ 各调用一次**（不是每采样），Rust 只需「写 caller 提供的 buffer」；**例外 VRC7** 依赖 `emu2413.c`（YM2413）+ `FCEUSTATE_INDIRECT "VRC7"` 状态块。
+   - **C3 · PPU 事件与第二 hook**——既有 `EVENT_PPU_CHR_READ` 把地址**截断到 `A & 0x1FFF`**（`mapper_mmc3_rust.cpp:558-560`），而 6 个 `PPU_hook` 板多数需要 **nametable 地址（0x2000–0x3FFF）**；`GameHBIRQHook2`（仅 `90`）是**每扫描线一次**（`ppu_rendering.cpp:797`）⇒ 成本与现有 HBlank 同量级。
+   - **C4 · 运行期 chip / 外设**——`SetupCartMirroring` / NT 映射、Flash / CFI、EEPROM、条码。
+4. **因此**：业主已授权「在规范前提下做架构拓展」⇒ 四类均可落地（§三 Q2 给出逐类落法），**技术路线可行**；但**不得作为单一批次**，且**若某类能力无法在不破坏不变式 / 性能预算内表达，必须显式登记「不迁」**——不允许静默留 legacy 岛却声称「全量」。
+5. **量级（r3 终值）**：已注册 legacy 板文件 **141** 个 / **22,562 行**；legacy Init 定义 **213** 个（其中 **200** 个已注册、**13** 个未注册入口）；注册面 iNES **141** 号 + UNIF **95** 板名（Rust 已覆盖 iNES **94** / UNIF **63**）。
+
+---
+
+## 一、事实底座（2026-12-26 只读清点 · r3 终值）
+
+### 1.1 覆盖现状（权威口径：**严格 Init 定义** + 函数体是否调用 Rust 桥）
+
+| 面 | 读数 |
+|---|---:|
+| `src/ines_bmap.h` 数据行 | 236（含末尾 sentinel `{"",0,NULL}`）⇒ 真实注册 **235** |
+| iNES：Rust 后端 / legacy | **94 / 141** |
+| `src/unif_bmap.h` 行 | 158 ⇒ Rust **63** / legacy **95** |
+| 全仓严格 `*Init` **定义** | 340 ⇒ Rust 后端 **127** / legacy **213** |
+| legacy 定义中**已注册** / **未注册** | **200 / 13** |
+| **已注册 legacy 板文件** | **141** 个 |
+| 已注册 legacy 代码量 | **22,562 行**（含 `datalatch.cpp` 505 行，其中**只有 mapper 218 是 legacy**） |
+| 已迁族规模 | nrom 1 · datalatch 30 profile · addrlatch 23 profile · mmc3 **74 board code**（`ALL_BOARD_CODES`，含 UNIF sentinel **306–316** 共 11 个） |
+
+**13 个未注册 legacy Init**（P0 需核定是否纳入「全量」范围）：`GenMMC1Init` · `GenMMC5_Init` · `Mapper176_Init` · `MapperNNN_Init` · `NSFAY_Init` · `NSFMMC5_Init` · `NSFN106_Init` · `NSFVRC6_Init` · `NSFVRC7_Init` · `SFROM_Init` · `SHROM_Init` · `SL2ROM_Init` · `VRC24_Init`。
+
+### 1.2 legacy 耦合面（分母 = 141 个已注册 legacy 板文件，按文件计数）
+
+| 能力 | 文件数 | 代表 / 备注 |
+|---|---:|---|
+| **CPU 级 IRQ 钩子**（`g_cpu.set_map_irq_hook`） | **35** | 09-034a / 106 / 178 / 18 / 252 / 253 / 3d-block / 40 / 42 / 43 / 50 / 65 / 67 / 69 / 90 / bandai / cityfighter / coolgirl / ffe / fns / ks7017 / ks7032 / lh53 / mmc1 / n106 / onebus / tengen / transformer / vrc2and4 / vrc3 / vrc5 / vrc6 / vrc7 / vrc7p / yoko |
+| `GameHBIRQHook` **实际安装** | **14**（其中 11 个无 CPU 钩子） | 116 / 117 / 164 / 183 / 222 / 33 / 471 / 91 / coolgirl / famicombox / onebus / sc-127 / tengen / tf-1201（`mmc5.cpp:970` 只是注释，不计） |
+| `GameHBIRQHook2` | 1 | 90（`SLWrap`，每扫描线一次） |
+| `PPU_hook` | 6 | 80 / 90 / 96 / coolgirl / dance2000 / mmc2and4 |
+| 扩展音频（`GameExpSound` / `EXPSOUND` / `expansion`） | 5 | 69 / mmc5 / n106 / vrc6 / vrc7 |
+| NT / 镜像（`setntamem` / `setmirrorw` / `SetupCartMirroring`） | 6 | 90 / cheapocabra / ks7037 / n106 / sachen / **datalatch.cpp（mapper 218）** |
+| `Page[]` / `PRGIsRAM` 直接访问 | 4 | 68 / coolgirl / mmc5 / n106 |
+| EEPROM（24C0x） / 条码 | 2 / 1 | bandai / yoko；bandai |
+| Flash / CFI | 3 | cheapocabra / coolgirl / unrom512 |
+| **真正使用 `g_cpu.timestamp_ref()`** | 3 | coolgirl / fns / mmc1（r1 的「周期/时间戳 10 文件」是**过命中 + 漏命中**，已废） |
+| `FCEU_CheatAddRAM` | 45（49 处） | — |
+| `SetupCartPRGMapping` / `SetupCartCHRMapping` | 55（71 处） | — |
+| `FCEU_gmalloc` / `FCEU_malloc` | 54（68 处） | — |
+| `AddExState` | 141 文件 / 278 处 | 单文件最多 `sachen.cpp` = 21 |
+| `SetReadHandler` / `SetWriteHandler` | 256 / **307**（另有 3 行注释） | 口径：代码行 |
+| dipswitch | **0** | addrlatch 已覆盖 |
+| `public Cart` 子类 | **0** | legacy 板全是老式 `CartInfo` + handler 形态 |
+| `MasterRomInfo`（game-DB） | **0（legacy 侧）** | 只出现在**已迁侧** `mapper_mmc3_rust.cpp:657-662` |
+
+**LOC 最大的 legacy 板**：`coolgirl` 2357 · `mmc5` 1151 · `bandai` 634 · `mmc1` 602 · `n106` 548 · `vrc6` 546 · `90` 521 · `sachen` 472 · `69` 343 · `116` 343 · `onebus` 328 · `cheapocabra` 282 · `fns` 266 · `vrc2and4` 265 · `164` 252。
+
+### 1.3 CPU 级 IRQ 钩子：调用点与函数体纯净度
+
+- 调用点：`src/x6502.cpp:1075-1080` —— 每条指令后 `temp=_tcount; _tcount=0; if (hook) hook(temp);` ⇒ **每指令一次**，参数是刚执行指令的周期数。
+- 37 个钩子（35 文件）函数体分类：
+  - **34 个是纯计数 + `X6502_IRQBegin`**（无 `CartBR` / `CartBW` / `Page[]` / `setprg` / `setchr` / `setmirror` / `PPU[]` / `Wave[]`）——例：`18.cpp:96-105`、`vrc6.cpp:75-87`、`n106.cpp:102-111`；
+  - **3 个例外**：`90.cpp:CPUWrap`（→ `ClockCounter()`，仍是纯计数）、`bandai.cpp:BarcodeIRQHook`（委托 + 条码）、`vrc6.cpp` 的 `set_map_irq_hook(nullptr)`（清钩子，非钩子体）。
+- **结论**：语义可完全迁 Rust；但**每指令 FFI 是唯一能保持 parity 的形态**（把周期数批量投递到扫描线 / 写 handler 会移动 IRQ 断言时刻，parity-first 不可接受）。
+- ⚠️ **未展开 helper**：以上只看了钩子**函数体**，P0 必须展开其调用链（如 `90` 的 `ClockCounter`、bandai 的条码分支）复核是否触碰总线 / PPU。
+
+### 1.4 框架容量现状
+
+- `Plan` 定长 `MAX_PLAN_OPS = 32`；`PlanOp { kind: u8, aux: u8, _pad: u16, a: u32, b: u32 }`（`plan.rs:18,254-261`）。
+- op kind **1–21 已实装**；**op 9 / op 10 在 `mapper_rust_exec.cpp:269-275` 被直接报错拒绝**；**op 22 / 23 不存在**（执行器 `static_assert` 链止于 21）。
+- handler id **0..101**（`plan.rs:249`），`aux: u8` ⇒ **硬上限 255**。
+- `MAX_CELLS = 24`；进程级 cell 2 个（`MMC3OPTS` / `ISREVB`）；固定槽 `latche` / `dipswitch`。
+- ABI **rev 5**；C ABI 导出符号 **14** 个（probe / create / begin / power / write / read / resync / reset / event / process_cell / mmc3_reset_flag / mmc3_set_prg_mask / snapshot / close）。
+- 事件**只有 2 种**（`EVENT_HBLANK` / `EVENT_PPU_CHR_READ`），hook 变体 3 种。
+- **既有 PPU 事件载荷被截断**：`mapper_mmc3_rust.cpp:558-560` 转发 `A & 0x1FFF` ⇒ **nametable 域（0x2000–0x3FFF）不可见**；而 `PPU_hook` 调用点包含 NT 取指（`pputile_template.cpp:136,239` · `ppu.cpp:1290,1428,1482` · `ppu_rendering.cpp:1001-1030,1248-1252`）。
+- 唯一执行器 `apply_plan`；共享桥 `mapper_rust_bridge.{h,cpp}`（`HookHolder` 只有 hb / ppu 两槽，`mapper_rust_bridge.cpp:282-296`）；分派 `MapperBoard` trait + `FAMILIES` 表。
+
+### 1.5 门禁与锚资产现状
+
+- mapper 相关 ctest 项 **21** 项（`tests/CMakeLists.txt`，逐项核对一致）：`mapper_load_test` · `mapper210_mirror_test` · `mapper_reset_test` · `mapper0_phase_test` · `mapper0_golden_test` · `mapper_latch_golden_test` · `mapper_init_failure_test` · `mapper_op_setchr8r_test` · `mapper_reset_phase_test` · `mapper_handler_table_test` · `mapper_dipswitch_state_test` · `mapper_op_setchrmapping_test` · `mapper_p1_framework_test` · `mapper_mmc3_p2_test` · `mapper_mmc3_p3_test` · `mapper_addrlatch_golden_test` · `mapper_addrlatch_fingerprint_test` · `mapper_extmmc3_fingerprint_test` · `mapper_core_test` · `golden_savestate_test` · `mapper_byte_diff_rust_smoke`。
+- 冻结指纹：`golden_mapper0_fingerprint.json` · `golden_mapper_latch_fingerprint.json`（40 用例）· `golden_addrlatch_fingerprint.txt`（18 板）· `golden_extmmc3_fingerprint.txt`（32 板）· `golden_mapper/*.bin` **154** 个 · `golden_savestate_hashes.json`；**音频锚已存在**：`tests/fixtures/golden_wav/` 与 `golden_wav_hq/`。
+- Rust 侧 `#[test]` **197** 个 / 14 文件。
+- **v2.1.5 收口基线**（来自外部 MMC3 计划 r13 记录，**P0 必须重跑复核**）：构建 EXIT=0 · license **680/58** · `ctest -LE perf` **71/71** · 外部板指纹 **411/0** · mapper crate **197/0** · f11qa **184/0** · G7 **0**。
+
+### 1.6 复核记录与对照表（r3 收敛）
+
+**方法**：① **严格定义匹配**（只认「形参表后紧跟 `{`」的**定义**，排除 `registry.cpp` 里的**声明**）；② **函数体法** vs **定义文件法** 两套独立分类交叉；③ 独立复核 agent 逐条核对（只读，未构建）。
+
+| 项 | r1 | r2 | 独立复核 | **r3 终值** | 判定 |
+|---|---|---|---|---|---|
+| iNES Rust / legacy | 94 / 141 | 93 / 142 | 94 / 141 | **94 / 141** | r2 错因：`registry.cpp:40` 的**声明**遮蔽了 `mapper_mmc3_rust.cpp:898` 的定义 ⇒ mapper **406** 被误判 legacy；严格匹配后恢复 |
+| UNIF Rust / legacy | 58 / 100 | 63 / 95 | 63 / 95 | **63 / 95** | r1 正则过窄 |
+| legacy 口径 | 143 文件 / 214 Init / 22,497 行 | 142 / 214 / 22,722 | 141+2 文件 / 210 raw / 22,773~23,002 | **已注册 141 文件 / 200 已注册 Init（另有 13 未注册）/ 22,562 行** | 统一为「已注册」口径；未注册 13 个单列 |
+| CPU 级 IRQ 钩子 | **0（错）** | 35 | 35（+`_cart_helpers.cpp`） | **35** | r1 漏 `set_map_irq_hook` |
+| `GameHBIRQHook` 安装 | 19 | 12（仅 hblank） | 14 | **14（11 个无 CPU 钩子）** | 排除注释行（`mmc5.cpp:970`）与非板文件 |
+| 「周期 / 时间戳」 | 10 文件 | 已废 | 3 文件真用 `timestamp_ref()` | **3** | r1 既过命中又漏命中 |
+| mmc3 board code | 74（sentinel 306–335） | 74（306–335） | 72（306–316） | **74（sentinel 306–316，11 个）** | 复核 agent 的 72 少算；以 `ALL_BOARD_CODES` 实数为准 |
+| C ABI 符号 | 13 | 13 | 14 | **14** | 文档自己列了 14 个名字却写 13 |
+| `PlanOp` 字段 | 未列 `_pad` | 未列 | 有 `_pad: u16` | **含 `_pad: u16`** | — |
+| `MasterRomInfo` | bandai | bandai | 已迁侧 `mapper_mmc3_rust.cpp:657-662` | **legacy 侧 0** | bandai 只有条码 |
+| `SetWriteHandler` | 309 | 309 | 307 代码 + 2 注释 | **307** | 口径统一为代码行 |
+| `golden_mapper/*.bin` | 约 160 | 约 160 | 154 | **154** | — |
+| 档 A 候选 | 86（无 IRQ） | 84 | — | **83** | 口径改为「已注册 + 无 IRQ 钩子 + 无硬特征」 |
+| 「重状态仅 15/164」 | 有 | 已删 | 不成立（ffe/176/onebus/famicombox 同级） | **删除该断言** | — |
+
+**可信度判定**：
+- **可作为立项依据**：§1.1 / §1.2 / §1.3 / §1.4 的**结构性事实**（能力使用面、调用频次、框架容量与拒绝点、注册面分布）——均经**两套独立方法 + 独立复核 agent** 交叉确认，且分歧点已逐个定位到代码坐标。
+- **仍需 P0 逐板核定**：① 耦合面是**文件级粗筛**（一个文件可能含多板，特征可能过命中）；② CPU 钩子纯净度**未展开 helper 调用链**；③ `AddExState` / handler / chip / malloc 计数未按板拆分；④ 档位归属是特征粗筛，**逐板矩阵才是结论**；⑤ 13 个未注册 legacy Init 的处置口径。
+- **本轮未验证**：v2.1.5 的构建 / 门禁读数（按纪律未构建、未运行）。
+
+---
+
+## 二、可行性判定
+
+### 2.1 三档定义（r3）
+
+| 档 | 定义 | 判据 | 规模 |
+|---|---|---|---|
+| **A · 框架内可迁** | 只用现有已实装 op + 现有 2 种事件 + cells 即可表达 | 无 CPU / hblank IRQ 钩子，且无任何「硬特征」 | **83** 文件 |
+| **B · 需框架扩容（不动不变式）** | 加性扩容：op 9/10 实装、op 22/23 新增、`CheatRam` 扩 cell、handler id / cells / plan 容量、UNIF 板名表与 profile 下沉 | 扩容后仍满足六条不变式 | 与 A / C 交叉 |
+| **C · 需架构裁决** | C1 CPU tick · C2 音频 · C3 PPU 全地址 + hook2 · C4 运行期 chip / 外设 | 需要新事件面、持续回调或引擎 API 交互 | C1 **35** · C2 **5** · C3 **6+1** · C4 约 **12**（NT 6 / page 4 / flash 3 / dev 2） |
+
+**交叉事实**：C1 ∪ 硬特征 = **47** 文件；**95** 个文件完全没有 IRQ 钩子；**11** 个文件仅用 hblank。
+
+### 2.2 架构缺口表（r3）
+
+| # | 缺口 | 证据 | 影响面 | 扩展所需改动 | 档 |
+|---|---|---|---|---|---|
+| G1 | **CPU 级 IRQ 钩子无入口**（每指令一次） | `x6502.cpp:1075-1080`；35 文件 `set_map_irq_hook` | 35 文件 | 新增**轻量 tick 入口**（不产 Plan / 不分配 / 不回调）+ **不变式限定修订**（Q9）+ 性能实测 | C1 |
+| G2 | **扩展音频无 Rust 入口**（C++ 侧抽象已就绪） | `expansion_audio.h`（`ExpansionAudio` / `EXPSOUND`）· `sound.cpp:1444,1518,1525` 每帧 LQ/HQ | 69 / mmc5 / n106 / vrc6 / vrc7 | 新增采样入口（`fill(count, out_ptr)` / `hi_fill` / `hi_sync` / `region_changed` / `kill`）+ C++ 薄 adapter；**VRC7 例外**（`emu2413.c` + `FCEUSTATE_INDIRECT "VRC7"`） | C2 |
+| G3 | **PPU 事件地址被截断**（`A & 0x1FFF`） | `mapper_mmc3_rust.cpp:558-560` | 80 / 90 / 96 / dance2000 / mmc2and4（NT 域）；coolgirl（CHR 域，可复用） | **新增全地址事件 kind**（不改既有 kind，既有 MMC3 板零影响） | C3 |
+| G4 | `GameHBIRQHook2` 未接（HookHolder 只有 hb / ppu 两槽） | `mapper_rust_bridge.cpp:282-296` · `ppu_rendering.cpp:797` | 90 | 第二 hook 槽 + 每扫描线事件 kind | C3 |
+| G5 | op 9 `SetMirrorW` **声明未实现** | `mapper_rust_exec.cpp:269-271` | ks7037 / sachen | `PlanOp` 需 4 参数或新变体 + 执行器 case + 编号锁（**须显式推翻历史「保持拒绝」裁决**） | B |
+| G6 | op 10 `SetNtaMem` **声明未实现** | `mapper_rust_exec.cpp:273-275` | 90 / cheapocabra / n106 | 需「cell 索引 / 指针 + ram 标志」效果语义 | B |
+| G7 | **运行期 chip / 缓冲区分配无 op**（op 22/23 不存在） | 执行器 `static_assert` 止于 21；chip 映射 55 文件 / `FCEU_gmalloc` 54 文件 | MMC5 大 PRG-RAM、164、cheapocabra、bandai、coolgirl Flash | 新增 op 22/23 或 `MapperInit` 增 chip 槽；`MAX_CELLS = 24` 复核 | B / C4 |
+| G8 | `CheatRam` 只作用于 WRAM | `plan.rs` op 13 | 45 文件 | 扩到任意 cell / 地址 | B |
+| G9 | handler id 容量 **101 / 255** | `plan.rs:249`（`aux: u8`） | 剩余 ~563 次 handler 安装（256 + 307） | P0 需求表；不足则 ABI 变更（Q3） | B |
+| G10 | cells 容量 24（`sachen` 单文件 21 个 `AddExState`） | `state_cells.rs:35` | 重状态板 | P0 需求表 + 上限锁 | B |
+| G11 | plan 容量 32（已迁最坏实测 30） | `plan.rs:18` | coolgirl / mmc5 power 期 | 实测 + 上限锁 | B |
+| G12 | UNIF 板名表仍在 C++（158 行） | `src/unif_bmap.h` | UNIF-only 板 | Rust 侧板名 ↔ board code 表 + ABI 查询（或维持 sentinel） | B |
+| G13 | 板级数据表硬编码 C++（`kProfiles[]`、hook 判定、Flash 常量） | `mapper_mmc3_rust.cpp:90-180,735-740` | 全部（维护性） | profile 字段下沉或形式化 | B |
+| G14 | init 失败只有单一全局 bool | `mapper_rust_exec.h` | 全部 | 可选：扩错误码 / 按板归属 | B（可选） |
+| G15 | 外设交互：条码（bandai）、game-DB（已迁侧 `MasterRomInfo`） | `bandai.cpp` · `mapper_mmc3_rust.cpp:657-662` | bandai | **条码留 C++ 薄壳**（引擎 API，无映射决策）；EEPROM / Flash 状态机可迁 Rust | C4 |
+| G16 | 调试器 / trace 无接口 | `mapper_rust_bridge.h` | 调试功能 | 另立项 | 登记 |
+| G17 | **13 个未注册 legacy Init**（NSF 变体 / GenMMC1 / GenMMC5 / Mapper176 / MapperNNN / SFROM / SHROM / SL2ROM / VRC24） | 见 §1.1 | 口径 | P0 核定是否纳入「全量」范围 | 口径 |
+
+### 2.3 四个分水岭（P2 必须试点验证）
+
+1. **C1 CPU tick**：唯一 parity-safe 形态是每指令进入 Rust。**必须实测**（~1.8M 次/秒 × 轻量入口；预算 ≤ +2%）。**不得**用「批量投递」替代（会移动 IRQ 断言时刻）。
+2. **C2 音频**：每帧 LQ + HQ 各一次调用 ⇒ 开销可忽略；风险在 **parity**（`golden_wav` / `golden_wav_hq` 可作锚）与 **VRC7 OPLL**。
+3. **C3 PPU 全地址 + hook2**：新事件 kind（不改既有）+ 第二 hook 槽；须验证每扫描线 / 每次取指的开销。
+4. **C4 运行期 chip / 外设**：op 22/23 + NT 映射 + EEPROM / Flash 状态机；须验证「Rust 决定、C++ 执行」在运行期仍成立（**不得**把掩码数学搬进 Rust）。
+
+### 2.4 与不变式的关系
+
+沿用六条不变式（Rust 决定 / C++ 执行 · 单一拓扑 · 未知即硬错 · parity-first · 事件通道单向 · 已迁路径 C++ 残留只准是引擎接线）。
+
+- **档 B 全部满足**。
+- **C2 / C3 / C4 满足**（新增入口均为**单向 C++ → Rust**，Rust 只写 caller 提供的 buffer / 只产 Plan 与 IRQ 掩码）。
+- **C1 需要对第 1 条作限定修订**（Q9）：允许在**指令边界**进入一个**只做纯计数与 IRQ 掩码**的轻量 tick 入口，**禁止**分配 / 回调 / 总线访问 / 产 Plan。若业主不接受 ⇒ 35 个 CPU 钩子板只能走「C++ 薄壳 + 登记」或「不迁」。
+
+### 2.5 容量与性能预算
+
+- handler id 101/255 · cells 24 · plan 32 ⇒ **P0 必须出三张需求表**。
+- 性能：已迁 MMC3 每扫描线 FFI 实测 **+0.23% / +0.57%**（预算 ≤ +2%，advisory）；**C1 tick 与 C3 每次取指事件尚无本机数据 ⇒ P2 阻塞项**。
+
+---
+
+## 三、裁决项 · **业主裁决（r4 已采纳）**
+
+| # | 事项 | **裁决** | 依据与取舍 |
+|---|---|---|---|
+| **Q1** | 「全量」定义 | **b) 默认目标 = 注册表全覆盖（iNES 235 + UNIF 158）+ 13 个未注册 legacy Init 单列口径**，允许「显式登记的不可迁类」，登记须同时满足：① P2 试点证据（不可表达或超预算）；② 业主逐条确认；③ 写入 CHANGELOG Known limitations 与本计划 §八 | a) 纯全覆盖会逼出「为迁而破不变式」；c) 只做 A+B 会留下 47 个文件的 legacy 岛、共享内核删不掉 ⇒ 收益归零。**另：`116.cpp`（C++ 自实现）与 `mapper 218`（datalatch 里的 legacy 岛）都计入范围** |
+| **Q2** | 四类 C 能力的落法 | **逐类定**：**C1** = 新增轻量 tick 入口 + 不变式限定修订（Q9）+ 性能硬前置；**C2** = 新增采样入口对接 `ExpansionAudio`（Rust 拥有芯片状态与合成），**VRC7 例外**走「状态迁 Rust、OPLL 合成留 C++」；**C3** = 新增全地址 PPU 事件 + 第二 hook 槽；**C4** = op 22/23 + NT 映射 + EEPROM / Flash 状态机迁 Rust，**条码留 C++ 薄壳** | 依据：34/37 CPU 钩子是纯计数 + IRQ（语义可迁）；音频每帧一次调用（开销可忽略，且已有 C++ 抽象与 `golden_wav` 锚）；NT 域必须新事件（既有事件截断地址）；条码是引擎 API 而非映射决策 |
+| **Q3** | ABI rev 5 → 6 | **a) 允许，且一次性定档**：新增 tick / 音频 / 全地址 PPU / hook2 符号；`aux` 是否扩宽**由 P0 需求表决定**（≤255 则**不扩**，避免无谓 ABI 变更）；cells / plan 容量按需求表一次上调；rev 6 **单独提交、单独评审**，既有四族指纹逐字不变 | 多次 ABI 变更会重复「既有族零回归」验证成本；不必要扩宽会增加布局锁维护面 |
+| **Q4** | 锚策略 | **a) 硬前置**（冻结指纹 + 手抄 op 级期望表），允许在 P0 / P1 **批量补锚**；无锚板不得迁 | 既有教训：自捕获指纹曾无法检出问题（`dup_program` 使 PRG 不可观测）、单腿变异测不出 |
+| **Q5** | 分批与发版 | **a) 按族分批、每批独立门禁与提交、版本不动**；全量收口后由业主决定是否发 **minor 2.2.0** | 过渡态含新通道（tick / 音频 / PPU），中途发版会把过渡态暴露给用户；架构级变更不宜 patch |
+| **Q6** | 性能门禁 | **a) advisory + 分能力预算**，其中 **C1 tick 为阻塞项**（超 ≤ +2% 即退回 / 登记） | 沿用 runner 性能差异导致 CI 事故的既往史；但 tick 是每指令热路径，必须实测阻塞 |
+| **Q7** | legacy 删除时机 | **a) 迁完一族删一族**（编译器逼删），删除提交单独可回滚 + 守卫名单同步 | addrlatch 实测：迁完即出现未引用函数报错，提前删除更安全 |
+| **Q8** | crate 依赖策略（新增） | **保持零依赖叶子 crate**：VRC7 OPLL **不引入外部 crate**；要么另立项手写 Rust OPLL，要么留 C++ | 既有不变式（零依赖）+ 许可证 / 审计面 |
+| **Q9** | 不变式限定修订（新增，C1 的前提） | **接受**：把「Rust 不进取指与读热路径」修订为「不进入**取指 / 读**热路径；允许在**指令边界**进入一个**只做纯计数与 IRQ 掩码**的轻量 tick 入口，该入口**禁止**分配 / 回调 / 总线访问 / 产 Plan」 | 不接受 ⇒ 35 个 CPU 钩子板无法迁（只能薄壳 / 登记）；接受 ⇒ 必须配性能硬前置与「tick 入口纯净性」守卫 |
+
+> **说明**：Q1–Q9 已由业主于 2026-12-26 采纳为裁决（r4），本节自此**作为实施依据**；后续若推翻某条，须按既有规矩就地标注「rN 已推翻，别照着做」。
+
+---
+
+## 四、阶段编排（r3）
+
+> 出口判据写法：先写「**允许的改动范围**」，再写「**必须为空的检查**」，不写「零改动」这种绝对句。
+
+### P0 · 清点、锚盘点与基线冻结（不写业务）
+- 交付：① **逐板矩阵**（200 个已注册 legacy Init × 维度：写窗口 / wrap / handler / 状态标签 / chip / 内存 / **IRQ 形态（无 / hblank / CPU tick）** / **CPU 钩子调用链可观测性（是否触碰总线或 PPU）** / **PPU 地址域（CHR / NT）** / 音频芯片 / 外设 / 档位）；② 档位定案（替换本文件粗筛）；③ op / handler id / cells / plan **容量需求表**；④ 锚盘点（每板金标 / 冻结指纹 / 手抄 op 表 / 音频 `golden_wav` 覆盖，缺口清单）；⑤ 计数同步清单（`mapper_load_test` A1/A2、`unif_load_test`、`mapper_handler_table_test` 硬编码名单、tests.json）；⑥ **基线冻结读数**（重跑 §1.5 全部门禁）；⑦ 核定 `mapper 218`、`116.cpp` 与 **13 个未注册 legacy Init** 的归属。
+- 允许改动：文档与探针脚本。必须为空：源码 / 注册表 / 版本号 / web。
+
+### P1 · 框架扩容（不迁板）
+- 内容（按 Q2 / Q3 裁决）：**tick 入口** · **音频采样入口 + `ExpansionAudio` adapter** · **全地址 PPU 事件** · **第二 hook 槽 + 扫描线事件** · op 9 / 10 实装（显式推翻历史裁决）· op 22 / 23 新增 · `CheatRam` 扩 cell · handler / cells / plan 容量 · UNIF 板名表与 profile 下沉。
+- 出口：既有四族（nrom / datalatch / addrlatch / mmc3）指纹与门禁读数**逐字不变**；跨家族契约变更**单独提交、单独评审**；每条新断言配变异体；**tick 入口纯净性守卫**（禁止分配 / 回调 / 总线访问 / Plan）。
+
+### P2 · 分水岭试点（3 板，覆盖四类）
+- 建议代表板：**`90`**（C1 tick + C3 hook2 + NT 域 PPU + `setntamem`）· **`vrc6`**（C2 音频 + C1 tick）· **`mmc5`**（C4 运行期 chip / 大状态 + 音频 + hblank）。
+- 出口：四类能力各自的**可表达性结论 + 性能实测（tick 为阻塞项）+ parity（含 `golden_wav` / `golden_wav_hq`）+ 变异体闭合**；任一类不可行 ⇒ 显式登记「不迁」并写清理由。
+
+### P3..Pn · 按族分批
+- 每批：锚（冻结指纹 + 手抄 op 表）→ 迁 → 指纹 / 金标零漂移 → 变异体全闭合 → **单独提交**；每批后收缩「legacy 调用方显式名单」守卫。
+- 顺序建议：**83 个档 A** → **11 个仅 hblank** → **35 个 CPU tick 板（按族）** → **20 个硬特征板**。
+
+### P-final · legacy 清零与收口
+- 内容：删除 legacy 内核与头文件导出、守卫收口、计数同步、文档归档（`docs/history/plans/`）、CHANGELOG 与版本口径（按 Q5）。
+
+---
+
+## 五、门禁与验收总表（r3）
+
+| 门禁 | 判据 |
+|---|---|
+| 构建 | EXIT=0（VS DevShell Release）+ `scripts/license_headers/check.py` EXIT=0 |
+| `ctest -LE perf` | 基线不回归（P0 冻结读数）；新增锁项只增不减 |
+| `cargo test -p fceux11-mapper` / `-p f11qa --lib` | 基线不回归（P0 冻结） |
+| 冻结指纹 | 每批逐字节 / 指纹不变；无锚板**先补锚再迁** |
+| 金标 | `golden_mapper/*.bin`（154 个）· `mapper_byte_diff` · `golden_savestate_hashes.json` 零漂移 |
+| **音频锚** | `tests/fixtures/golden_wav/` · `golden_wav_hq/` 对音频板零漂移 |
+| **tick 性能（阻塞）** | C1 板实测 ≤ +2%（超预算即退回 / 登记） |
+| **PPU 全地址锁** | 新事件 kind 不得改变既有 `EVENT_PPU_CHR_READ` 语义与 MMC3 板读数 |
+| `mapper_load_test` / `unif_load_test` / `mapper_handler_table_test` | 名单同步后全绿 |
+| blargg / F11QA | 12 条冻结失败逐字不变；kgmqa 不新增 `pass_to_fail` |
+| 变异测试 | 每条新断言 ≥ 1 个变异体；注入 → 红 → 对齐预期 → 还原 → 绿，全部闭合 |
+| 残留自检 | 无 `MUTATION-` 残留、工作树洁净、生成头常量可见 |
+
+---
+
+## 六、反向守卫（与代码同提交）
+
+沿用 G1–G12 并追加：
+
+- **G13** tick 入口**纯净性**（禁止分配 / 回调 / 总线访问 / 产 Plan；只允许计数 + IRQ 掩码）；
+- **G14** 音频采样入口**单向性**（Rust 只写 caller 提供的 buffer，不得回调 C++）；
+- **G15** 新 PPU 事件**全地址**语义锁 + 既有事件语义不变锁；
+- **G16** op 9 / 10 / 22 / 23 编号锁与「未实现即硬错」锁；
+- **G17** handler id / cells / plan 容量上限锁；
+- **G18** 「legacy 调用方显式名单」随批次收缩（**禁止**退回计数式）；
+- **G19** UNIF 板名表与 sentinel 一致性；
+- **G20** 注册面覆盖锁（iNES 235 / UNIF 158 的 Rust 覆盖计数随批次单调上升）。
+
+---
+
+## 七、风险与 kill criterion（r3）
+
+| # | 风险 | 缓解 / kill criterion |
+|---|---|---|
+| R1 | C1 tick 性能超预算 | P2 实测；**kill**：超 ≤ +2% 即该类退回「C++ 薄壳 + 登记」或「不迁」 |
+| R2 | C1 tick 破坏不变式 | Q9 修订 + G13 守卫；**kill**：若必须回调 / 读总线才能表达 ⇒ 不迁 |
+| R3 | 音频 parity 漂移 | `golden_wav` / `golden_wav_hq` 锚 + 每板独立捕获；VRC7 走「OPLL 留 C++」 |
+| R4 | NT 域 PPU 事件影响既有板 | 新增 kind、不改既有；既有 MMC3 板读数逐字不变 |
+| R5 | handler id / cells / plan 容量不足 | P0 需求表；**kill**：不得靠「跳过 / 截断」绕过 |
+| R6 | 无锚板（大量 legacy 板无金标） | 先补冻结指纹 + 手抄 op 表再迁 |
+| R7 | 体量失控（22.5k 行 / 200 已注册 Init） | 按族分批 + 每批独立门禁与提交；单批超阈值即拆批 |
+| R8 | 计数漂移（注册名单 / tests.json / A1 名单） | P0 计数同步清单，每处改动配变异体 |
+| R9 | 构建陷阱（生成头 / PCH / ninja 不跟踪头） | 沿用既有三条 |
+| R10 | 变异体还原漏做 | 脚本 `try/finally` + 提交前 `MUTATION-` 扫描 |
+| R11 | **既有「整族清零」口径漏项**（mapper 218） | P0 核定并处置；同步复核其它「已清零」族是否还有 legacy 岛 |
+| R12 | **清点脚本自身出错**（本轮已发生两次：漏 `set_map_irq_hook`、声明遮蔽定义） | P0 清点脚本必须**两法交叉 + 逐条断言**，并把「口径」写进文档；关键计数配变异体（改一条数据必须让统计红） |
+
+---
+
+## 八、登记项（本计划不做，但不许忘）
+
+1. **`mapper 218` 是 `datalatch.cpp` 里的 legacy 岛**（`datalatch.cpp:222-245`，用 `SetupCartMirroring` + NT 映射）⇒ 与「datalatch 整族 26/26 清零」的历史口径冲突，P0 必须核定并处置。
+2. **`116.cpp` 仍保留 C++ 自实现**（外部 MMC3 计划 D3-B）⇒ 全量口径需明确归属。
+3. **13 个未注册 legacy Init**（NSF 变体 / GenMMC1 / GenMMC5 / Mapper176 / MapperNNN / SFROM / SHROM / SL2ROM / VRC24）⇒ 口径见 Q1。
+4. op 9 / 10 的历史裁决是「保持拒绝 + 登记为未实现能力」⇒ 本计划若实装，**必须显式推翻该裁决**并单独评审。
+5. VRC7 OPLL（`emu2413.c` + `FCEUSTATE_INDIRECT "VRC7"`）⇒ 按 Q2 裁决走「状态迁 Rust、合成留 C++」；手写 Rust OPLL 另立项（且须保持零依赖）。
+6. 调试器 / trace 接口（G16）另立项。
+7. 已知 legacy 怪癖（parity-first 只登记不改）继续沿用；发现「已证实会破坏运行的缺陷」另立专项。
+8. 门禁基线数字（§1.5）来自 v2.1.5 收口记录，P0 必须重跑复核后再写进本计划。
+
+---
+
+## 九、变更记录
+
+| 轮次 | 日期 | 内容 |
+|---|---|---|
+| r1 | 2026-12-26 | 立项 + 可行性分析（只读清点）。**未改代码、未构建、未跑门禁、未 push。** |
+| r2 | 2026-12-26 | 自复核：修正 r1 三处错误（`set_map_irq_hook` 35 文件；UNIF 58→63；定位 `mapper 218` legacy 岛）；补 CPU 钩子调用点与纯净度、PPU 事件地址截断、音频抽象与调用频次、hook2 频次；重写缺口表与分档；给出 Q1–Q9 建议裁决。 |
+| r4 | 2026-12-26 | **业主采纳 Q1–Q9 为裁决**：§三 由「建议裁决」转为「业主裁决」，P1 内容与 VRC7 处置改为按裁决表述；其余内容不变。**仍未改代码、未构建、未跑门禁、未 push。** |
+| r3 | 2026-12-26 | 独立复核 agent 回执并逐条核对：修正 r2 因 `registry.cpp` **声明遮蔽定义**导致的 **mapper 406 误判**（iNES 回到 **94 / 141**）；统一 legacy 口径为「已注册」（141 文件 / 200 Init / 22,562 行，13 个未注册单列）；修正 `GameHBIRQHook` 安装数 14、`timestamp_ref` 真用户 3、mmc3 board code 74 + sentinel **306–316**、C ABI **14**、`PlanOp._pad`、`MasterRomInfo` 归属、`SetWriteHandler` 307、`golden_mapper` 154；删除「重状态仅 15/164」断言；新增 R12（清点脚本自身出错风险）。**仍未改代码、未构建、未跑门禁、未 push。** |
+
+---
+
+## 十、附录 A · 终值读数（r3）
+
+- **iNES**：236 行（含 1 sentinel）⇒ Rust **94** / legacy **141**。
+- **UNIF**：158 行 ⇒ Rust **63** / legacy **95**。
+- **legacy Init 定义 213**：已注册 **200** + 未注册 **13**；已注册 legacy 板文件 **141** 个 / **22,562 行**。
+- **IRQ 形态（141 文件）**：CPU tick **35** · 仅 hblank **11** · 无 IRQ 钩子 **95**；`GameHBIRQHook` 实际安装 **14**。
+- **硬特征文件 20**：`68,69,80,90,96,bandai,cheapocabra,coolgirl,dance2000,datalatch(218),inx007t,ks7037,mmc2and4,mmc5,n106,sachen,unrom512,vrc6,vrc7,yoko`；其中 **12** 个不在 CPU tick 集合内；**C1 ∪ 硬特征 = 47**。
+- **档 A 候选 83**（无 IRQ 钩子 + 无硬特征）——完整清单属 P0 交付物（此处不列，避免粗筛被当结论）。
+- **CPU 钩子 37 个**：34 纯计数 + IRQ；例外 `90:CPUWrap`（helper 仍纯计数）、`bandai:BarcodeIRQHook`（委托 + 条码）、`vrc6` 的 `nullptr`（清钩子）。
+- **框架**：op 1–21（9/10 被拒，22/23 不存在）· handler id 0..101 / 255 · `MAX_CELLS` 24 · `MAX_PLAN_OPS` 32 · ABI rev 5 · C ABI **14** 符号 · 事件 2 种 · hook 变体 3 · mmc3 board code **74**（sentinel 306–316）。
+
+---
+
+## 十一、附录 B · 术语与变异测试纪律
+
+沿用外部 MMC3 计划 §十六（r6 起生效）：
+
+| 概念 | 术语 |
+|---|---|
+| 这套做法 | **变异测试（mutation testing）** |
+| 一次单点注入 | **变异体（mutant）** |
+| 变异体必须让断言变红 | **杀死（kill）** |
+| 被杀死 / 总数 | **变异得分（mutation score）** |
+
+硬性纪律：① 每条新断言 / 新门禁至少配一个变异体并登记（注入点 + 预期红点）；② 变异体必须单点，红点与登记不一致先修断言；③ 必须实跑（注入 → 红 → 还原 → 绿）；④ 未做变异验证的断言视为未覆盖；⑤ 清单随批次走，收口记「已验证 / 待验证」。工具对应 `cargo-mutants`，本项目手工注入（须逐字对齐红点）。
