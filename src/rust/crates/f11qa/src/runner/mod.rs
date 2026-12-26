@@ -31,6 +31,7 @@ pub mod direct;
 #[cfg(feature = "direct-adapter")]
 pub mod lua;
 pub mod mapper_byte_diff;
+pub mod mapper_cases;
 pub mod rom_regression;
 pub mod savestate_regression;
 pub mod scheduler;

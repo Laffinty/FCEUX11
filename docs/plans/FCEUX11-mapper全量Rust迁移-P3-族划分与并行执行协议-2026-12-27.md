@@ -148,6 +148,7 @@
 | `src/rust/crates/fceux11-mapper/src/boards/<新族>/**` | 族的 Rust 板模块（纯状态机） |
 | `src/rust/crates/fceux11-mapper/src/boards/<新族>/profiles.rs` | 族的 profile 表（板码 / 写窗口 / 状态标签） |
 | `tests/fixtures/golden_<族>_fingerprint.txt` | 族的冻结指纹（**一族一份** ⇒ 族间不冲突）。⚠️ 对 **UNIF-only 族**，这是**唯一**可用的锚手段 |
+| `src/rust/crates/f11qa/src/runner/mapper_cases/<族>.rs` | 族的 byte-diff case 模块（**一族一个文件** ⇒ 族间不冲突；由 A1 拆出） |
 | `tests/fixtures/golden_mapper/<板名>.bin` | 逐板金标（**按名唯一** ⇒ 不冲突） |
 | `tests/fixtures/mapper_<板名>.nes` | 逐板夹具 ROM |
 | `tests/f11qa/boards/mapper_<族>_test.cpp` | 族的 C++ 门禁 |
@@ -164,7 +165,7 @@
 | `src/rust/build.rs`（**手写** `#define` 清单） | 生成头的常量块（cbindgen 不覆盖） | 追加行冲突 |
 | `src/mapper_rust_exec.cpp` | 执行器（op 9/10、22/23 的实现） | 同一 switch 冲突 |
 | `src/mapper_rust_bridge.*` | 共享桥（HookHolder / ctx / cells） | 同一函数体冲突 |
-| `src/rust/crates/f11qa/src/runner/mapper_byte_diff.rs`（case 表） | 每迁一板加一条 case | 追加行冲突 |
+| `src/rust/crates/f11qa/src/runner/mapper_cases/mod.rs`（`all()` 的拼装） | 每族一行 `out.extend(<族>::cases())` | 追加行冲突（**A1 已把 176 条旧 case 拆到 `migrated.rs`**，新族各自一个模块，不再改同一张表） |
 | `tests/f11qa/boards/mapper_load_test.cpp`（A1 名单） | 每迁一板减一条 | 追加行冲突 |
 | `tests/f11qa/boards/unif_load_test.cpp` · `tests/CMakeLists.txt` · `tests/tests.json` | 计数与注册 | 追加行冲突 |
 | `src/rust/fceux11_rust.h`（**生成头，落在源树且 gitignored**） | 任何 Rust 改动都会重生成它 | 抢写 ⇒ 必须 worktree 隔离 |
@@ -272,13 +273,22 @@ agent 提交（各自分支）
 
 | # | 动作 | 归属 | 为什么 |
 |---|---|---|---|
-| **A1** | **把共享的板级名单按族拆开**：`mapper_byte_diff.rs` 的 case 表 → `cases/<族>.rs`；fingerprint probe → 按族头文件；A1 名单 → 按族数据文件 | P1-5 的一个子项 | **不拆，66 个族里每个族都要在 5 个共享文件上排队，并行收益归零** |
+| **A1** | **把共享的板级名单按族拆开** —— ✅ **已完成（2026-12-27）**：`mapper_byte_diff.rs` 的 176 条 case 表 → `runner/mapper_cases/{mod.rs, migrated.rs}`（新族各自加一个模块，集成者只在 `all()` 里加一行） | P1-5 的一个子项 | **不拆，66 个族里每个族都要在 5 个共享文件上排队，并行收益归零** |
 | **A2** | 出「族 ↔ 文件 ↔ 需求」映射表 | **已完成**（§1.3 + CSV） | 派活与冲突复核的底账 |
 | **A3** | 确认 runtime 的子 agent 并发上限 | 首次派活时读工具返回的 `child_task_limit` | 决定并发数上限 |
 | **A4** | P1 五步完成后，再启动 P3 | 计划 §四 | P3 依赖 P1 的能力面 |
 
 > ⚠️ **A1 会动 `mapper_byte_diff.rs` 的结构** —— 它不在 rev 6 冻结的 ABI 面内（case 表不是 C ABI），
 > 但仍属「共享文件重排」，**必须单独评审 + 单独提交**，且要在 P3 开跑前完成。
+
+### 7.1 A1 的实测收敛（2026-12-27）
+
+| 原计划的拆分对象 | 实际处置 | 理由（实测） |
+|---|---|---|
+| `mapper_byte_diff.rs` 的 case 表（176 条） | ✅ **已拆** → `runner/mapper_cases/{mod.rs, migrated.rs}`；`mapper_cases()` 改为拼装 `mapper_cases::all()` | 每个 P3 族必碰、顺序敏感（和 C++ 表 + 帧预算锁死）、有 `assert_eq!(len, 176)` 计数锁 ⇒ 单个共享文件 = 串行点。拆分**行为中性**：仍 176 条、顺序不变（新增 `table_order_is_frozen` 锁住；变异体交换两条 case ⇒ 红 ⇒ 还原 ⇒ 绿） |
+| `mapper_extmmc3_probe.h` 的 fingerprint 表 | ❌ **不拆** | 它是**外部 MMC3 一族**的产物（该族已迁完）⇒ **没有 P3 族会碰它**；新族各自一个 `golden_<族>_fingerprint.txt` ⇒ 本来就无冲突 |
+| `kUnregisteredBoardPowerMappers[]`（A1 名单 43 个号） | ❌ **不拆**（留集成者独占） | 实测 43 个号散在 **21 个族**里（另有 8 个号不对应已注册板文件）⇒ 拆成 21 个头文件得不偿失；它是一个**集合**（无序）⇒ 「删一行」的合并不冲突，集成者一次搞定 |
+| `tests/CMakeLists.txt` / `tests/tests.json` | ❌ **不拆**（留集成者独占） | 每族新增一个测试文件 = 追加一行，**只追加** ⇒ 合并不冲突 |
 
 ---
 
@@ -295,4 +305,5 @@ agent 提交（各自分支）
 
 | 轮次 | 日期 | 内容 |
 |---|---|---|
+| **r2** | **2026-12-27** | **A1 已完成（共享名单按族拆开的第一刀）**：① `mapper_byte_diff.rs` 的 **176 条 case 表** → `runner/mapper_cases/{mod.rs, migrated.rs}`（新族各自加模块；集成者只在 `all()` 里加一行）；② `mapper_cases()` 改为拼装 `mapper_cases::all()`，**行为中性**：仍 **176 条**、**顺序不变**（新增 `table_order_is_frozen` 锁，变异体 M-A7 交换两条 case ⇒ 红 ⇒ 还原 ⇒ 绿）；③ 实测收敛：fingerprint probe ❌ 不拆（单族产物，无 P3 族碰）、A1 名单 ❌ 不拆（43 号散在 21 族，且是无序集合）、CMakeLists/tests.json ❌ 不拆（只追加）⇒ 这三处留集成者独占；④ 验证：`cargo test -p f11qa` **185/0**（184 + 1 新锁）· 集成 15/0 · `ctest -LE perf` **72/72** · 四族指纹零漂移。**未改产品代码、未改 ABI、未迁板。** |
 | **r1** | **2026-12-27** | **P3 族划分与并行执行协议定稿。** ① 族划分由**生成器**产出（`scripts/mapper_audit/mapper_legacy_audit.py --families`）：141 个已注册 legacy 板文件 → **66 族**（最大 8 板/族），风险 **低 23 / 中 12 / 中高 6 / 高 25**，无锚 **64**；② 文件所有权协议：agent 独占 7 类 / 集成者独占 13 类，**op kind 与 handler id 是全局稀缺资源，必须集中分配**；③ 隔离协议：每 agent 一个 `git worktree` + 独立 build dir + `CARGO_TARGET_DIR`（生成头落在源树 ⇒ worktree 隔离自动解决抢写）；④ 交付物格式 + 四批派活建议 + 五条红线；⑤ 前置动作 **A1**（把共享的板级名单按族拆开）是并行的**结构性前提**，归 P1-5 子项。**未迁板、未改产品源码、未 push。** |
