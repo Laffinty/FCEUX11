@@ -100,6 +100,13 @@ void (*UNIFBoardInit(void))(CartInfo *) {
 	return sboardinit;
 }
 
+// P1-5a: the board name the C++ table matched on (null before a board matched
+// or after a failed load).  `unif.cpp` looks the name up in the Rust UNIF
+// table to read its board code -- Rust owns name -> {flags, board code}.
+const char* UNIFBoardName(void) {
+	return reinterpret_cast<const char*>(sboardname);
+}
+
 void MooMirroring(void) {
 	if (mirrortodo < 0x4) SetupCartMirroring(mirrortodo, 1, 0);
 	else if (mirrortodo == 0x4) {

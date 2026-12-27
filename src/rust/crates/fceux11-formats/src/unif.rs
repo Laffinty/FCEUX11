@@ -3,6 +3,19 @@
 //! Replaces the static `bmap[]` table formerly in `src/unif.cpp`.
 //! C++ retains the name→mapper-init-function mapping; Rust owns the
 //! name→hardware-flags mapping (CHR-RAM size, forced mirroring, etc.).
+//!
+//! P1-5 adds the board code to every entry: the iNES mapper number or the
+//! UNIF-only sentinel (300..=335) the board's Init registers under when the
+//! board is Rust-backed, or `UNIF_BOARD_LEGACY` (-1) for a board still on
+//! the legacy C++ implementation.  This makes Rust the single owner of the
+//! name → {flags, board code} map; the C++ loader (`src/unif.cpp`) prefers
+//! the Rust code for a migrated board, and `mapper_unif_table_test` locks the
+//! Rust code equal to the registry number for all 63 migrated names (so the
+//! loader's `mapper_number` is bit-identical to what the registry alone gave).
+//!
+//! The table is derived from the source tree by
+//! `scripts/mapper_audit/gen_unif_board_codes.py` (`--check` re-derives and
+//! reports any drift against this file).
 
 use std::ffi::{CStr, c_char};
 
@@ -16,6 +29,18 @@ pub const BMCFLAG_32KCHRR: i32 = 0x04;
 pub const BMCFLAG_128KCHRR: i32 = 0x08;
 pub const BMCFLAG_256KCHRR: i32 = 0x10;
 
+/// Board code of a UNIF board that is not Rust-backed yet.
+///
+/// A migrated board's Init registers under its board code (an iNES number or
+/// a UNIF-only sentinel), and the Rust table carries that code; the remaining
+/// legacy boards carry this value.
+pub const UNIF_BOARD_LEGACY: i32 = -1;
+
+/// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
+/// baseline: 158 names = 63 Rust + 95 legacy; the number may only grow as
+/// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
+pub const UNIF_RUST_BOARD_COUNT: usize = 63;
+
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
 // ------------------------------------------------------------------
@@ -23,7 +48,10 @@ pub const BMCFLAG_256KCHRR: i32 = 0x10;
 #[repr(C)]
 pub struct UnifBoardInfo {
     pub name: *const c_char,
+    /// Hardware flags (BMCFLAG_*).
     pub flags: i32,
+    /// Board code for a Rust-backed board, or [`UNIF_BOARD_LEGACY`] (-1).
+    pub board_code: i32,
 }
 
 // Safety: all name pointers point to static immutable string literals.
@@ -47,634 +75,792 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("11160"),
         flags: 0,
+        board_code: 301,
     },
     UnifBoardInfo {
         name: cstr!("12-IN-1"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("13in1JY110"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("190in1"),
         flags: 0,
+        board_code: 302,
     },
     UnifBoardInfo {
         name: cstr!("22211"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("3D-BLOCK"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("411120-C"),
         flags: 0,
+        board_code: 322,
     },
     UnifBoardInfo {
         name: cstr!("42in1ResetSwitch"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("43272"),
         flags: 0,
+        board_code: 303,
     },
     UnifBoardInfo {
         name: cstr!("603-5052"),
         flags: 0,
+        board_code: 238,
     },
     UnifBoardInfo {
         name: cstr!("64in1NoRepeat"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("70in1"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("70in1B"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("810544-C-A1"),
         flags: 0,
+        board_code: 261,
     },
     UnifBoardInfo {
         name: cstr!("8157"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("8237"),
         flags: 0,
+        board_code: 325,
     },
     UnifBoardInfo {
         name: cstr!("8237A"),
         flags: 0,
+        board_code: 326,
     },
     UnifBoardInfo {
         name: cstr!("830118C"),
         flags: 0,
+        board_code: 321,
     },
     UnifBoardInfo {
         name: cstr!("A65AS"),
         flags: 0,
+        board_code: 300,
     },
     UnifBoardInfo {
         name: cstr!("AC08"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("ANROM"),
         flags: 0,
+        board_code: 7,
     },
     UnifBoardInfo {
         name: cstr!("AX5705"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("BB"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("BS-5"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("CC-21"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("CITYFIGHT"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("10-24-C-A1"),
         flags: 0,
+        board_code: 323,
     },
     UnifBoardInfo {
         name: cstr!("CNROM"),
         flags: 0,
+        board_code: 3,
     },
     UnifBoardInfo {
         name: cstr!("CPROM"),
         flags: BMCFLAG_16KCHRR,
+        board_code: 13,
     },
     UnifBoardInfo {
         name: cstr!("D1038"),
         flags: 0,
+        board_code: 60,
     },
     UnifBoardInfo {
         name: cstr!("DANCE"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("DANCE2000"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("DREAMTECH01"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("EDU2000"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("EKROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("ELROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("ETROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("EWROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("FK23C"),
         flags: BMCFLAG_256KCHRR,
+        board_code: 176,
     },
     UnifBoardInfo {
         name: cstr!("FK23CA"),
         flags: BMCFLAG_256KCHRR,
+        board_code: 329,
     },
     UnifBoardInfo {
         name: cstr!("FS304"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("G-146"),
         flags: 0,
+        board_code: 304,
     },
     UnifBoardInfo {
         name: cstr!("GK-192"),
         flags: 0,
+        board_code: 58,
     },
     UnifBoardInfo {
         name: cstr!("GS-2004"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("GS-2013"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("Ghostbusters63in1"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("H2288"),
         flags: 0,
+        board_code: 123,
     },
     UnifBoardInfo {
         name: cstr!("HKROM"),
         flags: 0,
+        board_code: 316,
     },
     UnifBoardInfo {
         name: cstr!("KOF97"),
         flags: 0,
+        board_code: 317,
     },
     UnifBoardInfo {
         name: cstr!("KONAMI-QTAI"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7010"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7012"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7013B"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7016"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7017"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7030"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7031"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7032"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7037"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("KS7057"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("LE05"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("LH10"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("LH32"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("LH53"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("MALISB"),
         flags: 0,
+        board_code: 306,
     },
     UnifBoardInfo {
         name: cstr!("MARIO1-MALEE2"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("MHROM"),
         flags: 0,
+        board_code: 66,
     },
     UnifBoardInfo {
         name: cstr!("N625092"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("NROM"),
         flags: 0,
+        board_code: 0,
     },
     UnifBoardInfo {
         name: cstr!("NROM-128"),
         flags: 0,
+        board_code: 0,
     },
     UnifBoardInfo {
         name: cstr!("NROM-256"),
         flags: 0,
+        board_code: 0,
     },
     UnifBoardInfo {
         name: cstr!("NTBROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("NTD-03"),
         flags: 0,
+        board_code: 305,
     },
     UnifBoardInfo {
         name: cstr!("NovelDiamond9999999in1"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("OneBus"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("PEC-586"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("RET-CUFROM"),
         flags: BMCFLAG_32KCHRR,
+        board_code: 29,
     },
     UnifBoardInfo {
         name: cstr!("RROM"),
         flags: 0,
+        board_code: 0,
     },
     UnifBoardInfo {
         name: cstr!("RROM-128"),
         flags: 0,
+        board_code: 0,
     },
     UnifBoardInfo {
         name: cstr!("SA-002"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SA-0036"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SA-0037"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SA-009"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SA-016-1M"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SA-72007"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SA-72008"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SA-9602B"),
         flags: BMCFLAG_32KCHRR,
+        board_code: 318,
     },
     UnifBoardInfo {
         name: cstr!("SA-NROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SAROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SBROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SC-127"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SCROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SEROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SGROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SHERO"),
         flags: 0,
+        board_code: 319,
     },
     UnifBoardInfo {
         name: cstr!("SKROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SL12"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SL1632"),
         flags: 0,
+        board_code: 14,
     },
     UnifBoardInfo {
         name: cstr!("SL1ROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SLROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SMB2J"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SNROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SOROM"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SSS-NROM-256"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SUNSOFT_UNROM"),
         flags: 0,
+        board_code: 93,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-74LS374N"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-74LS374NA"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259A"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259B"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259C"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259D"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("Super24in1SC03"),
         flags: 0,
+        board_code: 324,
     },
     UnifBoardInfo {
         name: cstr!("SuperHIK8in1"),
         flags: 0,
+        board_code: 45,
     },
     UnifBoardInfo {
         name: cstr!("Supervision16in1"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("T-227-1"),
         flags: 0,
+        board_code: 328,
     },
     UnifBoardInfo {
         name: cstr!("T-230"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("T-262"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("TBROM"),
         flags: 0,
+        board_code: 307,
     },
     UnifBoardInfo {
         name: cstr!("TC-U01-1.5M"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("TEK90"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("TEROM"),
         flags: 0,
+        board_code: 308,
     },
     UnifBoardInfo {
         name: cstr!("TF1201"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("TFROM"),
         flags: 0,
+        board_code: 309,
     },
     UnifBoardInfo {
         name: cstr!("TGROM"),
         flags: 0,
+        board_code: 310,
     },
     UnifBoardInfo {
         name: cstr!("TKROM"),
         flags: 0,
+        board_code: 311,
     },
     UnifBoardInfo {
         name: cstr!("TKSROM"),
         flags: 0,
+        board_code: 118,
     },
     UnifBoardInfo {
         name: cstr!("TLROM"),
         flags: 0,
+        board_code: 312,
     },
     UnifBoardInfo {
         name: cstr!("TLSROM"),
         flags: 0,
+        board_code: 314,
     },
     UnifBoardInfo {
         name: cstr!("TQROM"),
         flags: 0,
+        board_code: 315,
     },
     UnifBoardInfo {
         name: cstr!("TR1ROM"),
         flags: BMCFLAG_FORCE4,
+        board_code: 309,
     },
     UnifBoardInfo {
         name: cstr!("TSROM"),
         flags: 0,
+        board_code: 313,
     },
     UnifBoardInfo {
         name: cstr!("TVROM"),
         flags: BMCFLAG_FORCE4,
+        board_code: 312,
     },
     UnifBoardInfo {
         name: cstr!("Transformer"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("UNROM"),
         flags: 0,
+        board_code: 2,
     },
     UnifBoardInfo {
         name: cstr!("UNROM-512-8"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("UNROM-512-16"),
         flags: BMCFLAG_16KCHRR,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("UNROM-512-32"),
         flags: BMCFLAG_32KCHRR,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("UOROM"),
         flags: 0,
+        board_code: 2,
     },
     UnifBoardInfo {
         name: cstr!("VRC7"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("YOKO"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("SB-2000"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("COOLBOY"),
         flags: BMCFLAG_256KCHRR,
+        board_code: 334,
     },
     UnifBoardInfo {
         name: cstr!("158B"),
         flags: 0,
+        board_code: 258,
     },
     UnifBoardInfo {
         name: cstr!("DRAGONFIGHTER"),
         flags: 0,
+        board_code: 331,
     },
     UnifBoardInfo {
         name: cstr!("EH8813A"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("HP898F"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("F-15"),
         flags: 0,
+        board_code: 259,
     },
     UnifBoardInfo {
         name: cstr!("RT-01"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("81-01-31-C"),
         flags: 0,
+        board_code: 330,
     },
     UnifBoardInfo {
         name: cstr!("8-IN-1"),
         flags: 0,
+        board_code: 320,
     },
     UnifBoardInfo {
         name: cstr!("80013-B"),
         flags: 0,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("HPxx"),
         flags: 0,
+        board_code: 327,
     },
     UnifBoardInfo {
         name: cstr!("MINDKIDS"),
         flags: BMCFLAG_256KCHRR,
+        board_code: 335,
     },
     UnifBoardInfo {
         name: cstr!("FNS"),
         flags: BMCFLAG_16KCHRR,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("BS-400R"),
         flags: 0,
+        board_code: 332,
     },
     UnifBoardInfo {
         name: cstr!("BS-4040R"),
         flags: 0,
+        board_code: 333,
     },
     UnifBoardInfo {
         name: cstr!("COOLGIRL"),
         flags: BMCFLAG_256KCHRR,
+        board_code: -1,
     },
     UnifBoardInfo {
         name: cstr!("JC-016-2"),
         flags: 0,
+        board_code: 205,
     },
 ];
 
@@ -1158,5 +1344,78 @@ mod tests {
     fn a_non_unif_file_is_rejected() {
         assert!(load(b"NOT_A_UNIF_FILE_AT_ALL________________").is_none());
         assert!(load(b"UNIF").is_none(), "shorter than the 32-byte header");
+    }
+
+    // ------------------------------------------------------------------
+    // P1-5a: the board-code column
+    // ------------------------------------------------------------------
+
+    /// The Rust table is the complete 158-name set, every name is unique, and
+    /// the Rust-covered count matches the frozen baseline (63 Rust + 95
+    /// legacy).  A migration raises the count deliberately; nothing may shrink
+    /// it silently (the C++ gate `mapper_unif_table_test` pins the same 63).
+    #[test]
+    fn test_board_table_counts_and_coverage_are_frozen() {
+        assert_eq!(UNIF_BOARDS.len(), 158, "the UNIF board table has 158 names");
+        let mut seen = std::collections::HashSet::new();
+        let mut covered = 0usize;
+        for b in UNIF_BOARDS.iter() {
+            let name = unsafe { CStr::from_ptr(b.name) }.to_str().unwrap();
+            assert!(seen.insert(name.to_string()), "duplicate UNIF board name {name}");
+            if b.board_code >= 0 {
+                covered += 1;
+                assert!(
+                    b.board_code <= 335,
+                    "{name} carries an implausible board code {}",
+                    b.board_code
+                );
+            } else {
+                assert_eq!(b.board_code, UNIF_BOARD_LEGACY, "{name} must carry the legacy marker");
+            }
+        }
+        assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
+        assert_eq!(covered, 63);
+        assert_eq!(UNIF_BOARDS.len() - covered, 95);
+    }
+
+    /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
+    /// sentinels, and the legacy marker.
+    #[test]
+    fn test_board_codes_have_their_expected_values() {
+        let lookup_code = |name: &str| {
+            let c = CString::new(name).unwrap();
+            let p = unsafe { fceux11_rust_unif_lookup_board(c.as_ptr()) };
+            assert!(!p.is_null(), "missing {name}");
+            unsafe { (*p).board_code }
+        };
+        // iNES-number boards carry their mapper number.
+        assert_eq!(lookup_code("NROM"), 0);
+        assert_eq!(lookup_code("UNROM"), 2);
+        assert_eq!(lookup_code("CNROM"), 3);
+        assert_eq!(lookup_code("ANROM"), 7);
+        assert_eq!(lookup_code("CPROM"), 13);
+        assert_eq!(lookup_code("TKSROM"), 118);
+        // UNIF-only boards carry their sentinel.
+        assert_eq!(lookup_code("A65AS"), 300);
+        assert_eq!(lookup_code("11160"), 301);
+        assert_eq!(lookup_code("190in1"), 302);
+        assert_eq!(lookup_code("MALISB"), 306);
+        assert_eq!(lookup_code("KOF97"), 317);
+        assert_eq!(lookup_code("COOLBOY"), 334);
+        assert_eq!(lookup_code("MINDKIDS"), 335);
+        // Legacy boards carry -1.
+        assert_eq!(lookup_code("UNROM-512-8"), UNIF_BOARD_LEGACY);
+        assert_eq!(lookup_code("VRC7"), UNIF_BOARD_LEGACY);
+        assert_eq!(lookup_code("TEK90"), UNIF_BOARD_LEGACY);
+    }
+
+    /// Layout lock for the C++ struct (the generated header declares the
+    /// same three fields).
+    #[test]
+    fn test_board_info_layout_is_pinned() {
+        assert_eq!(std::mem::offset_of!(UnifBoardInfo, name), 0);
+        assert_eq!(std::mem::offset_of!(UnifBoardInfo, flags), 8);
+        assert_eq!(std::mem::offset_of!(UnifBoardInfo, board_code), 12);
+        assert_eq!(std::mem::size_of::<UnifBoardInfo>(), 16);
     }
 }

@@ -34,6 +34,8 @@
 //! init and never cleared, exactly like the legacy statics; legacy C++ aliases
 //! the same addresses.
 
+pub mod profiles;
+
 use core::cell::UnsafeCell;
 
 use crate::core::MapperError;

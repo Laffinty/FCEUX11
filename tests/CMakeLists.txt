@@ -421,6 +421,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_unif_load_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P1-5a -- the UNIF board table end to end: every name of the C++ loader
+    # table resolves in the Rust table, the Rust board code of each migrated
+    # board equals the registry number its Init resolves to (sentinels
+    # included), and the Rust-covered count is the frozen 63.
+    fceux11_add_test_executable(fceux11_mapper_unif_table_test
+        f11qa/boards/mapper_unif_table_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_unif_table_test
+             COMMAND fceux11_mapper_unif_table_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # ROM regression test (v0.2.15 / v0.3.0) — migrated to Rust
     # (f11qa_rom_regression_runner, Task 1 / C-2). The C++ harness
     # rom_regression_test.cpp was deleted after Rust parity: 12 shared

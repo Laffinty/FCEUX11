@@ -30,6 +30,7 @@
 #include "ines.h"
 #include "file.h"
 #include "boards/registry.h"   // fceu11::find_mapper_by_init (UNIF 专项 P3)
+#include "rust/fceux11_rust.h"  // fceux11_rust_unif_lookup_board (P1-5a board code)
 
 #include <cstring>
 
@@ -41,6 +42,7 @@ uint8 *UNIFchrrama = 0;
 extern void FreeUNIF(void);
 extern int UNIFLoadCore(const char *name, FCEUFILE *fp, CartInfo& UNIFCart);
 extern void (*UNIFBoardInit(void))(CartInfo *);
+extern const char* UNIFBoardName(void);
 
 static void UNIFGI(GI h) {
 	switch (h) {
@@ -87,9 +89,23 @@ int UNIFLoad(const char *name, FCEUFILE *fp) {
 	// the entry is resolved through the Init pointer both sides share.
 	uint32_t mapper_no = 0;
 	std::unique_ptr<fceu11::Cart> cart;
+	// P1-5a: Rust owns the UNIF board name -> board code map.  A Rust-backed
+	// board answers its board code (an iNES number or a UNIF-only sentinel);
+	// a board still on the legacy implementation answers -1 and the registry
+	// entry's number stands.  `mapper_unif_table_test` locks the two equal for
+	// every migrated name, so this changes no loaded cartridge's mapper_no.
+	int32_t rust_board_code = -1;
+	if (const char* board_name = UNIFBoardName()) {
+		if (const UnifBoardInfo* info =
+		        fceux11_rust_unif_lookup_board(board_name)) {
+			rust_board_code = info->board_code;
+		}
+	}
 	if (const fceu11::MapperEntry* entry =
 	        fceu11::find_mapper_by_init(UNIFBoardInit())) {
-		mapper_no = entry->mapper_number;
+		mapper_no = (rust_board_code >= 0)
+		                ? static_cast<uint32_t>(rust_board_code)
+		                : entry->mapper_number;
 		// Use the entry's factory rather than create_cart_for_mapper(): the two
 		// UNIF-only boards are registered under sentinel ids (300/301), which
 		// `find_mapper` deliberately refuses, so a lookup by number would miss
