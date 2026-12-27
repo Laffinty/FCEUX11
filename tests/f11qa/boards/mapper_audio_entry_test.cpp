@@ -76,6 +76,11 @@ int main() {
     check(fceux11_mapper_audio_hi_sync(ctx, 0) == 0, "audio_hi_sync is wired");
     check(fceux11_mapper_audio_region_changed(ctx) == 0, "audio_region_changed is wired");
     check(fceux11_mapper_audio_kill(ctx) == 0, "audio_kill is wired");
+    // Rev 7 (P2-2): the additive audio clock entry is wired too.
+    check(fceux11_mapper_audio_set_clock(ctx, 166223, 264000) == 0,
+          "audio_set_clock is wired");
+    check(fceux11_mapper_audio_set_clock(ctx, 0, 0) == 0,
+          "audio_set_clock accepts zero clock values");
     check(buf[0] == 7 && buf[1] == 7 && buf[2] == 7 && buf[3] == 7,
           "a quiet board leaves the caller's buffer untouched (G14)");
 
@@ -84,6 +89,8 @@ int main() {
     check(fceux11_mapper_audio_hi_fill(nullptr, 4, buf) < 0, "audio_hi_fill rejects a null context");
     check(fceux11_mapper_audio_hi_sync(nullptr, 0) < 0, "audio_hi_sync rejects a null context");
     check(fceux11_mapper_audio_kill(nullptr) < 0, "audio_kill rejects a null context");
+    check(fceux11_mapper_audio_set_clock(nullptr, 1, 2) < 0,
+          "audio_set_clock rejects a null context");
     check(fceux11_mapper_audio_fill(ctx, 4, nullptr) < 0, "a null buffer with count > 0 is an error");
     check(fceux11_mapper_audio_fill(ctx, 0, nullptr) == 0, "count == 0 is a no-op even with a null buffer");
 

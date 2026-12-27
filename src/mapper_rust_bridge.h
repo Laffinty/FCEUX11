@@ -144,18 +144,32 @@ int tick(BridgeState& s, uint32_t cycles) noexcept;
 // scans the C++ tree for calls to these entries).
 //
 //   fill(count)      -> fceux11_mapper_audio_fill    args: ctx, end, Wave
-//   hi_fill()        -> fceux11_mapper_audio_hi_fill args: ctx, end, WaveHi
+//   hi_fill()        -> fceux11_mapper_audio_hi_fill args: ctx, SOUNDTS, WaveHi
 //   neo_fill(w, c)   -> fceux11_mapper_audio_neo_fill args: ctx, c, w
 //   hi_sync(ts)      -> fceux11_mapper_audio_hi_sync args: ctx, ts
 //   region_changed() -> fceux11_mapper_audio_region_changed args: ctx
 //   kill()           -> fceux11_mapper_audio_kill    args: ctx
 //
-// end = (SOUNDTS << 16) / soundtsinc -- the frame's sample-end position the
-// legacy chips compute from the globals themselves.  The Rust board cannot
-// read globals, so the adapter computes it and passes it as count.  The
-// legacy fill(count) argument (the 4-bit sub-sample residual) is ignored:
-// the Rust board gets end instead.  With no live context every method is a
-// no-op.
+// Both buffer entries FIRST forward the engine's two time bases through the
+// additive rev-7 clock entry (fceux11_mapper_audio_set_clock, args: ctx,
+// soundtsinc, nesincsize).  It has to happen here and not in
+// region_changed(): sound.cpp's SetSoundVariables calls
+// FCEU11_ExpRegionChanged BEFORE it computes soundtsinc / nesincsize
+// (sound.cpp:1749-1762), so a region_changed call could only ever see the
+// previous numbers.
+//
+// LQ: end = (SOUNDTS << 16) / soundtsinc -- the frame's 16.16 sample-end
+// position the legacy chips compute from the globals themselves.  The Rust
+// board cannot read globals, so the adapter computes it and passes it as
+// count (the slice length).  The legacy fill(count) argument (the 4-bit
+// sub-sample residual, end & 0xF) is ignored here: the Rust board derives
+// the residual from the slice length itself (P2-0 D1 ruling).
+//
+// HQ: the domain is cycles.  hi_fill() passes SOUNDTS -- the legacy
+// do_sqv_hq / do_sawv_hq loop bound and cvbc end value -- NOT end; hi_sync
+// passes ts ((=) left) verbatim, also in the cycle domain.
+//
+// With no live context every method is a no-op.
 class RustExpansionAudio final : public ExpansionAudio {
 public:
     explicit RustExpansionAudio(BridgeState& s) noexcept : s_(s) {}
@@ -169,6 +183,15 @@ public:
 private:
     BridgeState& s_;
 };
+
+// Post-write audio refresh (P2-2, vrc6): an audio board's write-handler
+// thunk calls this after forwarding a write to an audio register, replicating
+// legacy VRC6SW -> run_sfun (synthesise up to the current position right
+// away).  It uses the same LQ/HQ entry the frame-end adapter uses: LQ fills
+// to engine_audio_end() into Wave, HQ fills to SOUNDTS into WaveHi.  No-op
+// with no live context or when FSettings.SndRate == 0 (legacy ran no sfun
+// while the sound was off).  The clock is refreshed first, like fill().
+void audio_flush_after_write(BridgeState& s) noexcept;
 
 // Execute the IRQ decision of one tick result (invariant 1: Rust decides,
 // C++ executes).  Exposed so the P1-1 test can drive the asserting leg before

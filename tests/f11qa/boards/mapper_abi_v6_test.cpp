@@ -80,6 +80,7 @@ using TickFn = int32_t (*)(MapperCtx*, uint32_t);
 using AudioBufFn = int32_t (*)(MapperCtx*, uint32_t, int32_t*);
 using AudioSyncFn = int32_t (*)(MapperCtx*, int32_t);
 using AudioVoidFn = int32_t (*)(MapperCtx*);
+using AudioClockFn = int32_t (*)(MapperCtx*, uint32_t, int32_t);
 
 static_assert(std::is_same_v<decltype(&fceux11_mapper_tick), TickFn>,
               "fceux11_mapper_tick's signature is frozen by ABI rev 6");
@@ -95,10 +96,14 @@ static_assert(std::is_same_v<decltype(&fceux11_mapper_audio_region_changed), Aud
               "fceux11_mapper_audio_region_changed's signature is frozen by ABI rev 6");
 static_assert(std::is_same_v<decltype(&fceux11_mapper_audio_kill), AudioVoidFn>,
               "fceux11_mapper_audio_kill's signature is frozen by ABI rev 6");
+// Rev 7 (vrc6 P2-2): one additive read-only clock entry; the seven rev-6
+// shapes above are untouched.
+static_assert(std::is_same_v<decltype(&fceux11_mapper_audio_set_clock), AudioClockFn>,
+              "fceux11_mapper_audio_set_clock's signature is frozen by ABI rev 7");
 
 // ---- compile-time constant locks ----------------------------------------
-static_assert(FCEUX11_MAPPER_ABI_REVISION == 6,
-              "the mapper ABI revision is 6");
+static_assert(FCEUX11_MAPPER_ABI_REVISION == 7,
+              "the mapper ABI revision is 7 (rev 6 + the additive vrc6 clock entry)");
 static_assert(FCEUX11_MAPPER_ABI_REV6_NOT_WIRED == -1,
               "the rev-6 'not wired' status is -1");
 static_assert(FCEUX11_MAPPER_TICK_RESULT_NO_IRQ == 0,
@@ -113,7 +118,9 @@ static_assert(FCEUX11_MAPPER_EVENT_SCANLINE2 == 4,
 // cells stay 24, plan ops stay 32.  A rev-6 change to any of them would be
 // an ABI layout change -- the thing this freeze exists to prevent.
 static_assert(FCEUX11_MAPPER_HANDLER_MMC3_AA6023_FLASH_WRITE == 101,
-              "the handler id space still ends at 101 (aux is not widened)");
+              "the MMC3 handler id block still ends at 101 (aux is not widened)");
+static_assert(FCEUX11_MAPPER_HANDLER_VRC6_WRITE == 112,
+              "the vrc6 pilot adds handler id 112 (102..=111 reserved for mapper 90)");
 static_assert(FCEUX11_MAPPER_MAX_CELLS == 24,
               "MAX_CELLS stays 24 (P0 demand peaks at 23)");
 static_assert(FCEUX11_MAPPER_MAX_PLAN_OPS == 32,
@@ -127,6 +134,11 @@ const char* const kRev6Symbols[] = {
     "fceux11_mapper_audio_hi_sync",
     "fceux11_mapper_audio_region_changed",
     "fceux11_mapper_audio_kill",
+};
+
+// Rev 7: additive, exactly one new symbol.
+const char* const kRev7Symbols[] = {
+    "fceux11_mapper_audio_set_clock",
 };
 
 // Collect the call sites of `symbol` in the C++ sources (src/, minus the
@@ -187,6 +199,11 @@ int main() {
     check(fceux11_mapper_audio_hi_sync(ctx, 0) < 0, "audio_hi_sync rejects a null context");
     check(fceux11_mapper_audio_region_changed(ctx) < 0, "audio_region_changed rejects a null context");
     check(fceux11_mapper_audio_kill(ctx) < 0, "audio_kill rejects a null context");
+    // Rev 7: the additive clock entry is wired and also rejects a null ctx.
+    check(fceux11_mapper_audio_set_clock(ctx, 0, 0) < 0,
+          "audio_set_clock rejects a null context");
+    check(fceux11_mapper_audio_set_clock(ctx, 166223, 264000) < 0,
+          "audio_set_clock rejects a null context with live clock values");
 
     // --- the unwired entries must not write into the caller's buffer ----
     check(buf[0] == 7 && buf[1] == 7 && buf[2] == 7 && buf[3] == 7,
@@ -206,6 +223,22 @@ int main() {
                   "the rev-6 call site is the shared bridge");
         }
         for (const std::string& s : sites) {
+            std::printf("      %s -> %s\n", symbol, s.c_str());
+        }
+    }
+
+    // Rev 7 (P2-2): the additive clock entry is called from the shared audio
+    // bridge only: once in the LQ fill helper and once in the HQ fill helper
+    // (both shared by the ExpansionAudio adapter and the post-write refresh).
+    // Rev 7 is additive, so the rev-6 one-call-site allowlist above is
+    // unchanged.
+    for (const char* symbol : kRev7Symbols) {
+        const std::vector<std::string> sites = call_sites(src_root, symbol);
+        check(sites.size() == 2,
+              "the rev-7 clock entry is called from exactly two C++ places");
+        for (const std::string& s : sites) {
+            check(s.find("mapper_rust_bridge.cpp") != std::string::npos,
+                  "every rev-7 clock call site is the shared bridge");
             std::printf("      %s -> %s\n", symbol, s.c_str());
         }
     }

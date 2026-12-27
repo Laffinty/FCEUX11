@@ -337,18 +337,43 @@ uint32_t engine_audio_end() noexcept {
 }
 }  // namespace
 
+namespace {
+
+// The two buffer fills, shared by the ExpansionAudio adapter and the
+// post-write refresh below.  Keeping ONE call site per rev-6 entry is what
+// the ABI call-site allowlist in mapper_abi_v6_test checks.
+void audio_fill_lq(BridgeState& s) noexcept {
+    // Rev 7: the board cannot read the engine globals, so hand it both time
+    // bases before every fill (sound.cpp computes them AFTER RChange).
+    (void)fceux11_mapper_audio_set_clock(s.ctx, soundtsinc,
+                                         static_cast<int32_t>(nesincsize));
+    (void)fceux11_mapper_audio_fill(s.ctx, engine_audio_end(), Wave);
+}
+
+void audio_fill_hq(BridgeState& s) noexcept {
+    (void)fceux11_mapper_audio_set_clock(s.ctx, soundtsinc,
+                                         static_cast<int32_t>(nesincsize));
+    // HQ domain correction (P2-0 D1): WaveHi is indexed in cycles, so the
+    // count is SOUNDTS (legacy do_sqv_hq / do_sawv_hq loop bound), not the
+    // 16.16 end the LQ path uses.
+    (void)fceux11_mapper_audio_hi_fill(s.ctx, static_cast<uint32_t>(SOUNDTS),
+                                       WaveHi);
+}
+
+}  // namespace
+
 void RustExpansionAudio::fill(int32_t /*count*/) {
     if (!s_.ctx) {
         return;
     }
-    (void)fceux11_mapper_audio_fill(s_.ctx, engine_audio_end(), Wave);
+    audio_fill_lq(s_);
 }
 
 void RustExpansionAudio::hi_fill() {
     if (!s_.ctx) {
         return;
     }
-    (void)fceux11_mapper_audio_hi_fill(s_.ctx, engine_audio_end(), WaveHi);
+    audio_fill_hq(s_);
 }
 
 void RustExpansionAudio::hi_sync(int32_t ts) {
@@ -377,6 +402,23 @@ void RustExpansionAudio::neo_fill(int32_t* wave, int32_t count) {
         return;
     }
     (void)fceux11_mapper_audio_neo_fill(s_.ctx, count > 0 ? static_cast<uint32_t>(count) : 0u, wave);
+}
+
+// Post-write audio refresh (P2-2, vrc6).  Mirrors legacy VRC6SW -> run_sfun:
+// the write handler calls this right after the register write is applied, so
+// the still-old samples between the previous cursor and "now" are rendered
+// with the old value and the new one starts at "now".  The LQ board treats
+// the next fill as the legacy per-write do_sqv (cursor stays at end); the HQ
+// board always ends its cursor at SOUNDTS.
+void audio_flush_after_write(BridgeState& s) noexcept {
+    if (!s.ctx || FSettings.SndRate == 0) {
+        return;
+    }
+    if (FSettings.soundq >= 1) {
+        audio_fill_hq(s);
+    } else {
+        audio_fill_lq(s);
+    }
 }
 
 int tick(BridgeState& s, uint32_t cycles) noexcept {

@@ -291,6 +291,14 @@ pub const HANDLER_M90_MODE_WRITE: u8 = 108;
 pub const HANDLER_M90_DUMMY_WRITE: u8 = 109;
 pub const HANDLER_M90_RESERVED: u8 = 110;
 pub const HANDLER_M90_TEK_READ: u8 = 111;
+/// Handler id for the vrc6 (mapper 24) write handler — legacy `VRC6Write`
+/// plus `VRC6SW` (P2-2 pilot).
+///
+/// Additive only: the 102..=111 block is reserved for the mapper 90 family
+/// (P2-1), and no existing handler id moves.  The handler is installed on
+/// `$8000-$FFFF`; `$6000-$7FFF` keeps the engine `CartBW` (id 0) and
+/// `$6000-$FFFF` reads stay `CartBR` (id 0).
+pub const HANDLER_VRC6_WRITE: u8 = 112;
 
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
@@ -1107,6 +1115,10 @@ mod tests {
             ("FCEUX11_MAPPER_HANDLER_M90_DUMMY_WRITE", HANDLER_M90_DUMMY_WRITE as u32),
             ("FCEUX11_MAPPER_HANDLER_M90_RESERVED", HANDLER_M90_RESERVED as u32),
             ("FCEUX11_MAPPER_HANDLER_M90_TEK_READ", HANDLER_M90_TEK_READ as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_VRC6_WRITE",
+                HANDLER_VRC6_WRITE as u32,
+            ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

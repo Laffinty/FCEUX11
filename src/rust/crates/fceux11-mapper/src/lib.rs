@@ -61,7 +61,20 @@ pub mod state_cells;
 /// The rev-6 entry points are *declared and frozen* here: their behaviour
 /// is wired in P1-1 (tick) and P1-2 (audio).  Until then they report
 /// [`crate::ffi::ABI_REV6_NOT_WIRED`] instead of silently doing nothing.
-pub const ABI_REVISION: u32 = 6;
+///
+/// Rev 7 (full mapper migration, P2-2 vrc6 pilot): **additive — one new
+/// read-only clock entry, no layout change.**  The new entry is
+/// `fceux11_mapper_audio_set_clock(ctx, soundtsinc, nesincsize)`, which the
+/// C++ audio adapter calls before every `fill` / `hi_fill` so an audio board
+/// can see the engine's two time bases (`soundtsinc`: the 16.16 LQ sample-end
+/// divisor `(SOUNDTS << 16) / soundtsinc`; `nesincsize`: the LQ pulse / saw
+/// phase-accumulator step `vcount -= nesincsize`).  The board only stores the
+/// two numbers in its own clock fields — no buffer, no callback, no plan.
+/// Every frozen rev-6 signature, the two rev-6 event kinds, the seven rev-6
+/// symbols and every `#[repr(C)]` layout are byte-for-byte unchanged (P2-0
+/// D1 ruling: the clock entry is what makes the C2 audio synthesis class
+/// expressible entirely in Rust).
+pub const ABI_REVISION: u32 = 7;
 
 /// Return [`ABI_REVISION`] as a plain value.
 pub const fn abi_revision() -> u32 {
@@ -74,7 +87,7 @@ mod tests {
 
     #[test]
     fn abi_revision_is_stable() {
-        assert_eq!(ABI_REVISION, 6);
+        assert_eq!(ABI_REVISION, 7);
         assert_eq!(abi_revision(), ABI_REVISION);
     }
 
@@ -191,6 +204,7 @@ mod tests {
                 "src/mapper_latch_rust.cpp".to_string(),
                 "src/mapper_mmc3_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
+                "src/mapper_vrc6_rust.cpp".to_string(),
             ],
             "the mapper C ABI must be called from exactly the bridge files"
         );
@@ -675,15 +689,16 @@ mod tests {
         assert!(bridge.contains("FCEUX11_MAPPER_PROCESS_CELL_ISREVB"));
     }
 
-    /// P1-e: all three family bridges include the shared bridge template.
+    /// P1-e / P2-2: every family bridge includes the shared bridge template.
     #[test]
-    fn the_three_bridges_use_the_shared_template() {
+    fn the_family_bridges_use_the_shared_template() {
         let root = repo_root();
         for rel in [
             "src/mapper0_rust.cpp",
             "src/mapper_latch_rust.cpp",
             "src/mapper_addrlatch_rust.cpp",
             "src/mapper_mmc3_rust.cpp",
+            "src/mapper_vrc6_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -907,6 +922,72 @@ mod tests {
         assert!(
             offenders.is_empty(),
             "migrated boards must not keep a C++ implementation: {offenders:?}"
+        );
+    }
+
+    /// P2-2 (vrc6 pilot): mapper 24 is Rust-backed, mapper 26 stays legacy.
+    ///
+    /// The two boards share one file and one set of statics, so the split is
+    /// a source-level contract that no behaviour test can see directly:
+    /// `Mapper24_Init` must be a `Vrc6RustInit(info, 24)` trampoline (it must
+    /// not touch the legacy `is26` / `VRC6_ESI` path), while `Mapper26_Init`
+    /// still sets `is26 = 1` and keeps the legacy power / IRQ / ESM wiring.
+    #[test]
+    fn mapper24_is_rust_backed_and_mapper26_stays_legacy() {
+        let legacy = read_code_lines("src/boards/vrc6.cpp");
+        let legacy = strip_cpp_comments(&legacy);
+        let i24 = legacy
+            .find("void Mapper24_Init(CartInfo *info)")
+            .expect("Mapper24_Init must still exist in vrc6.cpp");
+        let body24_start = legacy[i24..].find('{').map(|i| i24 + i).unwrap();
+        let body24_end = legacy[body24_start..]
+            .find("\n}")
+            .map(|i| body24_start + i)
+            .unwrap();
+        let body24 = &legacy[body24_start..body24_end];
+        assert!(
+            body24.contains("Vrc6RustInit(info, 24)"),
+            "Mapper24_Init must be a Vrc6RustInit(info, 24) trampoline: {body24}"
+        );
+        for forbidden in ["is26", "VRC6Power", "VRC6_ESI", "VRC6IRQHook", "AddExState", "StateRestore"] {
+            assert!(
+                !body24.contains(forbidden),
+                "Mapper24_Init must not touch the legacy vrc6 path (`{forbidden}`): {body24}"
+            );
+        }
+        let i26 = legacy
+            .find("void Mapper26_Init(CartInfo *info)")
+            .expect("Mapper26_Init must still exist in vrc6.cpp");
+        let i26_end = (i26 + 400).min(legacy.len());
+        let body26 = &legacy[i26..i26_end];
+        assert!(
+            body26.contains("is26 = 1") && body26.contains("VRC6Power") && body26.contains("VRC6_ESI"),
+            "Mapper26_Init must keep the legacy 26 wiring"
+        );
+        // The mapper-24 factory must hand out the Rust cart, not Vrc6Cart.
+        let bridge = read_code_lines("src/mapper_vrc6_rust.cpp");
+        assert!(
+            bridge.contains("Vrc6RustCart::on_power") && bridge.contains("Vrc6RustCart::save_mapper_state"),
+            "mapper_vrc6_rust.cpp must define Vrc6RustCart"
+        );
+        let vrc6 = read_code_lines("src/boards/vrc6.cpp");
+        let reg24 = vrc6
+            .find("kVrc6Register24")
+            .expect("kVrc6Register24 must exist");
+        let reg24_end = (reg24 + 400).min(vrc6.len());
+        let reg24_block = &vrc6[reg24..reg24_end];
+        assert!(
+            reg24_block.contains("Vrc6RustCart"),
+            "the mapper-24 factory must construct Vrc6RustCart"
+        );
+        let reg26 = vrc6
+            .find("kVrc6Register26")
+            .expect("kVrc6Register26 must exist");
+        let reg26_end = (reg26 + 400).min(vrc6.len());
+        let reg26_block = &vrc6[reg26..reg26_end];
+        assert!(
+            reg26_block.contains("Vrc6Cart") && !reg26_block.contains("Vrc6RustCart"),
+            "the mapper-26 factory must keep Vrc6Cart"
         );
     }
 }

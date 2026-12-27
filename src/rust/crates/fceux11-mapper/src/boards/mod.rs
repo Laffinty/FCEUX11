@@ -9,3 +9,4 @@ pub mod latch;
 pub mod m90;
 pub mod mmc3;
 pub mod nrom;
+pub mod vrc6;

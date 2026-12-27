@@ -16,6 +16,7 @@ use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
 use crate::boards::nrom::Nrom;
+use crate::boards::vrc6::Vrc6;
 use crate::core::{MapperError, MapperSpec};
 use crate::plan::Plan;
 use crate::state_cells::StateCells;
@@ -114,6 +115,16 @@ pub trait MapperBoard {
 
     /// Cleanup (EXPSOUND::Kill / kill).
     fn audio_kill(&mut self) {}
+
+    /// Read-only audio clock update (ABI rev 7, P2-2).
+    ///
+    /// C++ calls it before every `audio_fill` / `audio_hi_fill` with the
+    /// engine's two time bases: `soundtsinc` (the 16.16 LQ sample-end divisor
+    /// `(SOUNDTS << 16) / soundtsinc`) and `nesincsize` (the LQ pulse / saw
+    /// phase-accumulator step).  The board only stores them in its own clock
+    /// fields: it takes no buffer, no plan and no callback, so guard G14 still
+    /// has exactly the six buffer-taking entries to police.
+    fn audio_set_clock(&mut self, _soundtsinc: u32, _nesincsize: i32) {}
 
     /// Length of the mapper-state snapshot body in bytes.
     fn state_len(&self) -> usize;
@@ -426,6 +437,80 @@ impl MapperBoard for M90 {
     }
 }
 
+impl MapperBoard for Vrc6 {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        Vrc6::power(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        _bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        Vrc6::write(self, addr, val, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        Vrc6::resync(self, plan)
+    }
+
+    fn tick(&mut self, cycles: u32) -> bool {
+        Vrc6::tick(self, cycles)
+    }
+
+    fn audio_fill(&mut self, out: &mut [i32]) {
+        Vrc6::audio_fill(self, out)
+    }
+
+    fn audio_hi_fill(&mut self, out: &mut [i32]) {
+        Vrc6::audio_hi_fill(self, out)
+    }
+
+    fn audio_hi_sync(&mut self, ts: i32) {
+        Vrc6::audio_hi_sync(self, ts)
+    }
+
+    fn audio_region_changed(&mut self) {
+        Vrc6::audio_region_changed(self)
+    }
+
+    fn audio_kill(&mut self) {
+        Vrc6::audio_kill(self)
+    }
+
+    fn audio_set_clock(&mut self, soundtsinc: u32, nesincsize: i32) {
+        Vrc6::audio_set_clock(self, soundtsinc, nesincsize)
+    }
+
+    fn state_len(&self) -> usize {
+        Vrc6::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        Vrc6::snapshot(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: false,
+            mapper_number: 24,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(Vrc6::state_cells_mut(self))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -462,6 +547,17 @@ fn create_m90(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(M90::new(*spec)?))
 }
 
+/// P2-2 (vrc6 pilot): only mapper 24 is owned by the Rust board.  Mapper 26
+/// shares the legacy file with 24 but stays on the legacy path (its
+/// `is26` scramble / WRAM chip / save buffer are out of scope this round).
+fn vrc6_owns(board: u32) -> bool {
+    board == 24
+}
+
+fn create_vrc6(_spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(Vrc6::new()))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -488,6 +584,11 @@ pub const FAMILIES: &[Family] = &[
         name: "m90",
         owns: crate::boards::m90::owns_board,
         create: create_m90,
+    },
+    Family {
+        name: "vrc6",
+        owns: vrc6_owns,
+        create: create_vrc6,
     },
 ];
 
@@ -530,9 +631,9 @@ mod tests {
     }
 
     #[test]
-    fn the_table_registers_five_families_in_order() {
+    fn the_table_registers_six_families_in_order() {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
-        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90"]);
+        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6"]);
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
         assert!((FAMILIES[1].owns)(2));
@@ -547,6 +648,11 @@ mod tests {
         assert!(!(FAMILIES[4].owns)(58));
         assert!(!(FAMILIES[4].owns)(209));
         assert!(!(FAMILIES[4].owns)(211));
+        // P2-2: vrc6 owns mapper 24 only; mapper 26 stays on the legacy path.
+        assert!((FAMILIES[5].owns)(24));
+        assert!(!(FAMILIES[5].owns)(26));
+        assert!(!(FAMILIES[5].owns)(0));
+        assert!(!(FAMILIES[5].owns)(58));
     }
 
     #[test]
@@ -559,6 +665,11 @@ mod tests {
         assert_eq!(addr.state_len(), crate::boards::addrlatch::STATE_LEN);
         let m90 = create_board(&spec(90)).unwrap();
         assert_eq!(m90.state_len(), crate::boards::m90::STATE_LEN);
+        let vrc6 = create_board(&spec(24)).unwrap();
+        assert_eq!(vrc6.state_len(), crate::boards::vrc6::STATE_LEN);
+        assert_eq!(vrc6.state_len(), 28);
+        // mapper 26 is not claimed by any family (legacy keeps it).
+        assert_eq!(create_board(&spec(26)).err(), Some(MapperError::BadSpec));
     }
 
     #[test]

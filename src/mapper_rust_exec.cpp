@@ -203,6 +203,9 @@ static_assert(FCEUX11_MAPPER_HANDLER_M90_MODE_WRITE == 108, "FCEUX11_MAPPER_HAND
 static_assert(FCEUX11_MAPPER_HANDLER_M90_DUMMY_WRITE == 109, "FCEUX11_MAPPER_HANDLER_M90_DUMMY_WRITE must stay 109");
 static_assert(FCEUX11_MAPPER_HANDLER_M90_RESERVED == 110, "FCEUX11_MAPPER_HANDLER_M90_RESERVED must stay 110");
 static_assert(FCEUX11_MAPPER_HANDLER_M90_TEK_READ == 111, "FCEUX11_MAPPER_HANDLER_M90_TEK_READ must stay 111");
+// P2-2 vrc6 pilot: frozen handler id 112 (the 102..=111 block is the mapper
+// 90 family's reservation).  Additive: no existing id moves.
+static_assert(FCEUX11_MAPPER_HANDLER_VRC6_WRITE == 112, "FCEUX11_MAPPER_HANDLER_VRC6_WRITE must stay 112");
 
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.

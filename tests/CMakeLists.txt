@@ -325,6 +325,19 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_audio_entry_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P2-2 — vrc6 (mapper 24) on the Rust backend: 11 cells in legacy order
+    # (PSG1/PSG2 first), 28-byte mapper-state body vs the legacy golden,
+    # write handler 112, CPU tick IRQ, the rev-7 audio clock entry, and the
+    # mapper-26 legacy regression smoke.
+    fceux11_add_test_executable(fceux11_mapper_vrc6_rust_test
+        f11qa/boards/mapper_vrc6_rust_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_vrc6_rust_test
+             COMMAND fceux11_mapper_vrc6_rust_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
+
     # Mapper ABI rev 6 full-address event + second scanline hook slot (P1-3)
     # -- EVENT_PPU_FULL / EVENT_SCANLINE2 accepted, no 0x1FFF mask on a
     # full-address forward, HookHolder hb2 slot independent from hb.
