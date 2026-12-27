@@ -698,6 +698,7 @@ mod tests {
             "src/mapper_latch_rust.cpp",
             "src/mapper_addrlatch_rust.cpp",
             "src/mapper_mmc3_rust.cpp",
+            "src/mapper_90_rust.cpp",
             "src/mapper_vrc6_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();

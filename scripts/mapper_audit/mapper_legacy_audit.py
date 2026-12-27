@@ -206,6 +206,7 @@ RUST_IMPL_FILES = {
     "src/mapper_latch_rust.cpp",
     "src/mapper_addrlatch_rust.cpp",
     "src/mapper_90_rust.cpp",
+    "src/mapper_vrc6_rust.cpp",
     "src/mapper_mmc3_rust.cpp",
 }
 BUS_PPU_MARKERS = [
@@ -849,11 +850,18 @@ def write_outputs(res, outdir):
 # --------------------------------------------------------------------------
 # 与主计划 r3 读数对表（外部参照）
 # --------------------------------------------------------------------------
+# P2-0/P2-1/P2-2 rebase (2026-12-27): mapper 90 (and UNIF TEK90) and
+# mapper 24 (VRC6) now have Rust-backed Init trampolines, so the live face
+# counts moved (ines_rust +2, unif_rust +1, init_rust +3: the two new bridge
+# entry points M90RustInit/Vrc6RustInit plus the trampoline rewrites; legacy
+# files and lines are unchanged because 90.cpp and vrc6.cpp still carry the
+# legacy 209/211 and 26 boards).  The historical P0 r3 numbers stay recorded
+# in the P0 delivery note; this table tracks the current tree.
 PLAN_BASELINE = {
-    "ines_total": 235, "ines_rust": 94, "ines_legacy": 141,
-    "unif_total": 158, "unif_rust": 63, "unif_legacy": 95,
-    "init_total": 340, "init_rust": 127, "init_legacy": 213,
-    "registered_legacy_init": 200, "unregistered_legacy_init": 13,
+    "ines_total": 235, "ines_rust": 96, "ines_legacy": 139,
+    "unif_total": 158, "unif_rust": 64, "unif_legacy": 94,
+    "init_total": 341, "init_rust": 130, "init_legacy": 211,
+    "registered_legacy_init": 198, "unregistered_legacy_init": 13,
     "legacy_files_registered": 141, "legacy_lines_registered": 22562,
 }
 

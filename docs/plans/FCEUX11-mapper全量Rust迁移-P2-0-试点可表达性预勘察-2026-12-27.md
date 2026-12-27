@@ -58,7 +58,7 @@
 | PPU 事件 | `PPU_hook = M90PPU`：`IRQMode&3==2` 时 `ClockCounter()`×2（`lastread != A`）；`is209` 分支改 `chr[]`（mapper 90 不走） | P1-3 `EVENT_PPU_FULL`(kind 3)：`PPU_hook` 调用点传**全地址**（`ppu.cpp:1429` `PPU_hook(RefreshAddr)`、`ppu_rendering.cpp:1260` `& 0x3fff`、pputile `0x2000\|(RefreshAddr&0xfff)`）⇒ 不截断可用 |
 | reset | `info->Reset = togglie`（`tekker+=0x40`，清 `tkcom/prgb`，`tekprom+tekvrom`，不打 `mira`） | `fceux11_mapper_reset(ctx, plan)` 现有入口；`FCEU_printf("tekker=..\n")` 日志可在 C++ reset thunk 打（或登记从简） |
 | IRQ 线 | `M90IRQWrite` 的 `X6502_IRQEnd(FCEU_IQEXT)`；`CCL` 的 `X6502_IRQBegin` | op 21 `IrqEnd(aux=FCEU_IQEXT)`（write 计划内）；IRQBegin 走 tick 返回 true |
-| 状态 cells | `Tek_StateRegs` = **18 条**：IRQM/IRQP/IRQR/IRQC/IRQX/IRQA(1) · MUL(2) · REGI(1) · TKCO(4) · PRGB(4) · CLTC(2) · CHRL(4) · CHRH(8) · NMS0..NMS3(2 each, **RLSB**) · TEKR(1) | 18 ≤ 24 ✓；RLSB 的 `names[]` 在 cell 中按**大端**存（savestate 字节与前缀逐字一致） |
+| 状态 cells | `Tek_StateRegs` = **18 条**：IRQM/IRQP/IRQR/IRQC/IRQX/IRQA(1) · MUL(2) · REGI(1) · TKCO(4) · PRGB(4) · CLTC(2) · CHRL(4) · CHRH(8) · NMS0..NMS3(2 each, **RLSB**) · TEKR(1) | 18 ≤ 24 ✓；⚠️ **r3 更正**：`FCEUSTATE_RLSB` 只在 `FCEU_BIG_ENDIAN` 构建翻转 ⇒ x64 LE 下 savestate 字节是**小端**（实测 `NMS0:3412` = 0x1234）；P2-1 按小端存以逐字对齐 legacy |
 | 上电 plan 容量 | 8 写 + 2 读 handler + tekprom(≤5) + tekvrom(≤8) ≈ **23 ops** | ≤ 32 ✓ |
 | 锚 | `golden_mapper/mapper90.bin` + byte-diff `mapper90` | 有锚 ✓（209/211/TEK90 无锚，按 Q4 不得迁——见 3.2） |
 
@@ -174,4 +174,5 @@
 | 轮次 | 日期 | 内容 |
 |---|---|---|
 | **r1** | **2026-12-27** | **P2-0 完成（S1 + S2）。**
+| **r3** | **2026-12-27** | **P2 试点实施后回填**：① §三 NMS0..3 字节序更正（x64 LE 为小端，`RLSB` 只在大端构建翻转）；② D1/D2/D3 已按 §八 实施完成——P2 收口件见 `docs/plans/FCEUX11-mapper全量Rust迁移-P2-试点收口-2026-12-27.md`（90 与 vrc6 迁 Rust、rev 7 加性时钟、mmc5 登记不迁）。 |
 | **r2** | **2026-12-27** | **D1/D2/D3 裁决回执（§八）**：D1 = A（加性 rev 7 单一时钟入口 + HQ `SOUNDTS` 域修正 + 写后 flush 桥层实现；排除 B/C/D 理由与 `sound.cpp:1749-1762` 顺序陷阱已记）· D2 = A（mmc5 按 Q1 登记不迁，已写计划 §八 第 9 项 + CHANGELOG Known limitations）· D3 = A（只迁 mapper 90，209/211 留 legacy，TEK90 同路径随 90 并补 UNIF 冒烟）。**未改产品源码。** | ① S1：本机 ninja `#deps 0` 根因 = CMake 4.3.1 中文 locale 下 `/showIncludes` 前缀被错解码（乱码写进 `CMake{C,CXX}Compiler.cmake` / `rules.ninja`）；修正为 `注意: 包含文件:  ` 并重配后实测 `#deps 58`（含 `mapper_rust_exec.h`）；给出新 build dir 自检/修正配方。② S2：三板逐项映射到现有面；**90 完全可表达**（op 1/3/4/5/6/7/8/10/11/12/17/21 + tick + hook2 + PPU 全地址 + 18 cells ≤24）；**vrc6 = 映射/IRQ/cells 可表达 + 音频 GAP-V1（`nesincsize`/`soundtsinc` 未暴露）与 GAP-V2（mid-frame 写即刷新）**；**mmc5 不可表达**（GAP-M1 cells 38>24 · GAP-M2 自定义 vpage 表无 op · GAP-M3 `FFCEUX_PPURead/Write` + `MMC5_hb` + `MMC5Hack*` 反向耦合）。③ 提出 D1/D2/D3 三项待裁决。**未改产品源码、未迁板。** |

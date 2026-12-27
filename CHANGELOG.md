@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- （暂无）
+- **mapper 全量 Rust 迁移 · P2 分水岭试点**（90 / vrc6 / mmc5，2026-12-27；未改版本号）：
+  - **mapper 90（含 UNIF `TEK90`）迁 Rust 后端**：新增 legacy 先捕获的冻结指纹 `tests/fixtures/golden_mapper90_fingerprint.txt`（124 步）与门禁 `mapper90_fingerprint_test`、`mapper90_unif_test`；`Mapper209_Init`/`Mapper211_Init` 保留 legacy。
+  - **vrc6（mapper 24）迁 Rust 后端 + ABI rev 7（加性）**：新增只读时钟入口 `fceux11_mapper_audio_set_clock(ctx, soundtsinc, nesincsize)`（rev 6 的 7 个签名 / 2 个事件 kind / 全部布局不变）；音频 adapter 修正（时钟在每次 fill 前同步；HQ `hi_fill` 传 `SOUNDTS` cycle 域；写后 flush 复刻 legacy `run_sfun`）；LQ/HQ `vrc6a` 金标逐字节通过；`Mapper26` 保留 legacy；门禁 `mapper_vrc6_rust_test`。
+  - **mmc5 不迁 Rust**（见 Known limitations）；op 22/23（`SetupPrgMapping`/`SetupChrMapping`）与 `CheatRam` 扩 cell 已在前序 P1-4 落地。
 
 ### Known limitations
 
