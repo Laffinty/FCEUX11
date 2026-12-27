@@ -626,6 +626,12 @@ pub const REV6_ENTRY_POINTS: [&str; 7] = [
     "fceux11_mapper_audio_kill",
 ];
 
+/// The additive rev-7 surface: exactly one read-only clock entry (P2-2).
+///
+/// Rev 7 adds no layout change and rewrites none of the frozen rev-6
+/// signatures; the seven rev-6 names stay byte-for-byte what they were.
+pub const REV7_ENTRY_POINTS: [&str; 1] = ["fceux11_mapper_audio_set_clock"];
+
 /// **Rev 6** — the per-instruction CPU tick entry point.
 ///
 /// Called once per executed instruction with the cycle count of that
@@ -828,6 +834,37 @@ pub unsafe extern "C" fn fceux11_mapper_audio_kill(ctx: *mut MapperCtx) -> i32 {
     match ctx.board_mut() {
         Ok(board) => {
             board.audio_kill();
+            0
+        }
+        Err(e) => e.code(),
+    }
+}
+
+/// **Rev 7** — expansion audio clock update (read-only timing input).
+///
+/// C++ calls this before every `audio_fill` / `audio_hi_fill` with the
+/// engine's two time bases: `soundtsinc` is the 16.16 LQ sample-end divisor
+/// (`end = (SOUNDTS << 16) / soundtsinc`) and `nesincsize` is the LQ phase
+/// accumulator step (`vcount -= nesincsize`).  The board stores them in its
+/// own clock fields; nothing else is touched — no output buffer, no plan, no
+/// callback, so guard G14 still has exactly the six buffer-taking entries.
+/// A null context is a hard error, never a silent success.
+///
+/// # Safety
+/// `ctx` must be a live context or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fceux11_mapper_audio_set_clock(
+    ctx: *mut MapperCtx,
+    soundtsinc: u32,
+    nesincsize: i32,
+) -> i32 {
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.audio_set_clock(soundtsinc, nesincsize);
             0
         }
         Err(e) => e.code(),
@@ -1159,6 +1196,128 @@ mod tests {
         let body = &src[open..end];
         assert!(body.contains("board.event(kind, a, b, plan)"), "event body changed shape");
         assert!(!body.contains("0x1FFF"), "the event entry must not mask the address");
+    }
+
+    // ---- rev 7 (P2-2 vrc6 pilot): one additive clock entry ---------------
+
+    #[test]
+    fn the_rev7_surface_has_exactly_one_entry_point() {
+        // Rev 7 is additive: one new symbol, and none of the seven frozen
+        // rev-6 names was renamed, removed or reused for it.
+        assert_eq!(REV7_ENTRY_POINTS.len(), 1);
+        assert_eq!(REV7_ENTRY_POINTS[0], "fceux11_mapper_audio_set_clock");
+        assert_eq!(REV6_ENTRY_POINTS.len(), 7);
+        assert!(!REV6_ENTRY_POINTS.contains(&REV7_ENTRY_POINTS[0]));
+        assert!(REV7_ENTRY_POINTS[0].starts_with("fceux11_mapper_"));
+        assert_eq!(crate::ABI_REVISION, 7);
+    }
+
+    #[test]
+    fn the_rev7_clock_entry_is_wired_and_rejects_a_null_context() {
+        // Null context is always a hard error, never a silent success.
+        let null = std::ptr::null_mut::<MapperCtx>();
+        assert_eq!(
+            unsafe { fceux11_mapper_audio_set_clock(null, 1234, 5678) },
+            MapperError::NullPointer.code()
+        );
+        assert!(unsafe { fceux11_mapper_audio_set_clock(null, 0, 0) } < 0);
+
+        // A default board (NROM: no audio clock logic) accepts any clock and
+        // answers 0 (wired), and the entry leaves the output buffer alone.
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let ctx = init.ctx;
+        assert_eq!(unsafe { fceux11_mapper_audio_set_clock(ctx, 166_223, 264_000) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_set_clock(ctx, 0, 0) }, 0);
+        let mut buf = [9i32; 4];
+        assert_eq!(unsafe { fceux11_mapper_audio_set_clock(ctx, 1, 2) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_fill(ctx, 4, buf.as_mut_ptr()) }, 0);
+        assert_eq!(buf, [9i32; 4]);
+        unsafe { fceux11_mapper_close(ctx) };
+    }
+
+    #[test]
+    fn the_rev7_clock_prototype_reaches_the_generated_header() {
+        let header = merged_header();
+        // cbindgen wraps a long prototype over several lines, so compare
+        // against a whitespace-normalised copy of the header.
+        let flat: String = header.split_whitespace().collect::<Vec<_>>().join(" ");
+        let expected = "int32_t fceux11_mapper_audio_set_clock(struct MapperCtx *ctx, uint32_t soundtsinc, int32_t nesincsize);";
+        assert!(
+            flat.contains(expected),
+            "the generated header does not carry the rev-7 prototype `{expected}` \
+             -- the C-visible signature is the ABI contract; if it changed, a \
+             further revision is due. If the header looks current but this test \
+             fails, run a root-crate build first"
+        );
+        // Rev 7 is additive: the frozen rev-6 prototypes are still verbatim.
+        for kept in [
+            "int32_t fceux11_mapper_tick(struct MapperCtx *ctx, uint32_t cycles);",
+            "int32_t fceux11_mapper_audio_fill(struct MapperCtx *ctx, uint32_t count, int32_t *out);",
+            "int32_t fceux11_mapper_audio_hi_fill(struct MapperCtx *ctx, uint32_t count, int32_t *out);",
+            "int32_t fceux11_mapper_audio_hi_sync(struct MapperCtx *ctx, int32_t ts);",
+            "int32_t fceux11_mapper_audio_region_changed(struct MapperCtx *ctx);",
+            "int32_t fceux11_mapper_audio_kill(struct MapperCtx *ctx);",
+        ] {
+            assert!(flat.contains(kept), "rev 7 rewrote the frozen rev-6 prototype `{kept}`");
+        }
+        assert!(header.contains("#define FCEUX11_MAPPER_ABI_REVISION 7\n"));
+        assert!(header.contains("#define FCEUX11_MAPPER_HANDLER_VRC6_WRITE 112\n"));
+    }
+
+    #[test]
+    fn the_audio_clock_impls_stay_pure() {
+        // Rev 7's entry only stores the two time bases in the board's clock
+        // fields: like G14 for the six buffer-taking entries, an
+        // implementation may not call out, take a plan or allocate.
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, out);
+                    } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let mut checked = 0usize;
+        for file in &files {
+            let src = std::fs::read_to_string(file).unwrap_or_default();
+            let lines: Vec<&str> = src.lines().collect();
+            for (idx, line) in lines.iter().enumerate() {
+                if !line.contains("fn audio_set_clock(") {
+                    continue;
+                }
+                checked += 1;
+                if line.contains("{}") {
+                    continue; // single-line default: empty body, nothing to check
+                }
+                let mut body = String::new();
+                for l in &lines[idx + 1..] {
+                    if l.trim() == "}" {
+                        break;
+                    }
+                    body.push_str(l.split("//").next().unwrap_or(""));
+                    body.push('\n');
+                }
+                for bad in ["extern", "fceu11", "callback", "plan", "Plan", "Vec", "Box"] {
+                    assert!(
+                        !body.contains(bad),
+                        "the rev-7 audio clock implementation touches `{}` in {}: {}",
+                        bad,
+                        file.display(),
+                        body
+                    );
+                }
+            }
+        }
+        assert!(checked >= 2, "both the trait default and the vrc6 clock must exist");
     }
 
     // ---- NROM (board 0) ---------------------------------------------------

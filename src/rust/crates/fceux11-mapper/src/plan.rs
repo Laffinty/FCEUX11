@@ -278,6 +278,15 @@ pub const HANDLER_MMC3_AA6023_WRAM_WRITE: u8 = 99;
 pub const HANDLER_MMC3_AA6023_WRITE: u8 = 100;
 pub const HANDLER_MMC3_AA6023_FLASH_WRITE: u8 = 101;
 
+/// Handler id for the vrc6 (mapper 24) write handler — legacy `VRC6Write`
+/// plus `VRC6SW` (P2-2 pilot).
+///
+/// Additive only: the 102..=111 block is reserved for the mapper 90 family
+/// (P2-1), and no existing handler id moves.  The handler is installed on
+/// `$8000-$FFFF`; `$6000-$7FFF` keeps the engine `CartBW` (id 0) and
+/// `$6000-$FFFF` reads stay `CartBR` (id 0).
+pub const HANDLER_VRC6_WRITE: u8 = 112;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1028,6 +1037,10 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_MMC3_AA6023_FLASH_WRITE",
                 HANDLER_MMC3_AA6023_FLASH_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_VRC6_WRITE",
+                HANDLER_VRC6_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

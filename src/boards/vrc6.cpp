@@ -22,6 +22,7 @@
  */
 
 #include "mapinc_audio.h"
+#include "mapper_vrc6_rust.h"     // P2-2: mapper 24 backend
 
 static uint8 is26;
 FCEUX11_MAPPER_HOT static uint8 prg[2], chr[8], mirr;
@@ -418,12 +419,10 @@ static void VRC6_ESI(void) {
 }
 
 void Mapper24_Init(CartInfo *info) {
-	is26 = 0;
-	info->Power = VRC6Power;
-	g_cpu.set_map_irq_hook(VRC6IRQHook);
-	VRC6_ESI();
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	// P2-2: mapper 24 runs on the Rust backend (src/mapper_vrc6_rust.cpp).
+	// Mapper 26 keeps the legacy VRC6Power / VRC6IRQHook / VRC6_ESI /
+	// StateRestore path below and shares the statics with this file.
+	fceu11::Vrc6RustInit(info, 24);
 }
 
 void Mapper26_Init(CartInfo *info) {
@@ -528,7 +527,9 @@ static MapperEntryRegister kVrc6Register24{
         /*mapper_number=*/24,
         /*name=*/"VRC6",
         /*legacy_init=*/&Mapper24_Init,
-        /*factory=*/[](Bus& bus) { return std::make_unique<Vrc6Cart>(bus, 24); }
+        // P2-2: mapper 24 is Rust-backed, so its cart is Vrc6RustCart.  The
+        // mapper-26 registration below keeps Vrc6Cart.
+        /*factory=*/[](Bus& bus) { return std::make_unique<Vrc6RustCart>(bus); }
     }
 };
 

@@ -8,3 +8,4 @@ pub mod addrlatch;
 pub mod latch;
 pub mod mmc3;
 pub mod nrom;
+pub mod vrc6;
