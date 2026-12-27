@@ -107,8 +107,28 @@ board.audio_*  (trait MapperBoard，默认空实现)  →  写 caller 的 buffer
 
 ---
 
+## 六bis、B 线（并行 worker）：音频锚补齐（非静音）
+
+**发现（推翻 P0 表述）**：golden_wav/vrc6.wav（734 样本）与 golden_wav_hq/vrc6.wav 全为 0 —— 所有 fixture ROM 的 PRG 都是 16KB 0xEA NOP 雪橇、从不写寄存器（generate_test_roms.py）；四套 wav 金标里唯一有 AC 内容的是 apusq（测的是 DC-blocker）。⇒ P0 写的「vrc6 有音频锚」不成立。
+
+| 项 | 内容 |
+|---|---|
+| 新夹具 | tests/fixtures/mapper_vrc6_audio.nes（写 $9000-$9002 → VRC6 脉冲1 周期方波）· tests/fixtures/mapper_mmc5_audio.nes（写 $5000/$5002/$5003/$5015 → MMC5 脉冲1）——由 generate_test_roms.py 新增的两个生成函数产出 |
+| 测试表 | apu_wav_diff_test.cpp / apu_wav_hq_diff_test.cpp 各加 vrc6a、mmc5a 两 case（60 帧） |
+| 非静音断言 | NON_SILENT_CASE → NON_SILENT_CASES[] = {apusq, vrc6a, mmc5a}（LQ / HQ 两个文件同步） |
+| 金标捕获 | --generate 实跑：LQ 6/6 · HQ 6/6；新金标 golden_wav/vrc6a.wav、mmc5a.wav · golden_wav_hq/{vrc6a,mmc5a}.{wav,pcm32} |
+| 非零核对 | vrc6a.wav 734/734 非零（max 4135）· mmc5a.wav 734/734 非零（max 5512）· HQ 捕获 2527/3196 非零 |
+| 既有金标 | 4 个旧文件逐字节未变（git status 仅新增） |
+| 验证 | ctest -R apu_wav 2/2 通过 · 全量 ctest -LE perf 74/74 |
+| 提交 | 2ec25a5（worker，分支 agent/audio-anchor）→ 合并 94252ec |
+
+> ⚠️ MMC5 夹具依赖 GenMMC5Power 把 PRGBanks 填 0xFF（$8000-$FFFF 映射到 PRG 偏移 0x2000）；若该默认被改，夹具代码会失效（worker 已登记）。
+
+---
+
 ## 七、变更记录
 
 | 轮次 | 日期 | 内容 |
 |---|---|---|
+| **r2** | **2026-12-27** | **B 线合并 + 音频金标入库**：新夹具 `mapper_vrc6_audio.nes` / `mapper_mmc5_audio.nes` + 两个 wav 测试表 + `NON_SILENT_CASES` 扩集合；`--generate` 捕获 LQ 6/6 / HQ 6/6，新金标非零（vrc6a 734/734、mmc5a 734/734）；既有金标逐字节未变；`ctest -LE perf` **74/74**。合并提交 `94252ec` + 金标提交。 |
 | **r1** | **2026-12-27** | **P1-2 完成：扩展音频 6 入口接线 + G14 守卫 + 薄 adapter。** ① Rust：trait 6 个 audio 方法（默认空）+ ffi 6 入口真实现（`audio_out` 校验：null ctx / null out+count>0 硬错；count==0 空操作）+ 测试改造/新增（`the_rev6_entries_are_wired_and_reject_a_null_context`、`the_rev6_audio_entry_points_do_not_touch_the_output_buffer`、`audio_impls_stay_one_way_and_pure`）；② C++：`RustExpansionAudio` adapter（`engine_audio_end() = (SOUNDTS<<16)/soundtsinc`，LQ 传 `Wave` / HQ 传 `WaveHi`）；③ **`count` 语义定死**：legacy `fill(count)` 的 count 是 `end&0xF` 残余（非样本数）、HQ 无参 ⇒ adapter 统一传 `end`；④ 新门禁 `mapper_audio_entry_test` ⇒ ctest **73→74**；⑤ 调用点白名单二次演进：7 个 rev6 入口各 1 处（全在 `mapper_rust_bridge.cpp`）；⑥ 变异体 **4/4** 闭合；⑦ 验证：构建 EXIT=0 · ctest **74/74** · mapper crate **206/0** · 四族指纹零漂移 · license 680/58。**未迁板、未改 ABI 签名、未改版本号。** |
