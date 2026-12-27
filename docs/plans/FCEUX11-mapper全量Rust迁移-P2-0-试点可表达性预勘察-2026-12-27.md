@@ -147,8 +147,31 @@
 
 ---
 
-## 七、变更记录
+## 八、裁决回执：三项「最优解」选择（r15，业主授权「请你分析出一个最优解」）
+
+### D1 → 选 **A：加性 ABI rev 7（音频时钟入口）+ 两处 adapter 语义修正（不改冻结签名）**
+
+- **排除 B/C/D 的理由**：B（合成留 C++）违背 Q2「Rust 拥有芯片状态与合成」，且 vrc6a 音频锚无法验证 Rust 合成；C（不迁）会让 C2 整类失去唯一可验证样板（vrc7 走 OPLL 例外、mmc5 因 GAP-M1..M3 不迁、n106/69 同缺时间基准 ⇒ C2 整类给不出「可表达性结论」）；D（借 cell 传时钟）破坏「cells = ex-state 表」契约且 RChange 更新路径脏。A 只加 1 个只读入口、无布局变化，可把 C2 的可表达性结论做实。
+- **具体面（P2 实施）**：
+  1) **rev 7 加性新增 1 个入口** `fceux11_mapper_audio_set_clock(ctx, soundtsinc: u32, nesincsize: i32) -> i32`，由 `RustExpansionAudio` 在**每次 `fill()/hi_fill()` 调 Rust 前**以当前 `soundtsinc` / `nesincsize` 同步（⚠️ `SetSoundVariables` 先调 `FCEU11_ExpRegionChanged` 后算两个值（`sound.cpp:1749-1762`）⇒ 不能在 `region_changed()` 里取新值）；显式推翻 P1-0「不再出现 rev 7」（rev 6 的 7 个签名 / 2 个 kind / 全部布局逐字不变），`ABI_REVISION` 6→7 并同步三处旧版号断言（`mapper_abi_v6_test` / `mapper_reset_phase_test` / `mapper_p1_framework_test`）。
+  2) **HQ 域修正（adapter 语义，不改签名）**：`hi_fill()` **必须传 `SOUNDTS`（WaveHi 的 cycle 域）**，不是 `engine_audio_end()`——P1-2 写「HQ 也传 end」是对 HQ 的误读：HQ 下 `do_sqv_hq` 的循环界是 `SOUNDTS`（`vrc6.cpp:233/237`），`hi_sync(ts=left)` 同为 cycle 域；LQ 侧 `fill()` 继续传 `end`（Rust 由 `out.len()` 得 `end`，并自行取 `end & 0xF` 残差复刻 legacy `cvbc=count` 行为）。
+  3) **mid-frame 写即刷新的桥层实现（不改签名）**：音频板的写 handler 蹦床在转发 `fceux11_mapper_write` 并应用 plan 之后，按当前模式调用一次 adapter 的 fill/hi_fill（LQ 用当前 `end`，HQ 用当前 `SOUNDTS`），等价于 legacy `run_sfun`；「刷全部声道」与「只刷该声道」在寄存器未变时波形等价（累加器与相位状态持续），P2 用 `golden_wav/vrc6a`（LQ）与 `golden_wav_hq/vrc6a`（HQ）逐样本验证。
+
+### D2 → 选 **A：mmc5（+ EKROM/ELROM/ETROM/EWROM）按 Q1 显式登记「不可迁」**
+
+- 证据（P2 试点）= §五 GAP-M1/M2/M3；Q1 ① 满足；② 业主本轮授权「分析出最优解」视为确认；③ 写入本计划 §八 第 9 项与 `CHANGELOG.md [Unreleased] Known limitations`（本轮已落）。
+- 成本/风险：M3 要改 `ppu.cpp` / `ppu_rendering.cpp` / `pputile_template.*` 的帧时热路径并引入回调/条件判断（bench tolerance 与像素逐字不变风险）；M1 要上调容量锁（`MAX_CELLS` 24→≥38）；M2 要新 op；且音频同缺 D1 时钟。收益仅 5/236 个注册条目。将来若要做另立「引擎面扩张」专项，不在 P2/P3 内做。
+
+### D3 → 选 **A：立即只迁 mapper 90（209/211 留 legacy；TEK90 共享 `Mapper90_Init` 同一代码路径随 90 走 Rust，由 90 的锚覆盖并在 P2 测试补 TEK90 UNIF 冒烟）**
+
+- 90 可表达（§三）+ 有锚（`golden_mapper/mapper90.bin` + byte-diff `mapper90`）；209/211 无锚 ⇒ Q4 不得迁；先补 209/211/TEK90 锚再整族会推迟 P2 的 C1 性能阻塞项验证。
+- P2-1 开工清单：新 Rust 板 `boards/m90` + 桥 `mapper_90_rust.{h,cpp}` + `Mapper90_Init` 改蹦床（`Mapper209_Init` / `Mapper211_Init` 原样留 `90.cpp`）+ handler id ×9 写 / ×1 读 + tick / hook2 / ppu 全地址 / reset + 18 cells（NMS 大端）+ spec 传 chr 尺寸（`CHRmask1`）+ 锚门禁与变异体 + tick 性能实测（阻塞项 ≤ +2%）。
+
+---
+
+## 九、变更记录
 
 | 轮次 | 日期 | 内容 |
 |---|---|---|
-| **r1** | **2026-12-27** | **P2-0 完成（S1 + S2）。** ① S1：本机 ninja `#deps 0` 根因 = CMake 4.3.1 中文 locale 下 `/showIncludes` 前缀被错解码（乱码写进 `CMake{C,CXX}Compiler.cmake` / `rules.ninja`）；修正为 `注意: 包含文件:  ` 并重配后实测 `#deps 58`（含 `mapper_rust_exec.h`）；给出新 build dir 自检/修正配方。② S2：三板逐项映射到现有面；**90 完全可表达**（op 1/3/4/5/6/7/8/10/11/12/17/21 + tick + hook2 + PPU 全地址 + 18 cells ≤24）；**vrc6 = 映射/IRQ/cells 可表达 + 音频 GAP-V1（`nesincsize`/`soundtsinc` 未暴露）与 GAP-V2（mid-frame 写即刷新）**；**mmc5 不可表达**（GAP-M1 cells 38>24 · GAP-M2 自定义 vpage 表无 op · GAP-M3 `FFCEUX_PPURead/Write` + `MMC5_hb` + `MMC5Hack*` 反向耦合）。③ 提出 D1/D2/D3 三项待裁决。**未改产品源码、未迁板。** |
+| **r1** | **2026-12-27** | **P2-0 完成（S1 + S2）。**
+| **r2** | **2026-12-27** | **D1/D2/D3 裁决回执（§八）**：D1 = A（加性 rev 7 单一时钟入口 + HQ `SOUNDTS` 域修正 + 写后 flush 桥层实现；排除 B/C/D 理由与 `sound.cpp:1749-1762` 顺序陷阱已记）· D2 = A（mmc5 按 Q1 登记不迁，已写计划 §八 第 9 项 + CHANGELOG Known limitations）· D3 = A（只迁 mapper 90，209/211 留 legacy，TEK90 同路径随 90 并补 UNIF 冒烟）。**未改产品源码。** | ① S1：本机 ninja `#deps 0` 根因 = CMake 4.3.1 中文 locale 下 `/showIncludes` 前缀被错解码（乱码写进 `CMake{C,CXX}Compiler.cmake` / `rules.ninja`）；修正为 `注意: 包含文件:  ` 并重配后实测 `#deps 58`（含 `mapper_rust_exec.h`）；给出新 build dir 自检/修正配方。② S2：三板逐项映射到现有面；**90 完全可表达**（op 1/3/4/5/6/7/8/10/11/12/17/21 + tick + hook2 + PPU 全地址 + 18 cells ≤24）；**vrc6 = 映射/IRQ/cells 可表达 + 音频 GAP-V1（`nesincsize`/`soundtsinc` 未暴露）与 GAP-V2（mid-frame 写即刷新）**；**mmc5 不可表达**（GAP-M1 cells 38>24 · GAP-M2 自定义 vpage 表无 op · GAP-M3 `FFCEUX_PPURead/Write` + `MMC5_hb` + `MMC5Hack*` 反向耦合）。③ 提出 D1/D2/D3 三项待裁决。**未改产品源码、未迁板。** |

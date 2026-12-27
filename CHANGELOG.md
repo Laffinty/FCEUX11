@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - （暂无）
 
+### Known limitations
+
+- **mapper 5（MMC5）及其 UNIF 板名（EKROM / ELROM / ETROM / EWROM）不迁 Rust**（mapper 全量 Rust 迁移 P2 试点结论，2026-12-27）：当前框架不可表达——savestate chunk 展开 38 个超过 `MAX_CELLS = 24`、`mmc5_bg_vpage` / `mmc5_spr_vpage` 指针表无对应 op、`FFCEUX_PPURead/Write` + `ppu_rendering` 硬调 `MMC5_hb` + `MMC5Hack*` 全局是 PPU 热路径反向耦合（证据见 `docs/plans/FCEUX11-mapper全量Rust迁移-P2-0-试点可表达性预勘察-2026-12-27.md` §五）。行为保持 legacy C++ 实现不变。
+
 ### Documentation
 
 - **外部 MMC3 派生板迁移计划由 r1 修订为 r2**（`docs/plans/FCEUX11-外部MMC3派生板迁移-构建计划-2026-12-20.md`；
