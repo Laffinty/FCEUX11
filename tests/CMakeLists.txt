@@ -411,6 +411,19 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_extmmc3_fingerprint_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # mapper 90 P2-1 — the behavioural fingerprint captured from the legacy
+    # implementation before the migration (tests/fixtures/
+    # golden_mapper90_fingerprint.txt).  The probe header is a listed
+    # dependency for the same reason as the extmmc3 probe above.
+    fceux11_add_test_executable(fceux11_mapper90_fingerprint_test
+        f11qa/boards/mapper90_fingerprint_test.cpp
+        f11qa/boards/mapper90_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper90_fingerprint_test
+             COMMAND fceux11_mapper90_fingerprint_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test
