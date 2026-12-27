@@ -20,8 +20,9 @@
 //
 // What it pins (one leg per P1 subphase):
 //   * P1-a: op kinds 16..=21 are applied (four mapping ops + IRQ begin/end);
-//     handler id 22 installs the engine ANull reader; kinds 9/10 stay refused;
-//     a 32-op plan applies its last slot and the static_asserts pin capacity;
+//     handler id 22 installs the engine ANull reader; a 32-op plan applies its
+//     last slot and the static_asserts pin capacity; (kinds 9/10 were the D2
+//     "stay refused" leftover -- P1-4 wired them; see mapper_op_p1_4_test);
 //   * P1-b: process-level cells (mmc3opts / isRevB) are ABI-visible, sized
 //     1 / 4, stable across context create/close, and not part of MapperInit's
 //     per-context cells; register_cells() writes ex-state chunks in order and
@@ -236,13 +237,11 @@ int main() {
     check((fceu11::cpu_instance().native_layout().IRQlow & FCEU_IQEXT) == 0,
           "IrqEnd(aux=FCEU_IQEXT) releases the CPU IRQ line");
 
-    // ---- P1-a: D2 leftover (kinds 9 / 10 stay refused) --------------------
-    apply(one_op(FCEUX11_MAPPER_OP_SETMIRRORW, 0, 0, 0));
-    check(g_plan_errors == 1 && fceu11::mapper_exec::init_failed(),
-          "kind 9 (SetMirrorW) is still refused (D2)");
-    apply(one_op(FCEUX11_MAPPER_OP_SETNTAMEM, 0, 0, 0));
-    check(g_plan_errors == 1 && fceu11::mapper_exec::init_failed(),
-          "kind 10 (SetNtaMem) is still refused (D2)");
+    // ---- P1-a: the D2 leftover (kinds 9 / 10) is wired by P1-4 -----------
+    // The old "keep refusing" ruling was overridden in P1-4, which is why the
+    // two refusal legs that used to live here are gone; the applied behaviour
+    // of kinds 9 / 10 (and kinds 22 / 23, CheatRam sources) is covered by
+    // mapper_op_p1_4_test.  What stays here is the unknown-kind hard error.
     apply(one_op(99, 0, 0, 0));
     check(g_plan_errors == 1 && fceu11::mapper_exec::init_failed(),
           "an unknown op kind is still a hard error");

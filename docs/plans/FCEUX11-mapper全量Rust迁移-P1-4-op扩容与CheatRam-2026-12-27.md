@@ -93,7 +93,18 @@
 
 ---
 
-## 六、未做 / 后续
+## 六、CI #249 暴露的连带旧断言（r2）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | **F11QA #249 唯一红项** `mapper_p1_framework_test`：P1-a 段旧断言「kind 9/10 仍被拒绝（D2）」在 P1-4 推翻该裁决后失效（`FAIL: kind 9 (SetMirrorW) is still refused (D2)`） |
+| 修复 | 删除这两条旧拒绝腿（注释标明「已由 P1-4 接线，正向覆盖在 `mapper_op_p1_4_test`」），保留 unknown-kind 硬错腿（`99` 仍必须拒绝）。与 P1-0 中「两处旧版号断言随 rev 6 同步」同性质的连带更新 |
+| 本机漏检根因 | 本地 `build/` 的 ninja 记录 `#deps 0`（头文件依赖未入库）⇒ 目标级构建不会重编其他测试 `.obj`：① `mapper_p1_framework_test` 跑的是旧可执行文件（旧断言反而「通过」）；② `mapper_handler_table_test` / `mapper_op_setchr8r_test` / `mapper_op_setchrmapping_test` 的 `12-23` 旧 `Env` 布局 obj 重链后直接段错误（`Env::last_plan_len` 偏移 0x30→0x40）。处置：刷新全部源文件 mtime 触发等价的干净重编后 `ctest` **77/77**（77 个测试可执行文件均为本源编译）。**CI 是干净构建，不受此坑影响** |
+| 教训 | 改共享头（`mapper_rust_exec.h` / `mapper_rust_bridge.h` / 生成头）后，本机必须做**全源重编**再跑 ctest；目标级构建只能用于单个测试编译错误的快速迭代 |
+
+---
+
+## 七、未做 / 后续
 
 | 项 | 留给谁 | 备注 |
 |---|---|---|
@@ -107,4 +118,5 @@
 
 | 轮次 | 日期 | 内容 |
 |---|---|---|
-| **r1** | **2026-12-27** | **P1-4 完成：op 9/10 实装 + op 22/23 新增 + CheatRam 扩 cell。** ① Rust：`OpKind::SetupPrgMapping=22` / `SetupChrMapping=23`；内存源常量 + 5 个带位域断言的 `PlanOp` 构造器；`p1_4_op_encodings_are_frozen` 锁打包；编号/连续性测试扩到 1..=23；build.rs 手写清单 +6 条 ⇒ mapper crate **207 → 208**；② C++：`Env`/`BridgeState` 加 `cells`/`cell_count` 并在 `create_context`/`make_env`/`release` 三处接线；`resolve_mem` 统一解析内存源；op 9/10 真实现（含 page/ram/源校验硬错）；op 13 扩到 cell + 偏移；op 22/23 新 case；6 条 `static_assert`；③ 新门禁 `mapper_op_p1_4_test`（37 断言）⇒ ctest **75 → 76**；④ 变异体 **9/9** 闭合；⑤ 验证：构建 EXIT=0 · ctest **76/76** · mapper crate **208/0** · f11qa **185+15 / 0** · license **680/58** · 四族指纹零漂移。**未迁板、未改 ABI 签名与布局、未改版本号。** |
+| **r1** | **2026-12-27** | **P1-4 完成：op 9/10 实装 + op 22/23 新增 + CheatRam 扩 cell。**
+| **r2** | **2026-12-27** | **CI #249 红 → 修 `mapper_p1_framework_test` 旧断言（D2 已推翻）。** 删去「kind 9/10 仍被拒绝」两条旧腿（正向覆盖在 `mapper_op_p1_4_test`），保留 unknown-kind 硬错腿；本机漏检根因 = 本地 ninja `#deps 0` 未跟踪头依赖（目标级构建留下 3 个旧 `Env` 布局测试 obj 崩溃 + 1 个旧断言二进制假绿）；全源重编后 `ctest` **77/77** 全绿。 | ① Rust：`OpKind::SetupPrgMapping=22` / `SetupChrMapping=23`；内存源常量 + 5 个带位域断言的 `PlanOp` 构造器；`p1_4_op_encodings_are_frozen` 锁打包；编号/连续性测试扩到 1..=23；build.rs 手写清单 +6 条 ⇒ mapper crate **207 → 208**；② C++：`Env`/`BridgeState` 加 `cells`/`cell_count` 并在 `create_context`/`make_env`/`release` 三处接线；`resolve_mem` 统一解析内存源；op 9/10 真实现（含 page/ram/源校验硬错）；op 13 扩到 cell + 偏移；op 22/23 新 case；6 条 `static_assert`；③ 新门禁 `mapper_op_p1_4_test`（37 断言）⇒ ctest **75 → 76**；④ 变异体 **9/9** 闭合；⑤ 验证：构建 EXIT=0 · ctest **76/76** · mapper crate **208/0** · f11qa **185+15 / 0** · license **680/58** · 四族指纹零漂移。**未迁板、未改 ABI 签名与布局、未改版本号。** |
