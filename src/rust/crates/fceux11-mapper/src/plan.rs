@@ -278,6 +278,20 @@ pub const HANDLER_MMC3_AA6023_WRAM_WRITE: u8 = 99;
 pub const HANDLER_MMC3_AA6023_WRITE: u8 = 100;
 pub const HANDLER_MMC3_AA6023_FLASH_WRITE: u8 = 101;
 
+// mapper 90 (P2-1): the 8 legacy write handlers, the 8+1 handler ids are a
+// contiguous frozen block; 110 is reserved (no legacy handler exists for it)
+// and 111 is M90TekRead.  Additive: ids 0..=101 never move.
+pub const HANDLER_M90_TEK_WRITE: u8 = 102;
+pub const HANDLER_M90_PRG_WRITE: u8 = 103;
+pub const HANDLER_M90_CHRLOW_WRITE: u8 = 104;
+pub const HANDLER_M90_CHRHI_WRITE: u8 = 105;
+pub const HANDLER_M90_NT_WRITE: u8 = 106;
+pub const HANDLER_M90_IRQ_WRITE: u8 = 107;
+pub const HANDLER_M90_MODE_WRITE: u8 = 108;
+pub const HANDLER_M90_DUMMY_WRITE: u8 = 109;
+pub const HANDLER_M90_RESERVED: u8 = 110;
+pub const HANDLER_M90_TEK_READ: u8 = 111;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -737,6 +751,60 @@ mod tests {
         assert_eq!(HANDLER_ANULL, 22, "ANull keeps its frozen id");
     }
 
+    /// P2-1: the mapper 90 handler ids are a frozen additive block
+    /// 102..=111 (110 reserved) with no collision against any earlier id.
+    #[test]
+    fn the_m90_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_M90_TEK_WRITE, 102);
+        assert_eq!(HANDLER_M90_PRG_WRITE, 103);
+        assert_eq!(HANDLER_M90_CHRLOW_WRITE, 104);
+        assert_eq!(HANDLER_M90_CHRHI_WRITE, 105);
+        assert_eq!(HANDLER_M90_NT_WRITE, 106);
+        assert_eq!(HANDLER_M90_IRQ_WRITE, 107);
+        assert_eq!(HANDLER_M90_MODE_WRITE, 108);
+        assert_eq!(HANDLER_M90_DUMMY_WRITE, 109);
+        assert_eq!(HANDLER_M90_RESERVED, 110);
+        assert_eq!(HANDLER_M90_TEK_READ, 111);
+        // Additive: the highest pre-M90 id stays 101.
+        assert_eq!(HANDLER_MMC3_AA6023_FLASH_WRITE, 101);
+        let mut ids = vec![
+            HANDLER_CART_BR,
+            HANDLER_LATCH_WRITE,
+            HANDLER_CART_BROB,
+            HANDLER_ANULL,
+            HANDLER_MMC3_AA6023_FLASH_WRITE,
+            HANDLER_M90_TEK_WRITE,
+            HANDLER_M90_PRG_WRITE,
+            HANDLER_M90_CHRLOW_WRITE,
+            HANDLER_M90_CHRHI_WRITE,
+            HANDLER_M90_NT_WRITE,
+            HANDLER_M90_IRQ_WRITE,
+            HANDLER_M90_MODE_WRITE,
+            HANDLER_M90_DUMMY_WRITE,
+            HANDLER_M90_RESERVED,
+            HANDLER_M90_TEK_READ,
+        ];
+        let n = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), n, "M90 handler ids must not collide");
+        for id in [
+            HANDLER_M90_TEK_WRITE,
+            HANDLER_M90_PRG_WRITE,
+            HANDLER_M90_CHRLOW_WRITE,
+            HANDLER_M90_CHRHI_WRITE,
+            HANDLER_M90_NT_WRITE,
+            HANDLER_M90_IRQ_WRITE,
+            HANDLER_M90_MODE_WRITE,
+            HANDLER_M90_DUMMY_WRITE,
+            HANDLER_M90_RESERVED,
+            HANDLER_M90_TEK_READ,
+        ] {
+            assert!(id >= 102, "M90 ids start after the frozen 101");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1029,6 +1097,16 @@ mod tests {
                 "FCEUX11_MAPPER_HANDLER_MMC3_AA6023_FLASH_WRITE",
                 HANDLER_MMC3_AA6023_FLASH_WRITE as u32,
             ),
+            ("FCEUX11_MAPPER_HANDLER_M90_TEK_WRITE", HANDLER_M90_TEK_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_PRG_WRITE", HANDLER_M90_PRG_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_CHRLOW_WRITE", HANDLER_M90_CHRLOW_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_CHRHI_WRITE", HANDLER_M90_CHRHI_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_NT_WRITE", HANDLER_M90_NT_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_IRQ_WRITE", HANDLER_M90_IRQ_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_MODE_WRITE", HANDLER_M90_MODE_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_DUMMY_WRITE", HANDLER_M90_DUMMY_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_RESERVED", HANDLER_M90_RESERVED as u32),
+            ("FCEUX11_MAPPER_HANDLER_M90_TEK_READ", HANDLER_M90_TEK_READ as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

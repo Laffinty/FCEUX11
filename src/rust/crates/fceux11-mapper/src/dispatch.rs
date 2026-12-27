@@ -13,6 +13,7 @@
 
 use crate::boards::addrlatch::AddrLatch;
 use crate::boards::latch::Latch;
+use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
 use crate::boards::nrom::Nrom;
 use crate::core::{MapperError, MapperSpec};
@@ -361,6 +362,70 @@ impl MapperBoard for Mmc3 {
     }
 }
 
+impl MapperBoard for M90 {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        M90::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        _bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        M90::write_into(self, addr, val, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        M90::resync_into(self, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        M90::reset_into(self, plan)
+    }
+
+    fn event(
+        &mut self,
+        kind: u32,
+        a: u32,
+        b: u32,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        M90::event_into(self, kind, a, b, plan)
+    }
+
+    fn tick(&mut self, cycles: u32) -> bool {
+        M90::tick(self, cycles)
+    }
+
+    fn state_len(&self) -> usize {
+        M90::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        M90::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(M90::state_cells_mut(self))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -393,6 +458,10 @@ fn create_mmc3(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(Mmc3::new(spec.mmc3())?))
 }
 
+fn create_m90(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(M90::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -414,6 +483,11 @@ pub const FAMILIES: &[Family] = &[
         name: "mmc3",
         owns: crate::boards::mmc3::owns_board,
         create: create_mmc3,
+    },
+    Family {
+        name: "m90",
+        owns: crate::boards::m90::owns_board,
+        create: create_m90,
     },
 ];
 
@@ -456,9 +530,9 @@ mod tests {
     }
 
     #[test]
-    fn the_table_registers_four_families_in_order() {
+    fn the_table_registers_five_families_in_order() {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
-        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3"]);
+        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90"]);
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
         assert!((FAMILIES[1].owns)(2));
@@ -469,6 +543,10 @@ mod tests {
         assert!((FAMILIES[3].owns)(165));
         assert!((FAMILIES[3].owns)(134));
         assert!(!(FAMILIES[3].owns)(58));
+        assert!((FAMILIES[4].owns)(90));
+        assert!(!(FAMILIES[4].owns)(58));
+        assert!(!(FAMILIES[4].owns)(209));
+        assert!(!(FAMILIES[4].owns)(211));
     }
 
     #[test]
@@ -479,6 +557,8 @@ mod tests {
         assert_eq!(latch.state_len(), crate::boards::latch::STATE_LEN);
         let addr = create_board(&spec(58)).unwrap();
         assert_eq!(addr.state_len(), crate::boards::addrlatch::STATE_LEN);
+        let m90 = create_board(&spec(90)).unwrap();
+        assert_eq!(m90.state_len(), crate::boards::m90::STATE_LEN);
     }
 
     #[test]

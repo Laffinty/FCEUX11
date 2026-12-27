@@ -424,6 +424,17 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper90_fingerprint_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # mapper 90 P2-1 — UNIF TEK90 shares Mapper90_Init and therefore the Rust
+    # backend.  A synthetic .unf container checks the load/power/read/write
+    # path end to end.
+    fceux11_add_test_executable(fceux11_mapper90_unif_test
+        f11qa/boards/mapper90_unif_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper90_unif_test
+             COMMAND fceux11_mapper90_unif_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test

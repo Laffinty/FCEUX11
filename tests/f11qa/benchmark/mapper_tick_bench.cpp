@@ -26,12 +26,21 @@
 
 namespace {
 
-MapperSpec nrom_spec() {
+MapperSpec board_spec(int board) {
     MapperSpec s;
     std::memset(&s, 0, sizeof(s));
-    s.board = 0;
-    s.prg_banks_16k = 2;
-    s.chr_banks_8k = 1;
+    if (board == 90) {
+        // P2-1: the first migrated CPU-tick board.  chr_kb feeds the Rust
+        // CHRmask1 computation (2 MiB -> 2047).
+        s.board = 90;
+        s.mapper_number = 90;
+        s.prg_banks_16k = 128;
+        s.chr_kb = 2048;
+    } else {
+        s.board = 0;
+        s.prg_banks_16k = 2;
+        s.chr_banks_8k = 1;
+    }
     return s;
 }
 
@@ -39,8 +48,10 @@ MapperSpec nrom_spec() {
 
 int main(int argc, char** argv) {
     const int iterations = (argc > 1) ? std::atoi(argv[1]) : 20000000;
+    // Optional second argument: board code (default 0 = NROM; 90 = mapper 90).
+    const int board = (argc > 2) ? std::atoi(argv[2]) : 0;
 
-    const MapperSpec spec = nrom_spec();
+    const MapperSpec spec = board_spec(board);
     MapperInit init;
     std::memset(&init, 0, sizeof(init));
     if (fceux11_mapper_create(&spec, &init) != 0) {
@@ -48,6 +59,17 @@ int main(int argc, char** argv) {
         return 1;
     }
     MapperCtx* ctx = init.ctx;
+
+    if (board == 90) {
+        // Put mapper 90 into the CPU-tick counting mode (IRQMode = 0x40:
+        // count up, 8-bit prescaler; IRQa = 0 from C002) so tick() runs the
+        // ClockCounter work on every call instead of the idle branch.
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        fceux11_mapper_write(ctx, 0xC001, 0x40, 0, &plan);
+        std::memset(&plan, 0, sizeof(plan));
+        fceux11_mapper_write(ctx, 0xC002, 0x00, 0, &plan);
+    }
 
     fceu11::mapper_bridge::BridgeState state;
     state.ctx = ctx;
@@ -75,6 +97,7 @@ int main(int argc, char** argv) {
     const double ns_b = std::chrono::duration<double, std::nano>(t2 - t1).count() / iterations;
 
     std::printf("=== mapper tick entry benchmark (P1-1) ===\n");
+    std::printf("board: %d\n", board);
     std::printf("iterations: %d\n", iterations);
     std::printf("raw fceux11_mapper_tick     : %.2f ns/call\n", ns_a);
     std::printf("bridge tick(state, cycles)  : %.2f ns/call\n", ns_b);

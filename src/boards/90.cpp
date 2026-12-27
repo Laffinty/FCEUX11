@@ -22,6 +22,7 @@
 #include "mapinc_bus.h"
 #include "../ppu.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.3
+#include "mapper_90_rust.h"        // P2-1: mapper 90 (and UNIF TEK90) rust bridge
 //#define DEBUG90
 
 // Mapper 090 is simpliest mapper hardware and have not extended nametable control and latched chr banks in 4k mode
@@ -472,15 +473,13 @@ static void M90Power(void)
 
 void Mapper90_Init(CartInfo *info)
 {
+  // P2-1: mapper 90 (and UNIF TEK90, which shares this entry) runs on the
+  // Rust backend.  Mapper 209 / 211 stay on the legacy implementation below
+  // and keep the shared statics.  Setting the two flags here is harmless and
+  // keeps the legacy globals unchanged if a 209/211 load follows in-process.
   is211=0;
   is209=0;
-  info->Reset=togglie;
-  info->Power=M90Power;
-  PPU_hook=M90PPU;
-  g_cpu.set_map_irq_hook(CPUWrap);
-  GameHBIRQHook2=SLWrap;
-  GameStateRestore=M90Restore;
-  AddExState(Tek_StateRegs, ~0, 0, 0);
+  fceu11::M90RustInit(info, 90);
 }
 
 void Mapper209_Init(CartInfo *info)

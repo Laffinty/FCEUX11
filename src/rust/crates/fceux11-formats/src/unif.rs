@@ -10,7 +10,7 @@
 //! the legacy C++ implementation.  This makes Rust the single owner of the
 //! name → {flags, board code} map; the C++ loader (`src/unif.cpp`) prefers
 //! the Rust code for a migrated board, and `mapper_unif_table_test` locks the
-//! Rust code equal to the registry number for all 63 migrated names (so the
+//! Rust code equal to the registry number for all 64 migrated names (so the
 //! loader's `mapper_number` is bit-identical to what the registry alone gave).
 //!
 //! The table is derived from the source tree by
@@ -37,9 +37,9 @@ pub const BMCFLAG_256KCHRR: i32 = 0x10;
 pub const UNIF_BOARD_LEGACY: i32 = -1;
 
 /// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
-/// baseline: 158 names = 63 Rust + 95 legacy; the number may only grow as
+/// baseline: 158 names = 64 Rust + 94 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 63;
+pub const UNIF_RUST_BOARD_COUNT: usize = 64;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -670,7 +670,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("TEK90"),
         flags: 0,
-        board_code: -1,
+        board_code: 90,
     },
     UnifBoardInfo {
         name: cstr!("TEROM"),
@@ -1351,9 +1351,9 @@ mod tests {
     // ------------------------------------------------------------------
 
     /// The Rust table is the complete 158-name set, every name is unique, and
-    /// the Rust-covered count matches the frozen baseline (63 Rust + 95
+    /// the Rust-covered count matches the frozen baseline (64 Rust + 94
     /// legacy).  A migration raises the count deliberately; nothing may shrink
-    /// it silently (the C++ gate `mapper_unif_table_test` pins the same 63).
+    /// it silently (the C++ gate `mapper_unif_table_test` pins the same 64).
     #[test]
     fn test_board_table_counts_and_coverage_are_frozen() {
         assert_eq!(UNIF_BOARDS.len(), 158, "the UNIF board table has 158 names");
@@ -1374,8 +1374,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 63);
-        assert_eq!(UNIF_BOARDS.len() - covered, 95);
+        assert_eq!(covered, 64);
+        assert_eq!(UNIF_BOARDS.len() - covered, 94);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
@@ -1406,7 +1406,8 @@ mod tests {
         // Legacy boards carry -1.
         assert_eq!(lookup_code("UNROM-512-8"), UNIF_BOARD_LEGACY);
         assert_eq!(lookup_code("VRC7"), UNIF_BOARD_LEGACY);
-        assert_eq!(lookup_code("TEK90"), UNIF_BOARD_LEGACY);
+        // mapper 90 P2-1: TEK90 shares Mapper90_Init and moved to Rust.
+        assert_eq!(lookup_code("TEK90"), 90);
     }
 
     /// Layout lock for the C++ struct (the generated header declares the

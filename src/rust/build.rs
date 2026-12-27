@@ -406,6 +406,17 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_AA6023_WRAM_WRITE 99\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_AA6023_WRITE 100\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_MMC3_AA6023_FLASH_WRITE 101\n");
+    // mapper 90 (P2-1): the 8 write handlers + reserved + M90TekRead.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_TEK_WRITE 102\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_PRG_WRITE 103\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_CHRLOW_WRITE 104\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_CHRHI_WRITE 105\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_NT_WRITE 106\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_IRQ_WRITE 107\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_MODE_WRITE 108\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_DUMMY_WRITE 109\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_RESERVED 110\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_M90_TEK_READ 111\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 6\n");
     // P1-d events and hook variant ids.
