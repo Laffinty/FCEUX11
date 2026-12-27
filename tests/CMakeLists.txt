@@ -325,6 +325,19 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_audio_entry_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # Mapper ABI rev 6 full-address event + second scanline hook slot (P1-3)
+    # -- EVENT_PPU_FULL / EVENT_SCANLINE2 accepted, no 0x1FFF mask on a
+    # full-address forward, HookHolder hb2 slot independent from hb.
+    fceux11_add_test_executable(fceux11_mapper_event_hook2_test
+        f11qa/boards/mapper_event_hook2_test.cpp
+        git_info_stub.cpp
+    )
+    target_compile_definitions(fceux11_mapper_event_hook2_test PRIVATE
+        FCEUX11_REPO_SRC_ROOT="${CMAKE_SOURCE_DIR}/src")
+    add_test(NAME mapper_event_hook2_test
+             COMMAND fceux11_mapper_event_hook2_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # MMC3 P2 pilot boards (4 / 165 / 134) — golden bodies, event channels,
     # topology registration and G12 process-cell sharing / second-load leak.
     fceux11_add_test_executable(fceux11_mapper_mmc3_p2_test

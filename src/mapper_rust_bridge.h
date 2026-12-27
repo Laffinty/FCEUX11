@@ -109,9 +109,13 @@ void register_cells(const MapperInit& init) noexcept;
 // the slot on close.
 struct HookHolder {
     void (*hb)(void) = nullptr;
+    void (*hb2)(void) = nullptr;   // P1-3: the second per-scanline slot (GameHBIRQHook2)
     void (*ppu)(uint32_t) = nullptr;
 
     void install_hb(void (*fn)(void)) noexcept;
+    // P1-3: the second per-scanline hook slot.  Only mapper 90's SLWrap uses
+    // GameHBIRQHook2; it is a separate slot and must not be merged into hb.
+    void install_hb2(void (*fn)(void)) noexcept;
     void install_ppu(void (*fn)(uint32_t)) noexcept;
     // Null every slot this holder installed and forget the pointers.
     void release() noexcept;

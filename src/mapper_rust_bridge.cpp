@@ -285,6 +285,11 @@ void HookHolder::install_hb(void (*fn)(void)) noexcept {
     GameHBIRQHook = fn;
 }
 
+void HookHolder::install_hb2(void (*fn)(void)) noexcept {
+    hb2 = fn;
+    GameHBIRQHook2 = fn;
+}
+
 void HookHolder::install_ppu(void (*fn)(uint32_t)) noexcept {
     ppu = fn;
     PPU_hook = fn;
@@ -294,6 +299,10 @@ void HookHolder::release() noexcept {
     if (hb) {
         GameHBIRQHook = nullptr;
         hb = nullptr;
+    }
+    if (hb2) {
+        GameHBIRQHook2 = nullptr;
+        hb2 = nullptr;
     }
     if (ppu) {
         PPU_hook = nullptr;

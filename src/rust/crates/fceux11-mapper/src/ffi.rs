@@ -425,8 +425,10 @@ pub unsafe extern "C" fn fceux11_mapper_reset(ctx: *mut MapperCtx, plan: *mut Pl
 /// Deliver a timer / PPU event into the mapper (MMC3 framework expansion
 /// P1-d, r3 = a).
 ///
-/// `kind` is one of the kinds in `crate::events` (1 = HBlank with `a` =
-/// scanline, `b` = scanline_ref; 2 = PpuChrRead with `a` = A & 0x1FFF).
+/// `kind` is one of the kinds in `crate::events`: 1 = HBlank (a = scanline,
+/// b = scanline_ref), 2 = PpuChrRead (a = A & 0x1FFF), 3 = PPU full address
+/// (a = A, unmasked -- rev 6, P1-3), 4 = second scanline hook slot (a =
+/// scanline, b = scanline_ref -- rev 6, P1-3).
 /// An unknown kind is a hard error (BadSpec), never an ignored event.
 /// Families with no timed behaviour return 0 with an empty plan.
 ///
@@ -1142,6 +1144,21 @@ mod tests {
             }
         }
         assert!(checked >= 6, "the six trait default audio implementations must exist");
+    }
+
+    #[test]
+    fn the_event_entry_passes_a_unmasked() {
+        // P1-3: EVENT_PPU_FULL carries the full PPU address.  The event entry
+        // must hand the a argument to the board unchanged -- a mask such as
+        // a & 0x1FFF here would silently hide the nametable domain (kind 2's
+        // contract, not kind 3's).
+        let src = include_str!("ffi.rs").replace("\r\n", "\n");
+        let start = src.find("pub unsafe extern \"C\" fn fceux11_mapper_event(").expect("event fn");
+        let open = src[start..].find("{").map(|i| start + i).unwrap();
+        let end = src[open..].find("\n}\n").map(|i| open + i).expect("event fn end");
+        let body = &src[open..end];
+        assert!(body.contains("board.event(kind, a, b, plan)"), "event body changed shape");
+        assert!(!body.contains("0x1FFF"), "the event entry must not mask the address");
     }
 
     // ---- NROM (board 0) ---------------------------------------------------
