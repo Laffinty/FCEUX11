@@ -83,12 +83,33 @@ static const RomTestCase tests[] = {
     // square wave, i.e. AC, so its golden genuinely depends on the
     // filter's arithmetic.
     { "fixtures/apu_square.nes",   "apusq", 60 },
+    // Audio-anchor pass: the legacy mapper_vrc6.nes / mapper_mmc5.nes are
+    // NOP sleds -> silent. mapper_vrc6_audio.nes / mapper_mmc5_audio.nes
+    // patch a 6502 program that drives the VRC6 pulse 1 ($9000-$9002) /
+    // MMC5 pulse 1 ($5000/$5002/$5003/$5015) registers with a periodic 50%
+    // square wave (AC content), so the VRC6 / MMC5 expansion-audio channels
+    // are actually captured instead of a silent DC.
+    { "fixtures/mapper_vrc6_audio.nes", "vrc6a", 60 },
+    { "fixtures/mapper_mmc5_audio.nes", "mmc5a", 60 },
 };
 
-// The three NOP-sled ROMs are silent by construction, so "the capture
-// must be non-silent" can only be asserted for the AC case. Applying it
-// to the silent ones would fail immediately and for no useful reason.
-static const char* NON_SILENT_CASE = "apusq";
+// The NOP-sled ROMs (nrom/mmc1/vrc6/mmc5) are silent by construction, so
+// "the capture must be non-silent" can only be asserted for the AC cases:
+// apusq (NROM APU square) plus vrc6a (VRC6 pulse 1) and mmc5a (MMC5 pulse 1).
+// Applying it to the silent ones would fail immediately and for no useful
+// reason.
+static const char* NON_SILENT_CASES[] = {
+    "apusq",
+    "vrc6a",
+    "mmc5a",
+};
+
+static bool isNonSilentCase(const char* name) {
+    for (size_t i = 0; i < sizeof(NON_SILENT_CASES) / sizeof(NON_SILENT_CASES[0]); ++i) {
+        if (std::strcmp(name, NON_SILENT_CASES[i]) == 0) return true;
+    }
+    return false;
+}
 
 static const int NUM_TESTS = sizeof(tests) / sizeof(tests[0]);
 
@@ -331,9 +352,9 @@ int main(int argc, char** argv)
         //
         // The assertion turns that silent degradation into a RED gate, so a
         // future fixture change that drops the signal cannot slip through
-        // unnoticed. It is asserted ONLY for the AC case (apu_square.nes):
-        // the other three ROMs are silent by construction.
-        if (std::strcmp(tc.name, NON_SILENT_CASE) == 0) {
+        // unnoticed. It is asserted ONLY for the AC cases (NON_SILENT_CASES:
+        // apusq, vrc6a, mmc5a); the NOP-sled ROMs are silent by construction.
+        if (isNonSilentCase(tc.name)) {
             size_t nonzero = 0;
             for (int32_t s : pcm32) {
                 if (s != 0) ++nonzero;

@@ -358,6 +358,100 @@ def generate_apu_square_rom():
     print(f"Generated {path} (NROM, AC square wave, {len(header) + len(prg)} bytes)")
 
 
+def generate_vrc6_audio_rom():
+    """Generate a mapper-24 (VRC6) ROM whose VRC6 pulse 1 emits a PERIODIC
+    SQUARE WAVE (AC content), so the VRC6 audio golden actually carries signal
+    instead of the NOP-sled silent DC.
+
+    Why this exists (same rationale as generate_apu_square_rom):
+    generate_ines_roms() writes a 0xEA NOP sled for every mapper, so the
+    legacy fixture mapper_vrc6.nes never writes a VRC6 audio register and
+    the VRC6 expansion channel never outputs anything (golden all zero).
+
+    The patched 6502 program (PRG offset 0, mapped at $8000 by VRC6Power):
+        LDA #$7F : STA $9000   ; pulse 1: mode 0 (square), duty 7 (50%), vol 15
+        LDA #$40 : STA $9001   ; timer low
+        LDA #$84 : STA $9002   ; enable (bit7), timer high = 4
+        JMP self
+
+    VRC6SW (src/boards/vrc6.cpp) masks A with 0xF003 and stores $9000-$9002
+    into vpsg1_[0..2]; do_sqv(0) outputs the square once vpsg1_[2] bit7 is set
+    and vpsg1_[0] bit7 is clear. Timer = (0x40 | (4 << 8)) + 1 = 0x441.
+
+    Reset vector at $FFFC/$FFFD = $8000 (PRG offset 0x3FFC/0x3FFD); mapper
+    24 power defaults (prg[0]=prg[1]=0) map $8000-$BFFF to PRG offset 0 and
+    $E000 to the second 8 KiB half of the 16 KiB PRG, so vector and code agree.
+    """
+    path = os.path.join(SCRIPT_DIR, "mapper_vrc6_audio.nes")
+    header = make_ines_header(24)  # VRC6
+
+    prg = bytearray([0xEA] * (PRG_SIZE * 16384))  # NOP sled, patched below
+    code = bytearray()
+    # LDA #imm (A9) / STA abs (8D lo hi)
+    code += bytes([0xA9, 0x7F, 0x8D, 0x00, 0x90])  # $9000 = 0x7F
+    code += bytes([0xA9, 0x40, 0x8D, 0x01, 0x90])  # $9001 = 0x40
+    code += bytes([0xA9, 0x84, 0x8D, 0x02, 0x90])  # $9002 = 0x84
+    loop_at = 0x8000 + len(code)
+    code += bytes([0x4C, loop_at & 0xFF, (loop_at >> 8) & 0xFF])  # JMP self
+    prg[0:len(code)] = code
+
+    # Reset vector at $FFFC.
+    prg[PRG_SIZE * 16384 - 4] = 0x00
+    prg[PRG_SIZE * 16384 - 3] = 0x80
+
+    with open(path, "wb") as f:
+        f.write(header)
+        f.write(prg)
+    print(f"Generated {path} (VRC6, AC square wave, {len(header) + len(prg)} bytes)")
+
+
+def generate_mmc5_audio_rom():
+    """Generate a mapper-5 (MMC5) ROM whose MMC5 pulse 1 emits a PERIODIC
+    SQUARE WAVE (AC content), replacing the NOP-sled silent capture.
+
+    The patched 6502 program lives at PRG offset 0x2000, NOT offset 0:
+    GenMMC5Power fills PRGBanks with 0xFF and MMC5PRG case 3 (mmc5psize=3)
+    then does setprg8(addr, 0x7F) for every 8 KiB window; on a 16 KiB PRG
+    bank 0x7F masks to bank 1, so $8000-$FFFF all map to offset 0x2000.
+
+    Program:
+        LDA #$8F : STA $5000   ; pulse 1: duty 2 (50%), volume 15
+        LDA #$40 : STA $5002   ; timer low
+        LDA #$84 : STA $5003   ; timer high (bits 0-2 = 4), running |= 1
+        LDA #$03 : STA $5015   ; enable mask for pulse 1 (and 2)
+        JMP self
+
+    Mapper5_SW (src/boards/mmc5.cpp) decodes A & 0x1F: $5000 -> env[0],
+    $5002 -> wl[0] low, $5003 -> wl[0] bits 8-10 + running, $5015 ->
+    running &= V + enable. Do5SQ outputs when wl+1 >= 8 and running & 1, so
+    the $5015 write MUST come after $5003 (else it would clear running).
+    Timer = (0x40 | (4 << 8)) + 1 = 0x441.
+
+    Reset vector at $FFFC/$FFFD = $8000 (PRG offset 0x3FFC/0x3FFD).
+    """
+    path = os.path.join(SCRIPT_DIR, "mapper_mmc5_audio.nes")
+    header = make_ines_header(5)  # MMC5
+
+    prg = bytearray([0xEA] * (PRG_SIZE * 16384))  # NOP sled, patched below
+    code = bytearray()
+    code += bytes([0xA9, 0x8F, 0x8D, 0x00, 0x50])  # $5000 = 0x8F
+    code += bytes([0xA9, 0x40, 0x8D, 0x02, 0x50])  # $5002 = 0x40
+    code += bytes([0xA9, 0x84, 0x8D, 0x03, 0x50])  # $5003 = 0x84
+    code += bytes([0xA9, 0x03, 0x8D, 0x15, 0x50])  # $5015 = 0x03
+    loop_at = 0x8000 + len(code)
+    code += bytes([0x4C, loop_at & 0xFF, (loop_at >> 8) & 0xFF])  # JMP self
+    prg[0x2000:0x2000 + len(code)] = code
+
+    # Reset vector at $FFFC.
+    prg[PRG_SIZE * 16384 - 4] = 0x00
+    prg[PRG_SIZE * 16384 - 3] = 0x80
+
+    with open(path, "wb") as f:
+        f.write(header)
+        f.write(prg)
+    print(f"Generated {path} (MMC5, AC square wave, {len(header) + len(prg)} bytes)")
+
+
 def generate_non_power2_prg_rom():
     """A ROM whose PRG size is not a power of two (GitHub issue #12).
 
@@ -391,6 +485,8 @@ def main():
     generate_fds()
     generate_nsf()
     generate_apu_square_rom()
+    generate_vrc6_audio_rom()
+    generate_mmc5_audio_rom()
     generate_non_power2_prg_rom()
     print("\nAll fixtures generated.")
 
