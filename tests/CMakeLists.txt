@@ -313,6 +313,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_tick_entry_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # Mapper ABI rev 6 expansion-audio entries (P1-2) -- the six entries are
+    # wired: a quiet board returns 0 and leaves the buffer untouched, a null
+    # context / null buffer is a hard error, and the thin C++ adapter
+    # (RustExpansionAudio) forwards to them.
+    fceux11_add_test_executable(fceux11_mapper_audio_entry_test
+        f11qa/boards/mapper_audio_entry_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_audio_entry_test
+             COMMAND fceux11_mapper_audio_entry_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # MMC3 P2 pilot boards (4 / 165 / 134) — golden bodies, event channels,
     # topology registration and G12 process-cell sharing / second-load leak.
     fceux11_add_test_executable(fceux11_mapper_mmc3_p2_test

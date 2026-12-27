@@ -33,6 +33,7 @@
 
 #include "rust/fceux11_rust.h"
 #include "mapper_rust_exec.h"
+#include "expansion_audio.h"    // ExpansionAudio (rev 6 audio adapter)
 
 struct CartInfo;
 
@@ -126,6 +127,39 @@ struct HookHolder {
 //   negative                                       -> hard error, caller decides
 // A bridge with no live context returns 0 (nothing to tick).
 int tick(BridgeState& s, uint32_t cycles) noexcept;
+
+// Thin C++ adapter for the six rev-6 expansion-audio entries (P1-2).  It
+// implements the engine's ExpansionAudio surface by forwarding to the Rust
+// entries with the engine's own frame buffers (the symbol names below are
+// spelled without a call parenthesis on purpose: the rev-6 call-site guard
+// scans the C++ tree for calls to these entries).
+//
+//   fill(count)      -> fceux11_mapper_audio_fill    args: ctx, end, Wave
+//   hi_fill()        -> fceux11_mapper_audio_hi_fill args: ctx, end, WaveHi
+//   neo_fill(w, c)   -> fceux11_mapper_audio_neo_fill args: ctx, c, w
+//   hi_sync(ts)      -> fceux11_mapper_audio_hi_sync args: ctx, ts
+//   region_changed() -> fceux11_mapper_audio_region_changed args: ctx
+//   kill()           -> fceux11_mapper_audio_kill    args: ctx
+//
+// end = (SOUNDTS << 16) / soundtsinc -- the frame's sample-end position the
+// legacy chips compute from the globals themselves.  The Rust board cannot
+// read globals, so the adapter computes it and passes it as count.  The
+// legacy fill(count) argument (the 4-bit sub-sample residual) is ignored:
+// the Rust board gets end instead.  With no live context every method is a
+// no-op.
+class RustExpansionAudio final : public ExpansionAudio {
+public:
+    explicit RustExpansionAudio(BridgeState& s) noexcept : s_(s) {}
+    void fill(int32_t count) override;
+    void hi_fill() override;
+    void hi_sync(int32_t ts) override;
+    void region_changed() override;
+    void kill() override;
+    void neo_fill(int32_t* wave, int32_t count) override;
+
+private:
+    BridgeState& s_;
+};
 
 // Execute the IRQ decision of one tick result (invariant 1: Rust decides,
 // C++ executes).  Exposed so the P1-1 test can drive the asserting leg before

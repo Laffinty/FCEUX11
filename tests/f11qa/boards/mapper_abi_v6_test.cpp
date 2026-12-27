@@ -177,41 +177,33 @@ int main() {
     // sentinel -- so the positive path lives in mapper_tick_entry_test.
     check(fceux11_mapper_tick(ctx, 1) < 0,
           "the wired tick entry rejects a null context");
-    check(fceux11_mapper_audio_fill(ctx, 4, buf) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
-          "the LQ audio entry reports 'not wired' until P1-2");
-    check(fceux11_mapper_audio_neo_fill(ctx, 4, buf) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
-          "the neo audio entry reports 'not wired' until P1-2");
-    check(fceux11_mapper_audio_hi_fill(ctx, 4, buf) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
-          "the HQ audio entry reports 'not wired' until P1-2");
-    check(fceux11_mapper_audio_hi_sync(ctx, 0) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
-          "the HQ resync entry reports 'not wired' until P1-2");
-    check(fceux11_mapper_audio_region_changed(ctx) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
-          "the region-change entry reports 'not wired' until P1-2");
-    check(fceux11_mapper_audio_kill(ctx) == FCEUX11_MAPPER_ABI_REV6_NOT_WIRED,
-          "the kill entry reports 'not wired' until P1-2");
+    // P1-2 wired the six audio entries.  A null context is still a hard
+    // error (the NullPointer code happens to be -1, the same number as the
+    // not-wired sentinel), so the positive path lives in
+    // mapper_audio_entry_test.
+    check(fceux11_mapper_audio_fill(ctx, 4, buf) < 0, "audio_fill rejects a null context");
+    check(fceux11_mapper_audio_neo_fill(ctx, 4, buf) < 0, "audio_neo_fill rejects a null context");
+    check(fceux11_mapper_audio_hi_fill(ctx, 4, buf) < 0, "audio_hi_fill rejects a null context");
+    check(fceux11_mapper_audio_hi_sync(ctx, 0) < 0, "audio_hi_sync rejects a null context");
+    check(fceux11_mapper_audio_region_changed(ctx) < 0, "audio_region_changed rejects a null context");
+    check(fceux11_mapper_audio_kill(ctx) < 0, "audio_kill rejects a null context");
 
     // --- the unwired entries must not write into the caller's buffer ----
     check(buf[0] == 7 && buf[1] == 7 && buf[2] == 7 && buf[3] == 7,
           "the unwired audio entries do not touch the caller's buffer");
 
-    // --- call-site allowlist (G-R5, evolved in P1-1) ----------------------
+    // --- call-site allowlist (G-R5, evolved in P1-1 and P1-2) -------------
     // P1-0: no C++ file calls a rev-6 entry point yet.  P1-1 wired the CPU
-    // tick, so it is now called from exactly one place -- the shared bridge
-    // trampoline in mapper_rust_bridge.cpp.  The six audio entries stay
-    // unwired (P1-2) and must have no C++ call site at all.
+    // tick and P1-2 wired the six audio entries, so every rev-6 entry now has
+    // exactly one C++ call site -- the shared bridge in mapper_rust_bridge.cpp.
     const std::filesystem::path src_root(FCEUX11_REPO_SRC_ROOT);
     for (const char* symbol : kRev6Symbols) {
         const std::vector<std::string> sites = call_sites(src_root, symbol);
-        if (std::string(symbol) == "fceux11_mapper_tick") {
-            check(sites.size() == 1,
-                  "the wired tick entry is called from exactly one C++ place");
-            if (sites.size() == 1) {
-                check(sites[0].find("mapper_rust_bridge.cpp") != std::string::npos,
-                      "the tick call site is the shared bridge trampoline");
-            }
-        } else {
-            check(sites.empty(),
-                  "no C++ file calls an unwired rev-6 entry point yet (P1-2 wires audio)");
+        check(sites.size() == 1,
+              "each wired rev-6 entry is called from exactly one C++ place");
+        if (sites.size() == 1) {
+            check(sites[0].find("mapper_rust_bridge.cpp") != std::string::npos,
+                  "the rev-6 call site is the shared bridge");
         }
         for (const std::string& s : sites) {
             std::printf("      %s -> %s\n", symbol, s.c_str());

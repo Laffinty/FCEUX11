@@ -658,110 +658,179 @@ pub unsafe extern "C" fn fceux11_mapper_tick(ctx: *mut MapperCtx, cycles: u32) -
     }
 }
 
-/// **Rev 6** — expansion audio, low-quality mix path.
+/// Build the caller's output slice for the rev-6 audio entries.
 ///
-/// Rust owns the chip state and the synthesis; it only **writes** into the
-/// caller's buffer (`count` mono `i32` slots in the engine's `Wave` domain)
-/// and never calls back into C++ (guard G14).  The C++ side adds the buffer
-/// into the engine's mix buffer.
-///
-/// Mirrors `EXPSOUND::Fill` / `ExpansionAudio::fill`.
-///
-/// Wired in P1-2.
+/// A null out with a non-zero count is a hard error; count == 0 is a no-op
+/// even with a null buffer.
 ///
 /// # Safety
-/// `ctx` must be a live context or null; `out` must point to `count`
-/// writable `i32` slots or be null.
+/// When out is non-null it must point to count writable i32 slots.
+unsafe fn audio_out<'a>(count: u32, out: *mut i32) -> Option<&'a mut [i32]> {
+    if count == 0 {
+        return Some(&mut []);
+    }
+    if out.is_null() {
+        return None;
+    }
+    // SAFETY: the caller guarantees count writable slots behind out.
+    Some(unsafe { std::slice::from_raw_parts_mut(out, count as usize) })
+}
+
+/// **Rev 6** -- expansion audio, low-quality mix path.
+///
+/// Wired in P1-2: the board decides (trait audio_fill), C++ executes.
+/// The count argument is the frame's sample-end position end (the legacy
+/// (SOUNDTS << 16) / soundtsinc value); out is the engine's Wave buffer,
+/// so an LQ board writes out[v >> 4] for v in [its cursor, end).
+///
+/// Mirrors EXPSOUND::Fill / ExpansionAudio::fill.
+///
+/// # Safety
+/// ctx must be a live context or null; out must point to count writable
+/// i32 slots or be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fceux11_mapper_audio_fill(
     ctx: *mut MapperCtx,
     count: u32,
     out: *mut i32,
 ) -> i32 {
-    let _ = (ctx, count, out);
-    ABI_REV6_NOT_WIRED
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    let Some(buf) = (unsafe { audio_out(count, out) }) else {
+        return MapperError::NullPointer.code();
+    };
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.audio_fill(buf);
+            0
+        }
+        Err(e) => e.code(),
+    }
 }
 
-/// **Rev 6** — expansion audio, VRC7-style LQ path.
+/// **Rev 6** -- expansion audio, VRC7-style LQ path.
 ///
-/// Mirrors `EXPSOUND::NeoFill` / `ExpansionAudio::neo_fill`.
-///
-/// Wired in P1-2.
+/// Wired in P1-2.  Mirrors EXPSOUND::NeoFill / ExpansionAudio::neo_fill.
 ///
 /// # Safety
-/// Same contract as [`fceux11_mapper_audio_fill`].
+/// Same contract as fceux11_mapper_audio_fill.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fceux11_mapper_audio_neo_fill(
     ctx: *mut MapperCtx,
     count: u32,
     out: *mut i32,
 ) -> i32 {
-    let _ = (ctx, count, out);
-    ABI_REV6_NOT_WIRED
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    let Some(buf) = (unsafe { audio_out(count, out) }) else {
+        return MapperError::NullPointer.code();
+    };
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.audio_neo_fill(buf);
+            0
+        }
+        Err(e) => e.code(),
+    }
 }
 
-/// **Rev 6** — expansion audio, high-quality mix path.
+/// **Rev 6** -- expansion audio, high-quality mix path.
 ///
-/// Mirrors `EXPSOUND::HiFill` / `ExpansionAudio::hi_fill`.  `out` holds
-/// `count` mono `i32` slots in the engine's `WaveHi` domain.
-///
-/// Wired in P1-2.
+/// Wired in P1-2.  Mirrors EXPSOUND::HiFill / ExpansionAudio::hi_fill.
+/// out holds count mono i32 slots in the engine's WaveHi domain; count is
+/// the frame's sample-end position end.
 ///
 /// # Safety
-/// Same contract as [`fceux11_mapper_audio_fill`].
+/// Same contract as fceux11_mapper_audio_fill.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fceux11_mapper_audio_hi_fill(
     ctx: *mut MapperCtx,
     count: u32,
     out: *mut i32,
 ) -> i32 {
-    let _ = (ctx, count, out);
-    ABI_REV6_NOT_WIRED
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    let Some(buf) = (unsafe { audio_out(count, out) }) else {
+        return MapperError::NullPointer.code();
+    };
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.audio_hi_fill(buf);
+            0
+        }
+        Err(e) => e.code(),
+    }
 }
 
-/// **Rev 6** — expansion audio, HQ resync after the filter.
+/// **Rev 6** -- expansion audio, HQ resync after the filter.
 ///
-/// Mirrors `EXPSOUND::HiSync` / `ExpansionAudio::hi_sync`; `ts` is the
-/// engine's timestamp passed to the legacy hook.
-///
-/// Wired in P1-2.
+/// Wired in P1-2.  Mirrors EXPSOUND::HiSync / ExpansionAudio::hi_sync; ts
+/// is the engine's timestamp passed to the legacy hook.
 ///
 /// # Safety
-/// `ctx` must be a live context or null.
+/// ctx must be a live context or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fceux11_mapper_audio_hi_sync(ctx: *mut MapperCtx, ts: i32) -> i32 {
-    let _ = (ctx, ts);
-    ABI_REV6_NOT_WIRED
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.audio_hi_sync(ts);
+            0
+        }
+        Err(e) => e.code(),
+    }
 }
 
-/// **Rev 6** — expansion audio, region / sample-rate change.
+/// **Rev 6** -- expansion audio, region / sample-rate change.
 ///
-/// Mirrors `EXPSOUND::RChange` / `ExpansionAudio::region_changed`.
-///
-/// Wired in P1-2.
+/// Wired in P1-2.  Mirrors EXPSOUND::RChange / ExpansionAudio::region_changed.
 ///
 /// # Safety
-/// `ctx` must be a live context or null.
+/// ctx must be a live context or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fceux11_mapper_audio_region_changed(ctx: *mut MapperCtx) -> i32 {
-    let _ = ctx;
-    ABI_REV6_NOT_WIRED
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.audio_region_changed();
+            0
+        }
+        Err(e) => e.code(),
+    }
 }
 
-/// **Rev 6** — expansion audio, cleanup (e.g. the VRC7 OPLL's `OPLL_free`).
+/// **Rev 6** -- expansion audio, cleanup (e.g. the VRC7 OPLL's OPLL_free).
 ///
-/// Mirrors `EXPSOUND::Kill` / `ExpansionAudio::kill`.
-///
-/// Wired in P1-2.
+/// Wired in P1-2.  Mirrors EXPSOUND::Kill / ExpansionAudio::kill.
 ///
 /// # Safety
-/// `ctx` must be a live context or null.
+/// ctx must be a live context or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fceux11_mapper_audio_kill(ctx: *mut MapperCtx) -> i32 {
-    let _ = ctx;
-    ABI_REV6_NOT_WIRED
+    if ctx.is_null() {
+        return MapperError::NullPointer.code();
+    }
+    let ctx = unsafe { &mut *ctx };
+    match ctx.board_mut() {
+        Ok(board) => {
+            board.audio_kill();
+            0
+        }
+        Err(e) => e.code(),
+    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,50 +907,46 @@ mod tests {
     }
 
     #[test]
-    fn the_rev6_entry_points_are_declared_but_not_wired() {
-        // P1-1 wired the CPU tick entry; the six audio entries are still
-        // waiting for P1-2 and must report "not wired" until then.
-        // (The wired tick is covered by the_tick_entry_is_wired_... below.)
+    fn the_rev6_entries_are_wired_and_reject_a_null_context() {
+        // P1-1 wired the CPU tick; P1-2 wired the six audio entries.  Every
+        // rev-6 entry now answers with a result for a live context, and a
+        // null context is always a hard error -- never a silent success.
         let ctx = std::ptr::null_mut::<MapperCtx>();
         let mut buf = [0i32; 4];
         let out = buf.as_mut_ptr();
-        // A null context is an error for the wired entry -- never success.
         assert!(unsafe { fceux11_mapper_tick(ctx, 1) } < 0);
-        assert_eq!(
-            unsafe { fceux11_mapper_audio_fill(ctx, 4, out) },
-            ABI_REV6_NOT_WIRED
-        );
-        assert_eq!(
-            unsafe { fceux11_mapper_audio_neo_fill(ctx, 4, out) },
-            ABI_REV6_NOT_WIRED
-        );
-        assert_eq!(
-            unsafe { fceux11_mapper_audio_hi_fill(ctx, 4, out) },
-            ABI_REV6_NOT_WIRED
-        );
-        assert_eq!(
-            unsafe { fceux11_mapper_audio_hi_sync(ctx, 0) },
-            ABI_REV6_NOT_WIRED
-        );
-        assert_eq!(
-            unsafe { fceux11_mapper_audio_region_changed(ctx) },
-            ABI_REV6_NOT_WIRED
-        );
-        assert_eq!(unsafe { fceux11_mapper_audio_kill(ctx) }, ABI_REV6_NOT_WIRED);
+        assert!(unsafe { fceux11_mapper_audio_fill(ctx, 4, out) } < 0);
+        assert!(unsafe { fceux11_mapper_audio_neo_fill(ctx, 4, out) } < 0);
+        assert!(unsafe { fceux11_mapper_audio_hi_fill(ctx, 4, out) } < 0);
+        assert!(unsafe { fceux11_mapper_audio_hi_sync(ctx, 0) } < 0);
+        assert!(unsafe { fceux11_mapper_audio_region_changed(ctx) } < 0);
+        assert!(unsafe { fceux11_mapper_audio_kill(ctx) } < 0);
     }
 
     #[test]
     fn the_rev6_audio_entry_points_do_not_touch_the_output_buffer() {
-        // "Rust only writes into the caller's buffer" (G14) — before the
-        // entries are wired they must not write at all.
+        // Guard G14: Rust only writes into the caller's buffer.  A board with
+        // no audio logic (the trait default) must leave the buffer untouched.
+        let s = nrom_spec();
+        let mut init = MapperInit::default();
+        assert_eq!(unsafe { fceux11_mapper_create(&s, &mut init) }, 0);
+        let ctx = init.ctx;
         let mut buf = [7i32; 4];
         let out = buf.as_mut_ptr();
-        unsafe {
-            fceux11_mapper_audio_fill(std::ptr::null_mut(), 4, out);
-            fceux11_mapper_audio_neo_fill(std::ptr::null_mut(), 4, out);
-            fceux11_mapper_audio_hi_fill(std::ptr::null_mut(), 4, out);
-        }
+        assert_eq!(unsafe { fceux11_mapper_audio_fill(ctx, 4, out) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_neo_fill(ctx, 4, out) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_hi_fill(ctx, 4, out) }, 0);
         assert_eq!(buf, [7i32; 4]);
+        // A null buffer with a non-zero count is a hard error; count == 0 is
+        // a no-op even with a null buffer.
+        assert!(unsafe { fceux11_mapper_audio_fill(ctx, 4, std::ptr::null_mut()) } < 0);
+        assert!(unsafe { fceux11_mapper_audio_neo_fill(ctx, 4, std::ptr::null_mut()) } < 0);
+        assert!(unsafe { fceux11_mapper_audio_hi_fill(ctx, 4, std::ptr::null_mut()) } < 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_fill(ctx, 0, std::ptr::null_mut()) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_hi_sync(ctx, 0) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_region_changed(ctx) }, 0);
+        assert_eq!(unsafe { fceux11_mapper_audio_kill(ctx) }, 0);
+        unsafe { fceux11_mapper_close(ctx) };
     }
 
     #[test]
@@ -1013,6 +1078,70 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn audio_impls_stay_one_way_and_pure() {
+        // Guard G14: the audio entries may only write into the caller's
+        // buffer -- no callback into C++, no plan.  The trait gives the audio
+        // methods no callback and no plan parameter; this scan keeps future
+        // board implementations honest.
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, out);
+                    } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let names = [
+            "fn audio_fill(",
+            "fn audio_neo_fill(",
+            "fn audio_hi_fill(",
+            "fn audio_hi_sync(",
+            "fn audio_region_changed(",
+            "fn audio_kill(",
+        ];
+        let mut checked = 0usize;
+        for file in &files {
+            let src = std::fs::read_to_string(file).unwrap_or_default();
+            for name in names {
+                let mut from = 0usize;
+                while let Some(i) = src[from..].find(name) {
+                    let at = from + i;
+                    let open = match src[at..].find('{') {
+                        Some(x) => at + x,
+                        None => break,
+                    };
+                    let close = src[open..].find('}').map(|x| open + x).unwrap_or(src.len() - 1);
+                    let body: String = src[open..close]
+                        .lines()
+                        .map(|l| l.split("//").next().unwrap_or(""))
+                        .collect::<Vec<_>>()
+                        .join("
+");
+                    for bad in ["extern", "fceu11", "callback", "plan", "Plan"] {
+                        assert!(
+                            !body.contains(bad),
+                            "G14: the audio implementation touches {} in {}: {}",
+                            bad,
+                            file.display(),
+                            body
+                        );
+                    }
+                    checked += 1;
+                    from = close + 1;
+                }
+            }
+        }
+        assert!(checked >= 6, "the six trait default audio implementations must exist");
     }
 
     // ---- NROM (board 0) ---------------------------------------------------

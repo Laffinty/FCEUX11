@@ -89,6 +89,31 @@ pub trait MapperBoard {
         false
     }
 
+    /// Expansion audio (ABI rev 6, P1-2).  The six entries mirror the
+    /// EXPSOUND / ExpansionAudio surface 1:1.  Rust owns the chip state and
+    /// the synthesis and only writes into the caller's buffer (guard G14):
+    /// no callback, no plan, no allocation.
+    ///
+    /// The slice length is the frame's sample-end position (the legacy
+    /// (SOUNDTS << 16) / soundtsinc value).  An LQ board writes out[v >> 4]
+    /// for v in [its cursor, end); an HQ board writes out[v].
+    fn audio_fill(&mut self, _out: &mut [i32]) {}
+
+    /// VRC7-style LQ path (EXPSOUND::NeoFill / ExpansionAudio::neo_fill).
+    fn audio_neo_fill(&mut self, _out: &mut [i32]) {}
+
+    /// High-quality mix path (EXPSOUND::HiFill / ExpansionAudio::hi_fill).
+    fn audio_hi_fill(&mut self, _out: &mut [i32]) {}
+
+    /// HQ resync after the filter (EXPSOUND::HiSync / hi_sync).
+    fn audio_hi_sync(&mut self, _ts: i32) {}
+
+    /// Region / sample-rate change (EXPSOUND::RChange / region_changed).
+    fn audio_region_changed(&mut self) {}
+
+    /// Cleanup (EXPSOUND::Kill / kill).
+    fn audio_kill(&mut self) {}
+
     /// Length of the mapper-state snapshot body in bytes.
     fn state_len(&self) -> usize;
 

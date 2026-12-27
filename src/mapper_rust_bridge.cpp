@@ -27,6 +27,8 @@
 #include "boards/mapinc_bus.h"    // types, cart.h, fceu.h, state.h, cheat.h
 #include "ppu.h"                  // PPU_hook / GameHBIRQHook
 #include "x6502.h"                // X6502_IRQBegin, FCEU_IQEXT (rev 6 tick)
+#include "sound.h"                // Wave / WaveHi / SOUNDTS / soundtsinc (rev 6 audio)
+#include "cpu.h"                  // g_cpu (SOUNDTS macro)
 
 namespace fceu11 {
 namespace mapper_bridge {
@@ -304,6 +306,60 @@ void apply_tick_result(int rc) noexcept {
     if (rc > 0 && (rc & FCEUX11_MAPPER_TICK_RESULT_IRQ_EXTERNAL)) {
         X6502_IRQBegin(FCEU_IQEXT);
     }
+}
+
+// Rev 6 expansion-audio adapter (P1-2).  Rust decides and synthesises; C++
+// only hands it the engine's frame buffers and the numeric frame end.
+namespace {
+uint32_t engine_audio_end() noexcept {
+    const uint32_t inc = soundtsinc;
+    if (inc == 0u) {
+        return 0u;
+    }
+    return static_cast<uint32_t>((static_cast<uint32_t>(SOUNDTS) << 16) / inc);
+}
+}  // namespace
+
+void RustExpansionAudio::fill(int32_t /*count*/) {
+    if (!s_.ctx) {
+        return;
+    }
+    (void)fceux11_mapper_audio_fill(s_.ctx, engine_audio_end(), Wave);
+}
+
+void RustExpansionAudio::hi_fill() {
+    if (!s_.ctx) {
+        return;
+    }
+    (void)fceux11_mapper_audio_hi_fill(s_.ctx, engine_audio_end(), WaveHi);
+}
+
+void RustExpansionAudio::hi_sync(int32_t ts) {
+    if (!s_.ctx) {
+        return;
+    }
+    (void)fceux11_mapper_audio_hi_sync(s_.ctx, ts);
+}
+
+void RustExpansionAudio::region_changed() {
+    if (!s_.ctx) {
+        return;
+    }
+    (void)fceux11_mapper_audio_region_changed(s_.ctx);
+}
+
+void RustExpansionAudio::kill() {
+    if (!s_.ctx) {
+        return;
+    }
+    (void)fceux11_mapper_audio_kill(s_.ctx);
+}
+
+void RustExpansionAudio::neo_fill(int32_t* wave, int32_t count) {
+    if (!s_.ctx) {
+        return;
+    }
+    (void)fceux11_mapper_audio_neo_fill(s_.ctx, count > 0 ? static_cast<uint32_t>(count) : 0u, wave);
 }
 
 int tick(BridgeState& s, uint32_t cycles) noexcept {
