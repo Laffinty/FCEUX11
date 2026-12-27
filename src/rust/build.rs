@@ -290,6 +290,15 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_OP_SETPRG4R 19\n");
     output.push_str("#define FCEUX11_MAPPER_OP_IRQ_BEGIN 20\n");
     output.push_str("#define FCEUX11_MAPPER_OP_IRQ_END 21\n");
+    // P1-4: the two chip-buffer setup ops and the memory-source ids that
+    // ops 10 / 13 / 22 / 23 share.  Watched by the mapper crate's
+    // the_mapper_constants_reach_the_generated_header test.
+    output.push_str("#define FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING 22\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING 23\n");
+    output.push_str("#define FCEUX11_MAPPER_MEM_WRAM 0\n");
+    output.push_str("#define FCEUX11_MAPPER_MEM_CELL_BASE 1\n");
+    output.push_str("#define FCEUX11_MAPPER_MEM_CHR0 254\n");
+    output.push_str("#define FCEUX11_MAPPER_MEM_NTARAM 255\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BR 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_CART_BW 0\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_LATCH_WRITE 1\n");

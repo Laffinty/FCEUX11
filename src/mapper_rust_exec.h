@@ -64,8 +64,15 @@ struct Env {
     // "mapper latch rust", ...
     const char* tag = "";
 
-    // The WRAM buffer the CheatRam op hands to FCEU_CheatAddRAM.
+    // The WRAM buffer the CheatRam op hands to FCEU_CheatAddRAM and the
+    // memory source id 0 (MEM_WRAM) resolves to.
     uint8_t* wram = nullptr;
+
+    // The per-context state-cell table (P1-4).  Memory source id 1+k resolves
+    // to cell k's bytes; the buffer-taking ops (10 / 13 / 22 / 23) refuse an
+    // id the table does not cover.  Null / 0 when the family reports none.
+    const MapperCell* cells = nullptr;
+    uint32_t cell_count = 0;
 
     // Handlers this family adds beyond id 0.  A null table means "id 0 only",
     // which is exactly what mapper 0 wants.

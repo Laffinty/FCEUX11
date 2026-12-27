@@ -16,17 +16,20 @@
  */
 // mapper_rust_exec.cpp — the single plan executor (see the header for why).
 //
-// The op table this file implements is `plan.rs`'s: 13 kinds, numbered 1..13,
-// frozen.  Kinds 9 and 10 exist in the table but are not implementable in one
-// op (they need c/d or a memory pointer), so they are refused rather than
-// approximated.  A family that needs a new capability adds an op kind there
-// and a case here — never a private fork of this switch.
+// The op table this file implements is `plan.rs`'s: 23 kinds, numbered 1..23,
+// frozen.  Kinds 9 and 10 used to be refused ("c/d or a memory pointer are
+// not representable"); P1-4 packs the four mirror pages into `a` and names a
+// memory buffer by source id + offset, so both are applied now, together with
+// the two new chip-buffer setup kinds (22 / 23) and the cell-aware CheatRam
+// (13).  A family that needs a new capability adds an op kind there and a
+// case here — never a private fork of this switch.
 
 #include "mapper_rust_exec.h"
 
 #include <cstdlib>   // std::getenv, for the test probe
 
 #include "boards/mapinc_bus.h"   // setprg*/setchr*/setmirror, CartBR/CartBW, FCEU_CheatAddRAM
+#include "ppu_class.h"             // NTARAM (memory source 255, op 10)
 #include "x6502.h"                // X6502_IRQBegin / X6502_IRQEnd (op kinds 20 / 21)
 
 namespace fceu11 {
@@ -62,6 +65,19 @@ static_assert(FCEUX11_MAPPER_OP_SETCHR4R == 18, "op kind 18 must stay SETCHR4R")
 static_assert(FCEUX11_MAPPER_OP_SETPRG4R == 19, "op kind 19 must stay SETPRG4R");
 static_assert(FCEUX11_MAPPER_OP_IRQ_BEGIN == 20, "op kind 20 must stay IRQ_BEGIN");
 static_assert(FCEUX11_MAPPER_OP_IRQ_END == 21, "op kind 21 must stay IRQ_END");
+// P1-4: the two chip-buffer setup kinds and the memory-source ids shared by
+// ops 10 / 13 / 22 / 23.  Additive: no existing kind is renumbered.
+static_assert(FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING == 22,
+              "op kind 22 must stay SETUP_PRG_MAPPING");
+static_assert(FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING == 23,
+              "op kind 23 must stay SETUP_CHR_MAPPING");
+static_assert(FCEUX11_MAPPER_MEM_WRAM == 0, "memory source 0 must stay WRAM");
+static_assert(FCEUX11_MAPPER_MEM_CELL_BASE == 1,
+              "memory source ids 1..=24 must stay the state cells");
+static_assert(FCEUX11_MAPPER_MEM_CHR0 == 254,
+              "memory source 254 must stay CHR chip 0");
+static_assert(FCEUX11_MAPPER_MEM_NTARAM == 255,
+              "memory source 255 must stay NTARAM");
 static_assert(FCEUX11_MAPPER_HANDLER_ANULL == 22, "handler id 22 must stay ANull");
 static_assert(FCEUX11_MAPPER_MAX_PLAN_OPS == 32,
               "P1-a Q3=a: MAX_PLAN_OPS must be 32 (16 -> 32)");
@@ -215,6 +231,38 @@ writefunc find_write(const Env& env, uint8_t id) noexcept {
     return nullptr;
 }
 
+// P1-4: resolve a memory-source id to a buffer pointer.  Null means the id is
+// unknown, names a cell the context does not own, or names an engine buffer
+// while `allow_engine` is false -- the caller turns that into a hard error.
+//
+//   0        the context WRAM
+//   1..=24   state cell `id - 1` (only ids the cell table actually covers)
+//   254      CHR chip 0's current buffer      (op 10 only)
+//   255      the engine's NTARAM              (op 10 only)
+uint8_t* resolve_mem(const Env& env, uint8_t source, bool allow_engine) noexcept {
+    if (source == FCEUX11_MAPPER_MEM_WRAM) {
+        return env.wram;
+    }
+    if (source >= FCEUX11_MAPPER_MEM_CELL_BASE &&
+        source < FCEUX11_MAPPER_MEM_CHR0) {
+        const uint32_t idx =
+            static_cast<uint32_t>(source - FCEUX11_MAPPER_MEM_CELL_BASE);
+        if (!env.cells || idx >= env.cell_count) return nullptr;
+        const MapperCell& cell = env.cells[idx];
+        if (!cell.ptr || cell.len == 0) return nullptr;
+        return cell.ptr;
+    }
+    if (allow_engine) {
+        if (source == FCEUX11_MAPPER_MEM_CHR0) {
+            return fceu11::g_bus.chr_ptr()[0];
+        }
+        if (source == FCEUX11_MAPPER_MEM_NTARAM) {
+            return &NTARAM[0];
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 bool init_failed() noexcept { return g_init_failed; }
@@ -265,14 +313,33 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
         case FCEUX11_MAPPER_OP_SETMIRROR:
             setmirror(op.a);
             return true;
-        // c/d are not representable in one op yet.
+        // P1-4: setmirrorw(a, b, c, d) -- one page index per byte of op.a.
         case FCEUX11_MAPPER_OP_SETMIRRORW:
-            FCEU_PrintError("%s: SETMIRRORW is not implemented", env.tag);
-            return false;
-        // The memory pointer is not representable in one op.
-        case FCEUX11_MAPPER_OP_SETNTAMEM:
-            FCEU_PrintError("%s: SETNTAMEM is not implemented", env.tag);
-            return false;
+            setmirrorw(op.a & 0xFFu, (op.a >> 8) & 0xFFu,
+                       (op.a >> 16) & 0xFFu, (op.a >> 24) & 0xFFu);
+            return true;
+        // P1-4: setntamem(source + offset, ram, page).  aux = memory source,
+        // a = offset, b = page | ram << 8.  An unknown source, an out-of-range
+        // cell, a page outside 0..=3 or a ram flag other than 0 / 1 is refused
+        // -- never clamped, because a clamped nametable page is a wrong
+        // picture with no error.
+        case FCEUX11_MAPPER_OP_SETNTAMEM: {
+            const uint32_t page = op.b & 0xFFu;
+            const uint32_t ram = (op.b >> 8) & 0xFFu;
+            if ((op.b >> 16) != 0 || page > 3u || ram > 1u) {
+                FCEU_PrintError("%s: SETNTAMEM bad page/ram field %u", env.tag,
+                                static_cast<unsigned>(op.b));
+                return false;
+            }
+            uint8_t* base = resolve_mem(env, op.aux, true);
+            if (!base) {
+                FCEU_PrintError("%s: SETNTAMEM unknown or empty memory source %u",
+                                env.tag, static_cast<unsigned>(op.aux));
+                return false;
+            }
+            setntamem(base + op.a, static_cast<int>(ram), page);
+            return true;
+        }
         case FCEUX11_MAPPER_OP_INSTALL_READ: {
             // Handler id 22 is the engine's open-bus reader (legacy
             // `SetReadHandler(range, nullptr)` resolves to `ANull`). It is an
@@ -305,9 +372,21 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
             SetWriteHandler(static_cast<int32>(op.a), static_cast<int32>(op.b), fn);
             return true;
         }
-        case FCEUX11_MAPPER_OP_CHEAT_RAM:  // a = pages, b = addr
-            FCEU_CheatAddRAM(static_cast<int>(op.a), op.b, env.wram);
+        // P1-4: aux = memory source (0 = WRAM, 1+k = cell k), a = pages |
+        // offset << 8, b = addr.  aux == 0 / offset == 0 is the pre-P1-4
+        // encoding, so existing boards emit the same bytes.
+        case FCEUX11_MAPPER_OP_CHEAT_RAM: {
+            uint8_t* base = resolve_mem(env, op.aux, false);
+            if (!base) {
+                FCEU_PrintError("%s: CHEAT_RAM unknown or empty memory source %u",
+                                env.tag, static_cast<unsigned>(op.aux));
+                return false;
+            }
+            const uint32_t pages = op.a & 0xFFu;
+            const uint32_t offset = op.a >> 8;
+            FCEU_CheatAddRAM(static_cast<int>(pages), op.b, base + offset);
             return true;
+        }
         // P3-0 前置 A: the 8 KiB CHR window of a named chip. There is no
         // address argument — the window is fixed at $0000-$1FFF.
         case FCEUX11_MAPPER_OP_SETCHR8R:  // aux = chip, b = bank
@@ -343,6 +422,43 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
         case FCEUX11_MAPPER_OP_IRQ_END:  // aux = IRQ source mask
             X6502_IRQEnd(static_cast<int>(op.aux));
             return true;
+        // ---- P1-4: chip buffers over Rust-owned memory (kinds 22 / 23) ----
+        // aux = chip, a = memory source (wram or a cell), b = size | ram << 31.
+        // The engine buffers (254 / 255) are refused: pointing a PRG / CHR
+        // chip at a buffer an op does not own is not a mapping a board can
+        // mean.
+        case FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING: {
+            if (op.a > 0xFFu) {
+                FCEU_PrintError("%s: SETUP_PRG_MAPPING bad source %u", env.tag,
+                                static_cast<unsigned>(op.a));
+                return false;
+            }
+            uint8_t* p = resolve_mem(env, static_cast<uint8_t>(op.a), false);
+            if (!p) {
+                FCEU_PrintError("%s: SETUP_PRG_MAPPING unknown or empty memory source %u",
+                                env.tag, static_cast<unsigned>(op.a));
+                return false;
+            }
+            SetupCartPRGMapping(op.aux, p, op.b & 0x7FFFFFFFu,
+                                static_cast<int>((op.b >> 31) & 1u));
+            return true;
+        }
+        case FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING: {
+            if (op.a > 0xFFu) {
+                FCEU_PrintError("%s: SETUP_CHR_MAPPING bad source %u", env.tag,
+                                static_cast<unsigned>(op.a));
+                return false;
+            }
+            uint8_t* p = resolve_mem(env, static_cast<uint8_t>(op.a), false);
+            if (!p) {
+                FCEU_PrintError("%s: SETUP_CHR_MAPPING unknown or empty memory source %u",
+                                env.tag, static_cast<unsigned>(op.a));
+                return false;
+            }
+            SetupCartCHRMapping(op.aux, p, op.b & 0x7FFFFFFFu,
+                                static_cast<int>((op.b >> 31) & 1u));
+            return true;
+        }
         default:
             FCEU_PrintError("%s: unknown plan op kind %u", env.tag,
                             static_cast<unsigned>(op.kind));

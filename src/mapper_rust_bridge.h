@@ -50,6 +50,11 @@ struct BridgeState {
     uint8_t* latche = nullptr;
     uint32_t latche_len = 0;
     uint8_t* dipswitch = nullptr;
+    // P1-4: the context's state-cell table, so make_env can hand it to the
+    // executor (memory source ids 1+k name cell k).  Borrowed from the
+    // context; cleared by release().
+    const MapperCell* cells = nullptr;
+    uint32_t cell_count = 0;
     bool bus_conflict = false;
     // Diagnostics read by mapper_last_plan_len() / mapper_last_plan_errors().
     // Deliberately not cleared by release(), matching the legacy statics.

@@ -338,6 +338,18 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_event_hook2_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # Mapper op kinds 9 / 10 / 13 / 22 / 23 (P1-4) -- SetMirrorW and SetNtaMem
+    # are applied instead of refused, CheatRam reaches a cell with an offset,
+    # and the two chip-buffer setup kinds map WRAM / cells onto chips; the
+    # bridge forwards the context's cell table into the executor Env.
+    fceux11_add_test_executable(fceux11_mapper_op_p1_4_test
+        f11qa/boards/mapper_op_p1_4_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_op_p1_4_test
+             COMMAND fceux11_mapper_op_p1_4_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # MMC3 P2 pilot boards (4 / 165 / 134) — golden bodies, event channels,
     # topology registration and G12 process-cell sharing / second-load leak.
     fceux11_add_test_executable(fceux11_mapper_mmc3_p2_test

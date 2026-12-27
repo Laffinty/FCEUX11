@@ -105,6 +105,8 @@ void release(BridgeState& s) noexcept {
     s.latche = nullptr;
     s.latche_len = 0;
     s.dipswitch = nullptr;
+    s.cells = nullptr;
+    s.cell_count = 0;
     s.bus_conflict = false;
 }
 
@@ -129,6 +131,10 @@ bool create_context(BridgeState& s, const MapperSpec& spec, const char* log_name
     s.latche = out_init->latche_ptr;
     s.latche_len = out_init->latche_len;
     s.dipswitch = out_init->dipswitch_ptr;
+    // P1-4: borrow the cell table so the executor can resolve memory source
+    // ids 1+k (the table lives in the context for the context's lifetime).
+    s.cells = out_init->cells;
+    s.cell_count = out_init->cell_count;
     s.bus_conflict = out_init->bus_conflict != 0;
     return true;
 }
@@ -140,6 +146,8 @@ mapper_exec::Env make_env(BridgeState& s, const char* tag,
     mapper_exec::Env env;
     env.tag = tag;
     env.wram = s.wram;
+    env.cells = s.cells;
+    env.cell_count = s.cell_count;
     env.reads = reads;
     env.n_reads = n_reads;
     env.writes = writes;

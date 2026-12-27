@@ -37,15 +37,30 @@ pub enum OpKind {
     SetChr8 = 7,
     /// `setmirror(a)`
     SetMirror = 8,
-    /// `setmirrorw(a, b, c, d)` — c/d are not representable in one op yet.
+    /// `setmirrorw(a, b, c, d)` — the four page indices packed one per byte
+    /// in argument order: `v0 | v1 << 8 | v2 << 16 | v3 << 24`.
+    ///
+    /// Wired by P1-4 (the executor refused this kind until then; see the P1-4
+    /// delivery note for the explicit override of the earlier "keep refusing"
+    /// ruling). Use [`PlanOp::set_mirror_w`] to pack it.
     SetMirrorW = 9,
-    /// `setntamem(a /*addr*/, b /*ram*/)`
+    /// `setntamem(pointer, ram, page)` — the memory to map is a
+    /// [memory source](MEM_WRAM): `aux` selects the source (wram / cell /
+    /// CHR chip 0 / NTARAM), `a` is the byte offset inside it and `b` is
+    /// `page | ram << 8` (page 0..=3). Use [`PlanOp::set_nta_mem`].
+    ///
+    /// Wired by P1-4 (see [`OpKind::SetMirrorW`]).
     SetNtaMem = 10,
     /// `SetReadHandler(a /*start*/, b /*end*/, handler(aux))`
     InstallRead = 11,
     /// `SetWriteHandler(a /*start*/, b /*end*/, handler(aux))`
     InstallWrite = 12,
-    /// `FCEU_CheatAddRAM(a /*pages*/, b /*addr*/)`
+    /// `FCEU_CheatAddRAM(a /*pages*/, b /*addr*/)` — since P1-4 `aux`
+    /// is a [memory source](MEM_WRAM) (0 = the context WRAM, 1+k = cell k)
+    /// and the high 24 bits of `a` carry a byte offset inside that buffer:
+    /// `a = pages | offset << 8`. `aux == 0, offset == 0` is the pre-P1-4
+    /// encoding, so every existing board emits byte-identical ops. Use
+    /// [`PlanOp::cheat_ram`].
     CheatRam = 13,
     /// `setchr8r(aux /*chip*/, b /*bank*/)` — the 8 KiB CHR window of a chip
     /// other than the default, with no address argument.
@@ -81,6 +96,21 @@ pub enum OpKind {
     IrqBegin = 20,
     /// `X6502_IRQEnd(aux)`
     IrqEnd = 21,
+    /// `SetupCartPRGMapping(chip, pointer, size, ram)` — (re)register a PRG
+    /// chip over a buffer Rust owns (the context WRAM or a state cell).
+    ///
+    /// Added by P1-4 (G7: runtime chip / buffer allocation had no op). Legacy
+    /// boards allocate their banked WRAM / Flash with `FCEU_gmalloc` and map
+    /// it with `SetupCartPRGMapping(0x10, buf, size, 1)`; in Rust the buffer
+    /// is the context WRAM or a `StateCells` cell, and this op points a chip
+    /// at it. `aux` = chip, `a` = [memory source](MEM_WRAM) (wram or a
+    /// cell only), `b` = `size | ram << 31`. Use
+    /// [`PlanOp::setup_prg_mapping`].
+    SetupPrgMapping = 22,
+    /// `SetupCartCHRMapping(chip, pointer, size, ram)` — the CHR counterpart
+    /// of [`OpKind::SetupPrgMapping`] (same field packing). Use
+    /// [`PlanOp::setup_chr_mapping`].
+    SetupChrMapping = 23,
 }
 
 /// Handler id for the shared C++ `CartBR` read handler.
@@ -248,6 +278,53 @@ pub const HANDLER_MMC3_AA6023_WRAM_WRITE: u8 = 99;
 pub const HANDLER_MMC3_AA6023_WRITE: u8 = 100;
 pub const HANDLER_MMC3_AA6023_FLASH_WRITE: u8 = 101;
 
+/// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
+///
+/// # Memory sources (P1-4)
+///
+/// The buffer-taking ops (10 `SetNtaMem`, 13 `CheatRam`, 22
+/// `SetupPrgMapping`, 23 `SetupChrMapping`) carry a one-byte source id in
+/// `aux` (op 22/23: in `a`) that the C++ executor resolves to a pointer:
+///
+/// | id | buffer | ops |
+/// |---|---|---|
+/// | 0 | context WRAM | 10, 13, 22, 23 |
+/// | 1..=24 | per-context state cell `id - 1` | 10, 13, 22, 23 |
+/// | 254 | CHR chip 0's current buffer | 10 |
+/// | 255 | the engine's NTARAM (2 KiB) | 10 |
+///
+/// Any other id, an id naming a cell the context does not own, or an engine
+/// buffer in an op that does not accept it is a hard error in the executor
+/// (never a silent skip). This is how P1-4 replaces the old "keep refusing"
+/// ruling on kinds 9 and 10 and closes the G7/G8 gaps without changing the
+/// `PlanOp` layout.
+pub const MEM_WRAM: u8 = 0;
+/// First state-cell source id: cell `index` is `MEM_CELL_BASE + index`.
+pub const MEM_CELL_BASE: u8 = 1;
+/// Engine source: CHR chip 0's current buffer (`g_bus.chr_ptr()[0]`).
+pub const MEM_CHR0: u8 = 254;
+/// Engine source: the PPU's NTARAM (2 KiB).
+pub const MEM_NTARAM: u8 = 255;
+
+/// The memory source id naming state cell `index`.
+///
+/// Panics at compile time when the index is outside `0..MAX_CELLS`, which is
+/// the same bound the executor checks: an out-of-range cell is a hard error,
+/// never a pointer into a neighbour.
+pub const fn mem_cell(index: u8) -> u8 {
+    assert!(
+        (index as usize) < crate::state_cells::MAX_CELLS,
+        "state cell index out of range"
+    );
+    MEM_CELL_BASE + index
+}
+
+/// Pack a chip size and the `ram` flag into op 22/23's `b`.
+const fn pack_chip_size(size: u32, ram: bool) -> u32 {
+    assert!(size < 0x8000_0000, "chip size must fit in 31 bits");
+    size | ((ram as u32) << 31)
+}
+
 /// One effect. `a` / `b` / `aux` meaning depends on [`OpKind::kind`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -268,6 +345,64 @@ impl PlanOp {
             a,
             b,
         }
+    }
+
+    /// Op kind 9: `setmirrorw(v0, v1, v2, v3)` — one page index per byte of
+    /// `a`, in argument order.
+    pub const fn set_mirror_w(v0: u32, v1: u32, v2: u32, v3: u32) -> Self {
+        assert!(
+            v0 < 256 && v1 < 256 && v2 < 256 && v3 < 256,
+            "set_mirror_w pages are bytes"
+        );
+        Self::new(
+            OpKind::SetMirrorW,
+            0,
+            v0 | (v1 << 8) | (v2 << 16) | (v3 << 24),
+            0,
+        )
+    }
+
+    /// Op kind 10: `setntamem(source + offset, ram, page)`.
+    ///
+    /// `aux` = memory source, `a` = byte offset, `b` = `page | ram << 8`.
+    pub const fn set_nta_mem(source: u8, offset: u32, ram: bool, page: u32) -> Self {
+        assert!(page < 4, "SetNtaMem page must be 0..=3");
+        Self::new(
+            OpKind::SetNtaMem,
+            source,
+            offset,
+            page | ((ram as u32) << 8),
+        )
+    }
+
+    /// Op kind 13: `FCEU_CheatAddRAM(pages, addr, source + offset)`.
+    ///
+    /// `aux` = memory source (0 = WRAM, 1+k = cell k), `a = pages | offset << 8`,
+    /// `b` = addr. `offset == 0, aux == 0` is the pre-P1-4 encoding.
+    pub const fn cheat_ram(source: u8, offset: u32, pages: u32, addr: u32) -> Self {
+        assert!(offset <= 0x00FF_FFFF, "CheatRam offset must fit in 24 bits");
+        assert!(pages < 256, "CheatRam pages must fit in 8 bits");
+        Self::new(OpKind::CheatRam, source, pages | (offset << 8), addr)
+    }
+
+    /// Op kind 22: `SetupCartPRGMapping(chip, source, size, ram)`.
+    pub const fn setup_prg_mapping(chip: u8, source: u8, size: u32, ram: bool) -> Self {
+        Self::new(
+            OpKind::SetupPrgMapping,
+            chip,
+            source as u32,
+            pack_chip_size(size, ram),
+        )
+    }
+
+    /// Op kind 23: `SetupCartCHRMapping(chip, source, size, ram)`.
+    pub const fn setup_chr_mapping(chip: u8, source: u8, size: u32, ram: bool) -> Self {
+        Self::new(
+            OpKind::SetupChrMapping,
+            chip,
+            source as u32,
+            pack_chip_size(size, ram),
+        )
     }
 }
 
@@ -401,6 +536,68 @@ mod tests {
         assert_eq!(OpKind::SetPrg4r as u8, 19);
         assert_eq!(OpKind::IrqBegin as u8, 20);
         assert_eq!(OpKind::IrqEnd as u8, 21);
+        // P1-4: kinds 22..=23 (the two chip-buffer setup ops).
+        assert_eq!(OpKind::SetupPrgMapping as u8, 22);
+        assert_eq!(OpKind::SetupChrMapping as u8, 23);
+    }
+
+    /// P1-4: the field packing of the five ops the framework could not express
+    /// before (9 / 10 / 13 offset / 22 / 23) and the memory-source ids.
+    ///
+    /// The C++ executor unpacks exactly these bits, so the packing is the
+    /// contract: a constructor change that silently moves a bit would turn a
+    /// board's mapping into a different one with no compile error.
+    #[test]
+    fn p1_4_op_encodings_are_frozen() {
+        // Memory source ids.
+        assert_eq!(MEM_WRAM, 0);
+        assert_eq!(MEM_CELL_BASE, 1);
+        assert_eq!(MEM_CHR0, 254);
+        assert_eq!(MEM_NTARAM, 255);
+        assert_eq!(mem_cell(0), 1);
+        assert_eq!(mem_cell(23), 24);
+        assert_eq!(mem_cell(23) as usize, crate::state_cells::MAX_CELLS);
+        // 254 / 255 collide with no cell id.
+        assert!(mem_cell(crate::state_cells::MAX_CELLS as u8 - 1) < MEM_CHR0);
+
+        // Op 9: four page bytes, low to high, in argument order.
+        let m = PlanOp::set_mirror_w(0x12, 0x34, 0x56, 0x78);
+        assert_eq!(m.kind, OpKind::SetMirrorW as u8);
+        assert_eq!(m.aux, 0);
+        assert_eq!(m.a, 0x7856_3412);
+        assert_eq!(m.b, 0);
+
+        // Op 10: aux = source, a = offset, b = page | ram << 8.
+        let n = PlanOp::set_nta_mem(MEM_CHR0, 0x0000_0ABC, false, 2);
+        assert_eq!(n.kind, OpKind::SetNtaMem as u8);
+        assert_eq!(n.aux, MEM_CHR0);
+        assert_eq!(n.a, 0xABC);
+        assert_eq!(n.b, 2);
+        let n = PlanOp::set_nta_mem(MEM_NTARAM, 0x400, true, 3);
+        assert_eq!(n.b, 3 | (1 << 8));
+
+        // Op 13: a = pages | offset << 8, b = addr; offset 0 is the old shape.
+        let c = PlanOp::cheat_ram(MEM_WRAM, 0, 8, 0x6000);
+        assert_eq!(c.kind, OpKind::CheatRam as u8);
+        assert_eq!(c.aux, 0);
+        assert_eq!(c.a, 8);
+        assert_eq!(c.b, 0x6000);
+        let c = PlanOp::cheat_ram(mem_cell(2), 0x1234, 1, 0x5C00);
+        assert_eq!(c.aux, 3);
+        assert_eq!(c.a, 1 | (0x1234 << 8));
+        assert_eq!(c.b, 0x5C00);
+
+        // Op 22 / 23: aux = chip, a = source, b = size | ram << 31.
+        let p = PlanOp::setup_prg_mapping(0x10, mem_cell(0), 512 * 1024, true);
+        assert_eq!(p.kind, OpKind::SetupPrgMapping as u8);
+        assert_eq!(p.aux, 0x10);
+        assert_eq!(p.a, 1);
+        assert_eq!(p.b, (512 * 1024) | 0x8000_0000);
+        let q = PlanOp::setup_chr_mapping(0x11, MEM_WRAM, 0x2000, false);
+        assert_eq!(q.kind, OpKind::SetupChrMapping as u8);
+        assert_eq!(q.aux, 0x11);
+        assert_eq!(q.a, 0);
+        assert_eq!(q.b, 0x2000);
     }
 
     /// The kinds must be exactly 1..=N with no gaps and no duplicates.
@@ -432,10 +629,12 @@ mod tests {
             OpKind::SetPrg4r,
             OpKind::IrqBegin,
             OpKind::IrqEnd,
+            OpKind::SetupPrgMapping,
+            OpKind::SetupChrMapping,
         ];
         let mut seen: Vec<u8> = all.iter().map(|k| *k as u8).collect();
         seen.sort_unstable();
-        assert_eq!(seen, (1u8..=21).collect::<Vec<u8>>());
+        assert_eq!(seen, (1u8..=23).collect::<Vec<u8>>());
     }
 
     /// `MAX_PLAN_OPS` headroom (MMC3 framework expansion P1-a, Q3 = a).
@@ -578,6 +777,19 @@ mod tests {
             ("FCEUX11_MAPPER_OP_SETPRG4R", OpKind::SetPrg4r as u32),
             ("FCEUX11_MAPPER_OP_IRQ_BEGIN", OpKind::IrqBegin as u32),
             ("FCEUX11_MAPPER_OP_IRQ_END", OpKind::IrqEnd as u32),
+            // P1-4: the two chip-buffer setup kinds and the memory sources.
+            (
+                "FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING",
+                OpKind::SetupPrgMapping as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING",
+                OpKind::SetupChrMapping as u32,
+            ),
+            ("FCEUX11_MAPPER_MEM_WRAM", MEM_WRAM as u32),
+            ("FCEUX11_MAPPER_MEM_CELL_BASE", MEM_CELL_BASE as u32),
+            ("FCEUX11_MAPPER_MEM_CHR0", MEM_CHR0 as u32),
+            ("FCEUX11_MAPPER_MEM_NTARAM", MEM_NTARAM as u32),
             ("FCEUX11_MAPPER_HANDLER_CART_BR", HANDLER_CART_BR as u32),
             ("FCEUX11_MAPPER_HANDLER_CART_BW", HANDLER_CART_BW as u32),
             (
