@@ -446,6 +446,20 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper90_fingerprint_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # F15 P3 batch 1 — the behavioural fingerprint of boards 33 / 48 / 91 /
+    # 116 captured from the legacy implementation before the migration
+    # (tests/fixtures/golden_f15_fingerprint.txt).  Each board runs in its own
+    # child process (the test binary re-executes itself with --child).  The
+    # probe header is a listed dependency so a probe edit rebuilds the target.
+    fceux11_add_test_executable(fceux11_mapper_f15_test
+        f11qa/boards/mapper_f15_test.cpp
+        f11qa/boards/mapper_f15_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_f15_test
+             COMMAND fceux11_mapper_f15_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # mapper 90 P2-1 — UNIF TEK90 shares Mapper90_Init and therefore the Rust
     # backend.  A synthetic .unf container checks the load/power/read/write
     # path end to end.
