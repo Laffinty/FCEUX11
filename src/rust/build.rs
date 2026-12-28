@@ -458,6 +458,9 @@ fn merge_headers(
     // P3 batch 1 F47 (mapper 168): frozen additive handler ids 143..=144.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F47_M168_WRITE 143\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F47_M168_DUMMY 144\n");
+    // P3 batch 1 F48: mapper 188 (karaoke) handlers, globally pre-allocated.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F48_M188_WRITE 145\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F48_M188_EXTDEV_READ 146\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

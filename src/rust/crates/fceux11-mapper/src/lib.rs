@@ -205,6 +205,7 @@ mod tests {
                 "src/mapper_f05_rust.cpp".to_string(),
                 "src/mapper_f15_rust.cpp".to_string(),
                 "src/mapper_f47_rust.cpp".to_string(),
+                "src/mapper_f48_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
                 "src/mapper_mmc3_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
@@ -708,6 +709,7 @@ mod tests {
             "src/mapper_vrc6_rust.cpp",
             "src/mapper_f01_rust.cpp",
             "src/mapper_f47_rust.cpp",
+            "src/mapper_f48_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -1034,5 +1036,73 @@ mod tests {
         assert!(bridge.contains("F15RustInit"));
         assert!(bridge.contains("install_hb"));
         assert!(bridge.contains("HANDLER_F15_M33_WRITE"));
+    /// P3 batch 1 (F48): mapper 188 (karaoke) is Rust-backed.
+    ///
+    /// karaoke.cpp must be a trampoline + registration only: Mapper188_Init
+    /// forwards to F48RustInit(info, 188) and the legacy statics/functions
+    /// (latche, Sync, M188Write, ExtDev, Power, StateRestore, AddExState) are
+    /// gone.  The bridge must keep the ROM_size hand-off, the ExtDev read
+    /// thunk returning 3 and the LATC cell registration.
+    #[test]
+    fn mapper188_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/karaoke.cpp"));
+        let init = legacy
+            .find("void Mapper188_Init(CartInfo *info)")
+            .expect("Mapper188_Init must still exist in karaoke.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F48RustInit(info, 188)"),
+            "Mapper188_Init must be an F48RustInit(info, 188) trampoline: {body}"
+        );
+        for forbidden in [
+            "latche", "M188Write", "ExtDev", "Sync", "StateRestore", "AddExState",
+            "GameStateRestore", "info->Power",
+        ] {
+            assert!(
+                !body.contains(forbidden),
+                "Mapper188_Init must not touch the legacy path (`{forbidden}`): {body}"
+            );
+        }
+        for needle in [
+            "static uint8 latche",
+            "static void Sync",
+            "static DECLFW(M188Write)",
+            "static DECLFR(ExtDev)",
+            "static void Power",
+            "static void StateRestore",
+            "extern uint32 ROM_size",
+        ] {
+            assert!(
+                !legacy.contains(needle),
+                "karaoke.cpp still defines the legacy piece `{needle}`"
+            );
+        }
+        // The registration and factory stay untouched.
+        assert!(legacy.contains("MapperEntry{188, \"\", &Mapper188_Init"));
+        assert!(legacy.contains("Mapper188Cart"));
+        let bridge = read_code_lines("src/mapper_f48_rust.cpp");
+        for needle in [
+            "spec.prg_banks_16k = ROM_size;",
+            "F48RustInit",
+            "F48RustPower",
+            "F48RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_F48_M188_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F48_M188_EXTDEV_READ",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_f48_rust.cpp must contain `{needle}`"
+            );
+        }
+        assert!(
+            bridge.contains("return 3;"),
+            "the ExtDev read thunk must return 3"
+        );
     }
 }
