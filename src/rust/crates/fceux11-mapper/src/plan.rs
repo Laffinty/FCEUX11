@@ -308,6 +308,14 @@ pub const HANDLER_M90_TEK_READ: u8 = 111;
 /// `$6000-$FFFF` reads stay `CartBR` (id 0).
 pub const HANDLER_VRC6_WRITE: u8 = 112;
 
+/// Handler id for mapper 188 (F48) `$8000-$FFFF` write — legacy `M188Write`
+/// (`latche = V; Sync()`), P3 batch 1.  Globally pre-allocated ids 145 / 146;
+/// the 113..=144 gap belongs to the other batch-1 families.
+pub const HANDLER_F48_M188_WRITE: u8 = 145;
+/// Handler id for mapper 188 (F48) `$6000-$7FFF` read — legacy `ExtDev`
+/// (always returns 3; implemented as a C++ thunk in mapper_f48_rust.cpp).
+pub const HANDLER_F48_M188_EXTDEV_READ: u8 = 146;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1168,6 +1176,14 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_VRC6_WRITE",
                 HANDLER_VRC6_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_F48_M188_WRITE",
+                HANDLER_F48_M188_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_F48_M188_EXTDEV_READ",
+                HANDLER_F48_M188_EXTDEV_READ as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

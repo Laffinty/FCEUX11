@@ -5,6 +5,7 @@
 //! [`crate::ffi`] is the only thing that hands these to C++.
 
 pub mod addrlatch;
+pub mod f48;
 pub mod latch;
 pub mod m90;
 pub mod mmc3;

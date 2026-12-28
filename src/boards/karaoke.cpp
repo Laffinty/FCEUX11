@@ -20,47 +20,10 @@
 
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-extern uint32 ROM_size;
-static uint8 latche;
-
-static void Sync(void) {
-	if (latche) {
-		if (latche & 0x10)
-			setprg16(0x8000, (latche & 7));
-		else
-			setprg16(0x8000, (latche & 7) | 8);
-	} else
-		setprg16(0x8000, 7 + (ROM_size >> 4));
-}
-
-static DECLFW(M188Write) {
-	latche = V;
-	Sync();
-}
-
-static DECLFR(ExtDev) {
-	return(3);
-}
-
-static void Power(void) {
-	latche = 0;
-	Sync();
-	setchr8(0);
-	setprg16(0xc000, 0x7);
-	SetReadHandler(0x6000, 0x7FFF, ExtDev);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M188Write);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f48_rust.h"       // P3 batch 1 F48: mapper 188 rust bridge
 
 void Mapper188_Init(CartInfo *info) {
-	info->Power = Power;
-	GameStateRestore = StateRestore;
-	AddExState(&latche, 1, 0, "LATC");
+	fceu11::F48RustInit(info, 188);
 }
 
 // v1.8 Phase F incremental.
