@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **vrc6（mapper 24）迁 Rust 后端 + ABI rev 7（加性）**：新增只读时钟入口 `fceux11_mapper_audio_set_clock(ctx, soundtsinc, nesincsize)`（rev 6 的 7 个签名 / 2 个事件 kind / 全部布局不变）；音频 adapter 修正（时钟在每次 fill 前同步；HQ `hi_fill` 传 `SOUNDTS` cycle 域；写后 flush 复刻 legacy `run_sfun`）；LQ/HQ `vrc6a` 金标逐字节通过；`Mapper26` 保留 legacy；门禁 `mapper_vrc6_rust_test`。
   - **mmc5 不迁 Rust**（见 Known limitations）；op 22/23（`SetupPrgMapping`/`SetupChrMapping`）与 `CheatRam` 扩 cell 已在前序 P1-4 落地。
 
+- **mapper 全量 Rust 迁移 · P3 第 1 批（低风险有锚族：F01 / F05 / F15 / F47 / F48，2026-12-29；未改版本号）**：
+  - F01（62/71/72/75/79/88+154/108/120）、F05（27/36/41/46/51/53/57/170 + UNIF CC-21/Supervision16in1）、F15（33/48/91/116 + UNIF SL12）、F47（168）、F48（188）共 21 个 legacy 板文件 / 23 个 iNES 面迁至 Rust 后端（`boards/f01/f05/f15/f47/f48.rs` + 各桥）；先 legacy 捕获的族级指纹 `golden_f{01,05,15,47,48}_fingerprint.txt` 迁移后逐字通过；handler id 113..=146；UNIF 覆盖 64 -> 67。
+  - 前置加性框架：op 24/25 `SetPrg16r` / `SetPrg32r`（门禁 `mapper_op_prg16r32r_test`）；ABI 版本/布局不变；`mapper_legacy_audit.py` 基线 rebase（self-test 6/6）。
+  - 门禁：构建 EXIT=0 · `ctest -LE perf` 86/86 · mapper 316/0 · formats 171/0 · f11qa 185/0 · license 694/58 · UNIF 158/67/0 · 变异体 73/73 闭合。
+
 ### Known limitations
 
 - **mapper 5（MMC5）及其 UNIF 板名（EKROM / ELROM / ETROM / EWROM）不迁 Rust**（mapper 全量 Rust 迁移 P2 试点结论，2026-12-27）：当前框架不可表达——savestate chunk 展开 38 个超过 `MAX_CELLS = 24`、`mmc5_bg_vpage` / `mmc5_spr_vpage` 指针表无对应 op、`FFCEUX_PPURead/Write` + `ppu_rendering` 硬调 `MMC5_hb` + `MMC5Hack*` 全局是 PPU 热路径反向耦合（证据见 `docs/plans/FCEUX11-mapper全量Rust迁移-P2-0-试点可表达性预勘察-2026-12-27.md` §五）。行为保持 legacy C++ 实现不变。

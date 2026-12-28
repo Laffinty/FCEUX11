@@ -1036,6 +1036,8 @@ mod tests {
         assert!(bridge.contains("F15RustInit"));
         assert!(bridge.contains("install_hb"));
         assert!(bridge.contains("HANDLER_F15_M33_WRITE"));
+    }
+
     /// P3 batch 1 (F48): mapper 188 (karaoke) is Rust-backed.
     ///
     /// karaoke.cpp must be a trampoline + registration only: Mapper188_Init

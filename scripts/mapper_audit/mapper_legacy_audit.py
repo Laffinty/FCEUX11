@@ -855,19 +855,20 @@ def write_outputs(res, outdir):
 # --------------------------------------------------------------------------
 # 与主计划 r3 读数对表（外部参照）
 # --------------------------------------------------------------------------
-# P2-0/P2-1/P2-2 rebase (2026-12-27): mapper 90 (and UNIF TEK90) and
-# mapper 24 (VRC6) now have Rust-backed Init trampolines, so the live face
-# counts moved (ines_rust +2, unif_rust +1, init_rust +3: the two new bridge
-# entry points M90RustInit/Vrc6RustInit plus the trampoline rewrites; legacy
-# files and lines are unchanged because 90.cpp and vrc6.cpp still carry the
-# legacy 209/211 and 26 boards).  The historical P0 r3 numbers stay recorded
-# in the P0 delivery note; this table tracks the current tree.
+# P3 batch 1 rebase (2026-12-29): five low-risk families moved to Rust-backed
+# Init trampolines -- F01 (62/71/72/75/79/88+154/108/120), F05
+# (27/36/41/46/51/53/57/170 + UNIF CC-21/Supervision16in1), F15
+# (33/48/91/116 + UNIF SL12), F47 (168), F48 (188).  That is 23 iNES faces /
+# 23 Init definitions / 3 UNIF names / 21 legacy file bodies retired
+# (ines_rust +23, unif_rust +3, init_rust +23, legacy files -21, legacy lines
+# -2064).  P2-0/P2-1/P2-2 history stays in the P2 delivery note; this table
+# tracks the current tree.
 PLAN_BASELINE = {
-    "ines_total": 235, "ines_rust": 96, "ines_legacy": 139,
-    "unif_total": 158, "unif_rust": 64, "unif_legacy": 94,
-    "init_total": 341, "init_rust": 130, "init_legacy": 211,
-    "registered_legacy_init": 198, "unregistered_legacy_init": 13,
-    "legacy_files_registered": 141, "legacy_lines_registered": 22562,
+    "ines_total": 235, "ines_rust": 119, "ines_legacy": 116,
+    "unif_total": 158, "unif_rust": 67, "unif_legacy": 91,
+    "init_total": 341, "init_rust": 153, "init_legacy": 188,
+    "registered_legacy_init": 175, "unregistered_legacy_init": 13,
+    "legacy_files_registered": 120, "legacy_lines_registered": 20498,
 }
 
 
