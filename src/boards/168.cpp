@@ -20,63 +20,14 @@
 
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
+#include "mapper_f47_rust.h"       // P3 batch 1 F47: mapper 168 rust bridge
 
-static uint8 reg;
-static uint8 *CHRRAM = NULL;
-static FceuMallocPtr CHRRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 CHRRAMSIZE;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setchr4r(0x10, 0x0000, 0);
-	setchr4r(0x10, 0x1000, reg & 0x0f);
-	setprg16(0x8000, reg >> 6);
-	setprg16(0xc000, ~0);
-}
-
-static DECLFW(M168Write) {
-	reg = V;
-	Sync();
-}
-
-static DECLFW(M168Dummy) {
-}
-
-static void M168Power(void) {
-	reg = 0;
-	Sync();
-	SetWriteHandler(0x4020, 0x7fff, M168Dummy);
-	SetWriteHandler(0xB000, 0xB000, M168Write);
-	SetWriteHandler(0xF000, 0xF000, M168Dummy);
-	SetWriteHandler(0xF080, 0xF080, M168Dummy);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-}
-
-static void M168Close(void) {
-	CHRRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	CHRRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
-
+// P3 batch 1 F47: mapper 168 runs on the Rust backend (src/mapper_f47_rust.cpp,
+// src/rust/crates/fceux11-mapper/src/boards/f47.rs).  The legacy statics,
+// Sync/StateRestore and the handlers were deleted; the Mapper168Cart registry
+// entry below is unchanged.
 void Mapper168_Init(CartInfo *info) {
-	info->Power = M168Power;
-	info->Close = M168Close;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
-
-	CHRRAMSIZE = 8192 * 8;
-	CHRRAM_owner = FCEU_gmalloc_unique(CHRRAMSIZE);  // v0.3.6: RAII-wrapped
-	CHRRAM = CHRRAM_owner.get();
-	SetupCartCHRMapping(0x10, CHRRAM, CHRRAMSIZE, 1);
-	AddExState(CHRRAM, CHRRAMSIZE, 0, "CRAM");
+	fceu11::F47RustInit(info, 168);
 }
 
 // v1.8 Phase F incremental.

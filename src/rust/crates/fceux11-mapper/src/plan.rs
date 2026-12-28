@@ -348,6 +348,15 @@ pub const HANDLER_F15_M91_WRITE1: u8 = 140;
 pub const HANDLER_F15_SL12_MODE_WRITE: u8 = 141;
 pub const HANDLER_F15_SL12_WRITE: u8 = 142;
 
+/// Handler id for mapper 168 (F47, P3 batch 1) B000 write handler.
+///
+/// Additive only: the 102..=142 block is already taken; 143 / 144 are the
+/// F47 allocation and no existing handler id moves.
+pub const HANDLER_F47_M168_WRITE: u8 = 143;
+/// Handler id for mapper 168 (F47, P3 batch 1) shared dummy write handler
+/// (4020-7FFF, F000, F080).
+pub const HANDLER_F47_M168_DUMMY: u8 = 144;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1028,6 +1037,23 @@ mod tests {
     }
 
 
+    /// P3 batch 1 (F47): the two mapper 168 handler ids form the frozen
+    /// additive block 143..=144 with no collision against any earlier id.
+    #[test]
+    fn the_f47_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F47_M168_WRITE, 143);
+        assert_eq!(HANDLER_F47_M168_DUMMY, 144);
+        assert_eq!(HANDLER_VRC6_WRITE, 112);
+        assert_eq!(HANDLER_F15_SL12_WRITE, 142);
+        let ids = [HANDLER_F47_M168_WRITE, HANDLER_F47_M168_DUMMY];
+        assert_ne!(ids[0], ids[1]);
+        for id in ids {
+            assert!(id >= 143, "F47 ids start after the frozen 142");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1370,6 +1396,14 @@ mod tests {
                 HANDLER_F15_SL12_MODE_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_HANDLER_F15_SL12_WRITE", HANDLER_F15_SL12_WRITE as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_F47_M168_WRITE",
+                HANDLER_F47_M168_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_F47_M168_DUMMY",
+                HANDLER_F47_M168_DUMMY as u32,
+            ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

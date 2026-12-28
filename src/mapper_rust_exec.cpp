@@ -246,6 +246,9 @@ static_assert(FCEUX11_MAPPER_HANDLER_F15_M91_WRITE0 == 139, "FCEUX11_MAPPER_HAND
 static_assert(FCEUX11_MAPPER_HANDLER_F15_M91_WRITE1 == 140, "FCEUX11_MAPPER_HANDLER_F15_M91_WRITE1 must stay 140");
 static_assert(FCEUX11_MAPPER_HANDLER_F15_SL12_MODE_WRITE == 141, "FCEUX11_MAPPER_HANDLER_F15_SL12_MODE_WRITE must stay 141");
 static_assert(FCEUX11_MAPPER_HANDLER_F15_SL12_WRITE == 142, "FCEUX11_MAPPER_HANDLER_F15_SL12_WRITE must stay 142");
+// P3 batch 1 F47 (mapper 168): frozen additive handler ids 143..=144.
+static_assert(FCEUX11_MAPPER_HANDLER_F47_M168_WRITE == 143, "FCEUX11_MAPPER_HANDLER_F47_M168_WRITE must stay 143");
+static_assert(FCEUX11_MAPPER_HANDLER_F47_M168_DUMMY == 144, "FCEUX11_MAPPER_HANDLER_F47_M168_DUMMY must stay 144");
 
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.
