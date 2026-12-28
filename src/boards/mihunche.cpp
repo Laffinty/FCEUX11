@@ -18,54 +18,17 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// mapper 27 (CC-21 MI HUN CHE; UNIF "CC-21") on the Rust F05 backend
+// (P3 batch 1).  The state machine and the handler cells live in
+// src/rust/crates/fceux11-mapper/src/boards/f05.rs; the engine wiring is in
+// src/mapper_f05_rust.cpp.
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint16 latche;
-
-static SFORMAT StateRegs[] =
-{
-	{ &latche, 2, "LATC" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg32(0x8000, 0);
-	if(CHRsize[0] == 8192) {
-		setchr4(0x0000, latche & 1);
-		setchr4(0x1000, latche & 1);
-	} else {
-		setchr8(latche & 1);    // actually, my bad, overdumped roms, the real CHR size if 8K
-	}
-	setmirror(MI_0 + (latche & 1));
-}
-
-static DECLFW(UNLCC21Write1) {
-	latche = A;
-	Sync();
-}
-
-static DECLFW(UNLCC21Write2) {
-	latche = V;
-	Sync();
-}
-
-static void UNLCC21Power(void) {
-	latche = 0;
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8001, 0xFFFF, UNLCC21Write1);
-	SetWriteHandler(0x8000, 0x8000, UNLCC21Write2); // another one many-in-1 mapper, there is a lot of similar carts with little different wirings
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f05_rust.h"
 
 void UNLCC21_Init(CartInfo *info) {
-	info->Power = UNLCC21Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F05RustInit(info, 27);
 }
 
 // v1.8 Phase F incremental.

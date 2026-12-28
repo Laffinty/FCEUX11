@@ -18,56 +18,16 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// mapper 41 on the Rust F05 backend (P3 batch 1): src/boards/f05.rs +
+// src/mapper_f05_rust.cpp.
+
 #include "mapinc_bus.h"
 #include "boards/smb2j_carts.h"
 #include "boards/registry.h"
-
-static uint8 mainreg, chrreg, mirror;
-
-static SFORMAT StateRegs[] =
-{
-	{ &mainreg, 1, "MREG" },
-	{ &chrreg, 1, "CREG" },
-	{ &mirror, 1, "MIRR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg32(0x8000, mainreg & 7);
-	setchr8(chrreg);
-	setmirror(mirror);
-}
-
-static DECLFW(M41Write0) {
-	mainreg = A & 0xFF;
-	mirror = ((A >> 5) & 1) ^ 1;
-	chrreg = (chrreg & 3) | ((A >> 1) & 0xC);
-	Sync();
-}
-
-static DECLFW(M41Write1) {
-	if (mainreg & 0x4) {
-		chrreg = (chrreg & 0xC) | (A & 3);
-		Sync();
-	}
-}
-
-static void M41Power(void) {
-	mainreg = chrreg = 0;
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x6000, 0x67FF, M41Write0);
-	SetWriteHandler(0x8000, 0xFFFF, M41Write1);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f05_rust.h"
 
 void Mapper41_Init(CartInfo *info) {
-	info->Power = M41Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F05RustInit(info, 41);
 }
 
 namespace fceu11 {

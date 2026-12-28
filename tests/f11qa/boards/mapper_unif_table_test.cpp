@@ -31,8 +31,8 @@
 //     Init resolves to carries the SAME mapper number -- this is the
 //     sentinel-consistency lock (a board code 317 vs 318 transposition or a
 //     sentinel changed on one side only turns this red);
-//   * the Rust coverage count is frozen at 64 (the P0 face count: 158 UNIF
-//     names = 64 Rust + 94 legacy).  It may only grow: a migration updates
+//   * the Rust coverage count is frozen at 66 (the P0 face count: 158 UNIF
+//     names = 66 Rust + 92 legacy).  It may only grow: a migration updates
 //     this number and the Rust table in the same change;
 //   * a sentinel board code is NOT an iNES mapper number (find_mapper must
 //     still refuse it);
@@ -111,7 +111,7 @@ int main() {
             const fceu11::MapperEntry* entry =
                 fceu11::find_mapper_by_init(bmap[i].init);
             if (!entry) {
-                // 22 of the 64 are the external MMC3-derived UNIF-only boards
+                // 22 of the 66 are the external MMC3-derived UNIF-only boards
                 // (411120-C, KOF97, ...): their Init lives only in
                 // src/unif_bmap.h and was never registered by number, so the
                 // registry has nothing to compare -- their board code is the
@@ -140,14 +140,14 @@ int main() {
           "the Rust lookup flags and the flags query agree for every board");
     check(code_mismatch == 0,
           "every registered Rust-covered board code equals its registry number");
-    check(matched == 42 && unregistered_covered == 22,
-          "42 Rust-covered names resolve through the registry and 22 are the "
+    check(matched == 44 && unregistered_covered == 22,
+          "44 Rust-covered names resolve through the registry and 22 are the "
           "external UNIF-only boards that were never registered by number");
     // G20: the frozen coverage count.  Raise it deliberately when a UNIF board
     // migrates to Rust (the Rust table entry changes in the same commit);
     // never lower it.
-    check(covered == 64, "UNIF Rust coverage is the frozen 64 (64 Rust + 94 legacy)");
-    check(legacy == 94, "the remaining 94 UNIF boards are legacy");
+    check(covered == 66, "UNIF Rust coverage is the frozen 66 (66 Rust + 92 legacy)");
+    check(legacy == 92, "the remaining 92 UNIF boards are legacy");
     check(covered + legacy == total, "every board is either Rust-covered or legacy");
 
     // A sentinel board code is a UNIF-only identity, not an iNES mapper number.

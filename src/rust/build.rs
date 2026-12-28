@@ -432,6 +432,22 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M88_WRITE 118\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M108_WRITE 119\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M120_WRITE 120\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M27_WRITE_A 121\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M27_WRITE_B 122\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M36_WRITE 123\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M36_READ 124\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M41_WRITE0 125\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M41_WRITE1 126\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M46_WRITE0 127\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M46_WRITE1 128\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M51_WRITE_MODE 129\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M51_WRITE_BANK 130\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M53_WRITE_LO 131\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M53_WRITE_HI 132\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M57_READ 133\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M57_WRITE 134\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M170_WRITE 135\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M170_READ 136\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

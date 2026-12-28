@@ -196,6 +196,7 @@ set(SRC_CORE
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_90_rust.cpp   # mapper 90 P2-1: mapper 90 + UNIF TEK90 rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_vrc6_rust.cpp        # P2-2: mapper 24 (VRC6) rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_f01_rust.cpp         # P3 batch 1: family F01 (62/71/72/75/79/88+154/108/120) rust backend (only C ABI call site)
+	${CMAKE_CURRENT_SOURCE_DIR}/mapper_f05_rust.cpp   # P3 batch 1: F05 family (27/36/41/46/51/53/57/170) rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_mmc3_rust.cpp   # MMC3 P2: pilot boards 4/165/134 rust backend (only C ABI call site)
   	${CMAKE_CURRENT_SOURCE_DIR}/movie.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/movie_fm2.cpp

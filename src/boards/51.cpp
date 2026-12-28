@@ -18,70 +18,15 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// mapper 51 on the Rust F05 backend (P3 batch 1): src/boards/f05.rs +
+// src/mapper_f05_rust.cpp.
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.3
-
-static uint8 bank, mode;
-static SFORMAT StateRegs[] =
-{
-	{ &bank, 1, "BANK" },
-	{ &mode, 1, "MODE" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	if (mode & 2) {
-		setprg8(0x6000, ((bank & 7) << 2) | 0x23);
-		setprg16(0x8000, (bank << 1) | 0);
-		setprg16(0xC000, (bank << 1) | 1);
-	} else {
-		setprg8(0x6000, ((bank & 4) << 2) | 0x2F);
-		setprg16(0x8000, (bank << 1) | (mode >> 4));
-		setprg16(0xC000, ((bank & 0xC) << 1) | 7);
-	}
-	if (mode == 0x12)
-		setmirror(MI_H);
-	else
-		setmirror(MI_V);
-	setchr8(0);
-}
-
-static DECLFW(M51WriteMode) {
-	mode = V & 0x12;
-	Sync();
-}
-
-static DECLFW(M51WriteBank) {
-	bank = V & 0x0F;
-	if (A & 0x4000)
-		mode = (mode & 2) | (V & 0x10);
-	Sync();
-}
-
-static void M51Power(void) {
-	bank = 0;
-	mode = 2;
-	Sync();
-	SetWriteHandler(0x6000, 0x7FFF, M51WriteMode);
-	SetWriteHandler(0x8000, 0xFFFF, M51WriteBank);
-	SetReadHandler(0x6000, 0xFFFF, CartBR);
-}
-
-static void M51Reset(void) {
-	bank = 0;
-	mode = 2;
-	Sync();
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f05_rust.h"
 
 void Mapper51_Init(CartInfo *info) {
-	info->Power = M51Power;
-	info->Reset = M51Reset;
-	AddExState(&StateRegs, ~0, 0, 0);
-	GameStateRestore = StateRestore;
+	fceu11::F05RustInit(info, 51);
 }
 
 

@@ -20,54 +20,16 @@
  * TXC/Micro Genius simplified mapper
  */
 
+// mapper 36 on the Rust F05 backend (P3 batch 1): src/boards/f05.rs +
+// src/mapper_f05_rust.cpp.
+
 #include "mapinc_bus.h"
 #include "boards/irem_txc_bit_carts.h"
 #include "boards/registry.h"
-
-static uint8 latche, mirr;
-
-static SFORMAT StateRegs[] =
-{
-	{ &latche, 1, "LATC" },
-	{ &mirr, 1, "MIRR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg32(0x8000, latche >> 4);
-	setchr8(latche & 0xf);
-}
-
-static DECLFW(M36Write) {
-	
-	switch((A>>12)&7) {				// need to 4-in-1 MGC-26 BMC, doesnt break other games though
-		case 0: mirr = MI_V; setmirror(mirr); break;
-		case 4: mirr = MI_H; setmirror(mirr); break;
-	}
-	latche = V;
-	Sync();
-}
-
-static DECLFR(M36Read) {
-	return latche;  // Need by Strike Wolf, being simplified mapper, this cart still uses some TCX mapper features andrely on it
-}
-
-static void M36Power(void) {
-	latche = 0;
-	Sync();
-	SetReadHandler(0x4100, 0x4100, M36Read);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFE, M36Write);  // Actually, BUS conflict there preventing from triggering the wrong banks
-}
-
-static void M36Restore(int version) {
-	Sync();
-}
+#include "mapper_f05_rust.h"
 
 void Mapper36_Init(CartInfo *info) {
-	info->Power = M36Power;
-	GameStateRestore = M36Restore;
-	AddExState(StateRegs, ~0, 0, 0);
+	fceu11::F05RustInit(info, 36);
 }
 
 namespace fceu11 {
