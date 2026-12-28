@@ -295,6 +295,9 @@ fn merge_headers(
     // the_mapper_constants_reach_the_generated_header test.
     output.push_str("#define FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING 22\n");
     output.push_str("#define FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING 23\n");
+    // P3 batch 1: chip-selectable PRG16 / PRG32 mapping (F05 supervision).
+    output.push_str("#define FCEUX11_MAPPER_OP_SETPRG16R 24\n");
+    output.push_str("#define FCEUX11_MAPPER_OP_SETPRG32R 25\n");
     output.push_str("#define FCEUX11_MAPPER_MEM_WRAM 0\n");
     output.push_str("#define FCEUX11_MAPPER_MEM_CELL_BASE 1\n");
     output.push_str("#define FCEUX11_MAPPER_MEM_CHR0 254\n");

@@ -16,13 +16,15 @@
  */
 // mapper_rust_exec.cpp — the single plan executor (see the header for why).
 //
-// The op table this file implements is `plan.rs`'s: 23 kinds, numbered 1..23,
+// The op table this file implements is `plan.rs`'s: 25 kinds, numbered 1..25,
 // frozen.  Kinds 9 and 10 used to be refused ("c/d or a memory pointer are
 // not representable"); P1-4 packs the four mirror pages into `a` and names a
 // memory buffer by source id + offset, so both are applied now, together with
 // the two new chip-buffer setup kinds (22 / 23) and the cell-aware CheatRam
-// (13).  A family that needs a new capability adds an op kind there and a
-// case here — never a private fork of this switch.
+// (13).  P3 batch 1 adds the chip-selectable PRG16 / PRG32 mappings
+// (24 / 25) for mapper 53's multi-chip board.  A family that needs a new
+// capability adds an op kind there and a case here — never a private fork
+// of this switch.
 
 #include "mapper_rust_exec.h"
 
@@ -71,6 +73,12 @@ static_assert(FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING == 22,
               "op kind 22 must stay SETUP_PRG_MAPPING");
 static_assert(FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING == 23,
               "op kind 23 must stay SETUP_CHR_MAPPING");
+// P3 batch 1: chip-selectable PRG16 / PRG32 mapping (F05 supervision).
+// Additive: no existing kind moves.
+static_assert(FCEUX11_MAPPER_OP_SETPRG16R == 24,
+              "op kind 24 must stay SETPRG16R");
+static_assert(FCEUX11_MAPPER_OP_SETPRG32R == 25,
+              "op kind 25 must stay SETPRG32R");
 static_assert(FCEUX11_MAPPER_MEM_WRAM == 0, "memory source 0 must stay WRAM");
 static_assert(FCEUX11_MAPPER_MEM_CELL_BASE == 1,
               "memory source ids 1..=24 must stay the state cells");
@@ -314,6 +322,14 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
             return true;
         case FCEUX11_MAPPER_OP_SETPRG32:
             setprg32(op.a, op.b);
+            return true;
+        // P3 batch 1: chip-selectable PRG16 / PRG32 mappings (mapper 53's
+        // multi-chip board).  aux = chip, a = CPU address, b = bank.
+        case FCEUX11_MAPPER_OP_SETPRG16R:
+            setprg16r(static_cast<int>(op.aux), op.a, op.b);
+            return true;
+        case FCEUX11_MAPPER_OP_SETPRG32R:
+            setprg32r(static_cast<int>(op.aux), op.a, op.b);
             return true;
         case FCEUX11_MAPPER_OP_SETCHR1:
             setchr1(op.a, op.b);

@@ -111,6 +111,14 @@ pub enum OpKind {
     /// of [`OpKind::SetupPrgMapping`] (same field packing). Use
     /// [`PlanOp::setup_chr_mapping`].
     SetupChrMapping = 23,
+    /// `setprg16r(aux /*chip*/, a /*addr*/, b /*bank*/)` — chip-selectable
+    /// 16 KiB PRG mapping. Added by P3 batch 1 (F05 supervision, mapper 53)
+    /// because op 3 (`SetPrg16`) only maps chip 0; additive numbering.
+    SetPrg16r = 24,
+    /// `setprg32r(aux /*chip*/, a /*addr*/, b /*bank*/)` — chip-selectable
+    /// 32 KiB PRG mapping. Added by P3 batch 1 (F05 supervision, mapper 53);
+    /// additive numbering.
+    SetPrg32r = 25,
 }
 
 /// Handler id for the shared C++ `CartBR` read handler.
@@ -426,6 +434,16 @@ impl PlanOp {
             pack_chip_size(size, ram),
         )
     }
+
+    /// Op kind 24: `setprg16r(chip, addr, bank)`.
+    pub const fn set_prg16r(chip: u8, addr: u32, bank: u32) -> Self {
+        Self::new(OpKind::SetPrg16r, chip, addr, bank)
+    }
+
+    /// Op kind 25: `setprg32r(chip, addr, bank)`.
+    pub const fn set_prg32r(chip: u8, addr: u32, bank: u32) -> Self {
+        Self::new(OpKind::SetPrg32r, chip, addr, bank)
+    }
 }
 
 /// A fixed-capacity plan. `len` ops are meaningful; the tail is zeroed.
@@ -561,6 +579,9 @@ mod tests {
         // P1-4: kinds 22..=23 (the two chip-buffer setup ops).
         assert_eq!(OpKind::SetupPrgMapping as u8, 22);
         assert_eq!(OpKind::SetupChrMapping as u8, 23);
+        // P3 batch 1: kinds 24..=25 (chip-selectable PRG16 / PRG32).
+        assert_eq!(OpKind::SetPrg16r as u8, 24);
+        assert_eq!(OpKind::SetPrg32r as u8, 25);
     }
 
     /// P1-4: the field packing of the five ops the framework could not express
@@ -622,6 +643,30 @@ mod tests {
         assert_eq!(q.b, 0x2000);
     }
 
+    /// P3 batch 1: op kinds 24 / 25 (chip-selectable PRG16 / PRG32).
+    ///
+    /// aux = chip, a = CPU address, b = bank.  The executor unpacks exactly
+    /// these bits and passes them to the engine's setprg16r / setprg32r, so
+    /// the packing is part of the ABI contract.
+    #[test]
+    fn p3_batch1_prg16r32r_op_encodings_are_frozen() {
+        let p16 = PlanOp::set_prg16r(3, 0xC000, 0x21);
+        assert_eq!(p16.kind, OpKind::SetPrg16r as u8);
+        assert_eq!(p16.aux, 3);
+        assert_eq!(p16.a, 0xC000);
+        assert_eq!(p16.b, 0x21);
+        let p32 = PlanOp::set_prg32r(4, 0x8000, 0x07);
+        assert_eq!(p32.kind, OpKind::SetPrg32r as u8);
+        assert_eq!(p32.aux, 4);
+        assert_eq!(p32.a, 0x8000);
+        assert_eq!(p32.b, 0x07);
+        // The chip id is the whole u8: no masking, no overlap with the
+        // address or bank fields.
+        let full = PlanOp::set_prg16r(0xFF, 0xFFFF_FFFF, 0xDEAD_BEEF);
+        assert_eq!((full.kind, full.aux, full.a, full.b),
+                   (OpKind::SetPrg16r as u8, 0xFF, 0xFFFF_FFFF, 0xDEAD_BEEF));
+    }
+
     /// The kinds must be exactly 1..=N with no gaps and no duplicates.
     ///
     /// The per-value assertions above pin each number; this one catches a new
@@ -653,10 +698,12 @@ mod tests {
             OpKind::IrqEnd,
             OpKind::SetupPrgMapping,
             OpKind::SetupChrMapping,
+            OpKind::SetPrg16r,
+            OpKind::SetPrg32r,
         ];
         let mut seen: Vec<u8> = all.iter().map(|k| *k as u8).collect();
         seen.sort_unstable();
-        assert_eq!(seen, (1u8..=23).collect::<Vec<u8>>());
+        assert_eq!(seen, (1u8..=25).collect::<Vec<u8>>());
     }
 
     /// `MAX_PLAN_OPS` headroom (MMC3 framework expansion P1-a, Q3 = a).
@@ -862,6 +909,9 @@ mod tests {
                 "FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING",
                 OpKind::SetupChrMapping as u32,
             ),
+            // P3 batch 1: chip-selectable PRG16 / PRG32 mapping.
+            ("FCEUX11_MAPPER_OP_SETPRG16R", OpKind::SetPrg16r as u32),
+            ("FCEUX11_MAPPER_OP_SETPRG32R", OpKind::SetPrg32r as u32),
             ("FCEUX11_MAPPER_MEM_WRAM", MEM_WRAM as u32),
             ("FCEUX11_MAPPER_MEM_CELL_BASE", MEM_CELL_BASE as u32),
             ("FCEUX11_MAPPER_MEM_CHR0", MEM_CHR0 as u32),
