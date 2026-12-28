@@ -339,6 +339,15 @@ pub const HANDLER_F05_M57_WRITE: u8 = 134;
 pub const HANDLER_F05_M170_WRITE: u8 = 135;
 pub const HANDLER_F05_M170_READ: u8 = 136;
 
+// F15 (P3 batch 1): boards 33 / 48 / 91 / 116 (+ UNIF SL12).  Six write
+// handlers, additive after the frozen 112; no custom read handler exists.
+pub const HANDLER_F15_M33_WRITE: u8 = 137;
+pub const HANDLER_F15_M48_WRITE: u8 = 138;
+pub const HANDLER_F15_M91_WRITE0: u8 = 139;
+pub const HANDLER_F15_M91_WRITE1: u8 = 140;
+pub const HANDLER_F15_SL12_MODE_WRITE: u8 = 141;
+pub const HANDLER_F15_SL12_WRITE: u8 = 142;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -974,6 +983,51 @@ mod tests {
         }
     }
 
+    /// P3 batch 1 (F15): the six family handler ids are a frozen additive
+    /// block 137..=142 with no collision against any earlier id.
+    #[test]
+    fn the_f15_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F15_M33_WRITE, 137);
+        assert_eq!(HANDLER_F15_M48_WRITE, 138);
+        assert_eq!(HANDLER_F15_M91_WRITE0, 139);
+        assert_eq!(HANDLER_F15_M91_WRITE1, 140);
+        assert_eq!(HANDLER_F15_SL12_MODE_WRITE, 141);
+        assert_eq!(HANDLER_F15_SL12_WRITE, 142);
+        let mut ids = vec![
+            HANDLER_CART_BR,
+            HANDLER_LATCH_WRITE,
+            HANDLER_CART_BROB,
+            HANDLER_ANULL,
+            HANDLER_MMC3_AA6023_FLASH_WRITE,
+            HANDLER_M90_TEK_WRITE,
+            HANDLER_M90_RESERVED,
+            HANDLER_M90_TEK_READ,
+            HANDLER_VRC6_WRITE,
+            HANDLER_F15_M33_WRITE,
+            HANDLER_F15_M48_WRITE,
+            HANDLER_F15_M91_WRITE0,
+            HANDLER_F15_M91_WRITE1,
+            HANDLER_F15_SL12_MODE_WRITE,
+            HANDLER_F15_SL12_WRITE,
+        ];
+        let n = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), n, "F15 handler ids must not collide");
+        for id in [
+            HANDLER_F15_M33_WRITE,
+            HANDLER_F15_M48_WRITE,
+            HANDLER_F15_M91_WRITE0,
+            HANDLER_F15_M91_WRITE1,
+            HANDLER_F15_SL12_MODE_WRITE,
+            HANDLER_F15_SL12_WRITE,
+        ] {
+            assert!(id >= 137, "F15 ids start after the frozen 112 segment");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1307,6 +1361,15 @@ mod tests {
             ("FCEUX11_MAPPER_HANDLER_F05_M57_WRITE", HANDLER_F05_M57_WRITE as u32),
             ("FCEUX11_MAPPER_HANDLER_F05_M170_WRITE", HANDLER_F05_M170_WRITE as u32),
             ("FCEUX11_MAPPER_HANDLER_F05_M170_READ", HANDLER_F05_M170_READ as u32),
+            ("FCEUX11_MAPPER_HANDLER_F15_M33_WRITE", HANDLER_F15_M33_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F15_M48_WRITE", HANDLER_F15_M48_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F15_M91_WRITE0", HANDLER_F15_M91_WRITE0 as u32),
+            ("FCEUX11_MAPPER_HANDLER_F15_M91_WRITE1", HANDLER_F15_M91_WRITE1 as u32),
+            (
+                "FCEUX11_MAPPER_HANDLER_F15_SL12_MODE_WRITE",
+                HANDLER_F15_SL12_MODE_WRITE as u32,
+            ),
+            ("FCEUX11_MAPPER_HANDLER_F15_SL12_WRITE", HANDLER_F15_SL12_WRITE as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

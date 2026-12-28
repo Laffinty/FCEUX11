@@ -140,14 +140,14 @@ int main() {
           "the Rust lookup flags and the flags query agree for every board");
     check(code_mismatch == 0,
           "every registered Rust-covered board code equals its registry number");
-    check(matched == 44 && unregistered_covered == 22,
-          "44 Rust-covered names resolve through the registry and 22 are the "
+    check(matched == 45 && unregistered_covered == 22,
+          "45 Rust-covered names resolve through the registry and 22 are the "
           "external UNIF-only boards that were never registered by number");
     // G20: the frozen coverage count.  Raise it deliberately when a UNIF board
     // migrates to Rust (the Rust table entry changes in the same commit);
     // never lower it.
-    check(covered == 66, "UNIF Rust coverage is the frozen 66 (66 Rust + 92 legacy)");
-    check(legacy == 92, "the remaining 92 UNIF boards are legacy");
+    check(covered == 67, "UNIF Rust coverage is the frozen 67 (67 Rust + 91 legacy)");
+    check(legacy == 91, "the remaining 91 UNIF boards are legacy");
     check(covered + legacy == total, "every board is either Rust-covered or legacy");
 
     // A sentinel board code is a UNIF-only identity, not an iNES mapper number.

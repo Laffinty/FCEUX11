@@ -203,6 +203,7 @@ mod tests {
                 "src/mapper_addrlatch_rust.cpp".to_string(),
                 "src/mapper_f01_rust.cpp".to_string(),
                 "src/mapper_f05_rust.cpp".to_string(),
+                "src/mapper_f15_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
                 "src/mapper_mmc3_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
@@ -702,6 +703,7 @@ mod tests {
             "src/mapper_f05_rust.cpp",
             "src/mapper_mmc3_rust.cpp",
             "src/mapper_90_rust.cpp",
+            "src/mapper_f15_rust.cpp",
             "src/mapper_vrc6_rust.cpp",
             "src/mapper_f01_rust.cpp",
         ] {
@@ -994,5 +996,41 @@ mod tests {
             reg26_block.contains("Vrc6Cart") && !reg26_block.contains("Vrc6RustCart"),
             "the mapper-26 factory must keep Vrc6Cart"
         );
+    }
+
+    /// P3 batch 1 (F15): boards 33 / 48 / 91 / 116 are Rust-backed trampolines
+    /// and their legacy bodies are gone.
+    #[test]
+    fn f15_boards_are_rust_backed_trampolines() {
+        let p33 = strip_cpp_comments(&read_code_lines("src/boards/33.cpp"));
+        assert!(p33.contains("F15RustInit(info, 33)"));
+        assert!(p33.contains("F15RustInit(info, 48)"));
+        for needle in [
+            "static uint8 regs[8]", "static void Sync(", "M33Write", "M48Write", "M33Power",
+            "M48Power", "M48IRQ", "StateRestore", "StateRegs",
+        ] {
+            assert!(!p33.contains(needle), "33.cpp still carries legacy piece: {needle}");
+        }
+        let p91 = strip_cpp_comments(&read_code_lines("src/boards/91.cpp"));
+        assert!(p91.contains("F15RustInit(info, 91)"));
+        for needle in [
+            "static uint8 cregs", "static void Sync(", "M91Write0", "M91Write1",
+            "M91Power", "M91IRQHook", "StateRestore", "StateRegs",
+        ] {
+            assert!(!p91.contains(needle), "91.cpp still carries legacy piece: {needle}");
+        }
+        let p116 = strip_cpp_comments(&read_code_lines("src/boards/116.cpp"));
+        assert!(p116.contains("F15RustInit(info, 116)"));
+        assert!(p116.contains("F15RustPower"));
+        for needle in [
+            "static uint8 mode", "UNLSL12ModeWrite", "UNLSL12Write", "UNLSL12HBIRQ",
+            "UNLSL12Power", "StateRestore", "StateRegs", "static void Sync(",
+        ] {
+            assert!(!p116.contains(needle), "116.cpp still carries legacy piece: {needle}");
+        }
+        let bridge = read_code_lines("src/mapper_f15_rust.cpp");
+        assert!(bridge.contains("F15RustInit"));
+        assert!(bridge.contains("install_hb"));
+        assert!(bridge.contains("HANDLER_F15_M33_WRITE"));
     }
 }

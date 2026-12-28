@@ -210,6 +210,7 @@ RUST_IMPL_FILES = {
     "src/mapper_f01_rust.cpp",
     "src/mapper_f05_rust.cpp",
     "src/mapper_mmc3_rust.cpp",
+    "src/mapper_f15_rust.cpp",
 }
 BUS_PPU_MARKERS = [
     "CartBR", "CartBW", "Page[", "setprg", "setchr", "setmirror",

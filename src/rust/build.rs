@@ -448,6 +448,13 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M57_WRITE 134\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M170_WRITE 135\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F05_M170_READ 136\n");
+    // F15 (P3 batch 1): boards 33 / 48 / 91 / 116 (+ UNIF SL12).
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F15_M33_WRITE 137\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F15_M48_WRITE 138\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F15_M91_WRITE0 139\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F15_M91_WRITE1 140\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F15_SL12_MODE_WRITE 141\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F15_SL12_WRITE 142\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

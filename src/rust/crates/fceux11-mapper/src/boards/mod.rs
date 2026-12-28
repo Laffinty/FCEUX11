@@ -7,6 +7,7 @@
 pub mod addrlatch;
 pub mod f01;
 pub mod f05;
+pub mod f15;
 pub mod latch;
 pub mod m90;
 pub mod mmc3;

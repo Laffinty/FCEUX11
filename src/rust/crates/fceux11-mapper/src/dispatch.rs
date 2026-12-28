@@ -14,6 +14,7 @@
 use crate::boards::addrlatch::AddrLatch;
 use crate::boards::f01::F01;
 use crate::boards::f05::F05;
+use crate::boards::f15::F15;
 use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
@@ -613,6 +614,56 @@ impl MapperBoard for F05 {
     }
 }
 
+impl MapperBoard for F15 {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F15::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        _bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F15::write_into(self, addr, val, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F15::resync_into(self, plan)
+    }
+
+    fn event(&mut self, kind: u32, a: u32, b: u32, plan: &mut Plan) -> Result<(), MapperError> {
+        F15::event_into(self, kind, a, b, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F15::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F15::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F15::state_cells_mut(self))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -673,6 +724,16 @@ fn create_f05(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F05::new(*spec)?))
 }
 
+
+/// P3 batch 1 (F15): boards 33 / 48 / 91 / 116 (116 also serves UNIF SL12).
+fn f15_owns(board: u32) -> bool {
+    crate::boards::f15::owns_board(board)
+}
+
+fn create_f15(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F15::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -714,6 +775,11 @@ pub const FAMILIES: &[Family] = &[
         name: "f05",
         owns: crate::boards::f05::owns_board,
         create: create_f05,
+    },
+    Family {
+        name: "f15",
+        owns: f15_owns,
+        create: create_f15,
     },
 ];
 
@@ -760,7 +826,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15"]
         );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
@@ -797,6 +863,14 @@ mod tests {
         assert!(!(FAMILIES[7].owns)(0));
         assert!(!(FAMILIES[7].owns)(24));
         assert!(!(FAMILIES[7].owns)(90));
+        // P3 batch 1: F15 owns 33 / 48 / 91 / 116 only.
+        for b in [33u32, 48, 91, 116] {
+            assert!((FAMILIES[8].owns)(b));
+        }
+        assert!(!(FAMILIES[8].owns)(0));
+        assert!(!(FAMILIES[8].owns)(58));
+        assert!(!(FAMILIES[8].owns)(90));
+        assert!(!(FAMILIES[8].owns)(117));
     }
 
     #[test]
@@ -821,6 +895,10 @@ mod tests {
         for board in [62u32, 71, 72, 75, 79, 88, 154, 108, 120] {
             let f = create_board(&spec(board)).unwrap();
             assert_eq!(f.state_len(), crate::boards::f01::STATE_LEN, "board {board}");
+        }
+        for b in [33u32, 48, 91, 116] {
+            let f15 = create_board(&spec(b)).unwrap();
+            assert_eq!(f15.state_len(), crate::boards::f15::STATE_LEN);
         }
     }
 
