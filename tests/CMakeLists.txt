@@ -457,6 +457,19 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper90_unif_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # F05 P3 batch 1 — the eight-board behavioural fingerprint (27 / 36 / 41 /
+    # 46 / 51 / 53 / 57 / 170) captured from the legacy implementation before
+    # migration (tests/fixtures/golden_f05_fingerprint.txt).  Each scene runs in
+    # a fresh subprocess; the probe header is a listed dependency.
+    fceux11_add_test_executable(fceux11_mapper_f05_test
+        f11qa/boards/mapper_f05_test.cpp
+        f11qa/boards/mapper_f05_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_f05_test
+             COMMAND fceux11_mapper_f05_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test
