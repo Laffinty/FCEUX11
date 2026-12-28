@@ -308,6 +308,15 @@ pub const HANDLER_M90_TEK_READ: u8 = 111;
 /// `$6000-$FFFF` reads stay `CartBR` (id 0).
 pub const HANDLER_VRC6_WRITE: u8 = 112;
 
+/// Handler id for mapper 168 (F47, P3 batch 1) `$B000` write handler.
+///
+/// Additive only: the 102..=112 block is already taken; 143 / 144 are the
+/// F47 allocation and no existing handler id moves.
+pub const HANDLER_F47_M168_WRITE: u8 = 143;
+/// Handler id for mapper 168 (F47, P3 batch 1) shared dummy write handler
+/// (`$4020-$7FFF`, `$F000`, `$F080`).
+pub const HANDLER_F47_M168_DUMMY: u8 = 144;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1168,6 +1177,14 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_VRC6_WRITE",
                 HANDLER_VRC6_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_F47_M168_WRITE",
+                HANDLER_F47_M168_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_F47_M168_DUMMY",
+                HANDLER_F47_M168_DUMMY as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

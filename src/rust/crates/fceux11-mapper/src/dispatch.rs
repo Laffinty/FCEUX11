@@ -12,6 +12,7 @@
 //! family claims is refused with [`MapperError::BadSpec`].
 
 use crate::boards::addrlatch::AddrLatch;
+use crate::boards::f47::F47;
 use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
@@ -511,6 +512,56 @@ impl MapperBoard for Vrc6 {
     }
 }
 
+impl MapperBoard for F47 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F47::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F47::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        _bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F47::write_into(self, addr, val, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F47::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F47::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F47::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F47::state_cells_mut(self))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -558,6 +609,11 @@ fn create_vrc6(_spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> 
     Ok(Box::new(Vrc6::new()))
 }
 
+/// P3 batch 1 F47: mapper 168 only.
+fn create_f47(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F47::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -589,6 +645,11 @@ pub const FAMILIES: &[Family] = &[
         name: "vrc6",
         owns: vrc6_owns,
         create: create_vrc6,
+    },
+    Family {
+        name: "f47",
+        owns: crate::boards::f47::owns_board,
+        create: create_f47,
     },
 ];
 
@@ -631,9 +692,13 @@ mod tests {
     }
 
     #[test]
-    fn the_table_registers_six_families_in_order() {
+    fn the_table_registers_seven_families_in_order() {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
-        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6"]);
+        assert_eq!(
+            names,
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f47"]
+        );
+        assert_eq!(FAMILIES.len(), 7);
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
         assert!((FAMILIES[1].owns)(2));
@@ -653,6 +718,11 @@ mod tests {
         assert!(!(FAMILIES[5].owns)(26));
         assert!(!(FAMILIES[5].owns)(0));
         assert!(!(FAMILIES[5].owns)(58));
+        // P3 batch 1 F47: mapper 168 only.
+        assert!((FAMILIES[6].owns)(168));
+        assert!(!(FAMILIES[6].owns)(167));
+        assert!(!(FAMILIES[6].owns)(0));
+        assert!(!(FAMILIES[6].owns)(90));
     }
 
     #[test]
@@ -668,6 +738,8 @@ mod tests {
         let vrc6 = create_board(&spec(24)).unwrap();
         assert_eq!(vrc6.state_len(), crate::boards::vrc6::STATE_LEN);
         assert_eq!(vrc6.state_len(), 28);
+        let f47 = create_board(&spec(168)).unwrap();
+        assert_eq!(f47.state_len(), crate::boards::f47::STATE_LEN);
         // mapper 26 is not claimed by any family (legacy keeps it).
         assert_eq!(create_board(&spec(26)).err(), Some(MapperError::BadSpec));
     }
