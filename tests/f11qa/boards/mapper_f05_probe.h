@@ -289,7 +289,7 @@ public:
         for (const ChunkSpec& spec : state_chunks(board_)) {
             bool found = false;
             for (size_t i = pos; i + 8 <= st.size(); ++i) {
-                if (std::memcmp(&st[i], spec.tag, 4) != 0) continue;
+                if (std::memcmp(&st[i], spec.tag, std::strlen(spec.tag)) != 0) continue;
                 const uint32_t size = static_cast<uint32_t>(st[i + 4]) |
                                       (static_cast<uint32_t>(st[i + 5]) << 8) |
                                       (static_cast<uint32_t>(st[i + 6]) << 16) |

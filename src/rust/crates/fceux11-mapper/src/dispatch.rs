@@ -12,6 +12,7 @@
 //! family claims is refused with [`MapperError::BadSpec`].
 
 use crate::boards::addrlatch::AddrLatch;
+use crate::boards::f05::F05;
 use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
@@ -511,6 +512,56 @@ impl MapperBoard for Vrc6 {
     }
 }
 
+impl MapperBoard for F05 {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F05::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        _bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F05::write_into(self, addr, val, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F05::resync_into(self, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F05::reset_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F05::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F05::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F05::state_cells_mut(self))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -558,6 +609,11 @@ fn create_vrc6(_spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> 
     Ok(Box::new(Vrc6::new()))
 }
 
+/// P3 batch 1 (F05): mappers 27 / 36 / 41 / 46 / 51 / 53 / 57 / 170.
+fn create_f05(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F05::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -589,6 +645,11 @@ pub const FAMILIES: &[Family] = &[
         name: "vrc6",
         owns: vrc6_owns,
         create: create_vrc6,
+    },
+    Family {
+        name: "f05",
+        owns: crate::boards::f05::owns_board,
+        create: create_f05,
     },
 ];
 
@@ -631,9 +692,12 @@ mod tests {
     }
 
     #[test]
-    fn the_table_registers_six_families_in_order() {
+    fn the_table_registers_the_families_in_order() {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
-        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6"]);
+        assert_eq!(
+            names,
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f05"]
+        );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
         assert!((FAMILIES[1].owns)(2));
@@ -653,6 +717,13 @@ mod tests {
         assert!(!(FAMILIES[5].owns)(26));
         assert!(!(FAMILIES[5].owns)(0));
         assert!(!(FAMILIES[5].owns)(58));
+        // P3 batch 1: F05 owns 27 / 36 / 41 / 46 / 51 / 53 / 57 / 170.
+        for b in [27u32, 36, 41, 46, 51, 53, 57, 170] {
+            assert!((FAMILIES[6].owns)(b), "F05 must own board {b}");
+        }
+        assert!(!(FAMILIES[6].owns)(0));
+        assert!(!(FAMILIES[6].owns)(24));
+        assert!(!(FAMILIES[6].owns)(90));
     }
 
     #[test]
@@ -668,6 +739,10 @@ mod tests {
         let vrc6 = create_board(&spec(24)).unwrap();
         assert_eq!(vrc6.state_len(), crate::boards::vrc6::STATE_LEN);
         assert_eq!(vrc6.state_len(), 28);
+        let mut f05 = create_board(&spec(53)).unwrap();
+        assert_eq!(f05.state_len(), crate::boards::f05::STATE_LEN);
+        assert_eq!(f05.state_len(), 16);
+        assert!(f05.cells_mut().is_some());
         // mapper 26 is not claimed by any family (legacy keeps it).
         assert_eq!(create_board(&spec(26)).err(), Some(MapperError::BadSpec));
     }

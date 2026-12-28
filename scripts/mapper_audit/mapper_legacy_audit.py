@@ -207,6 +207,7 @@ RUST_IMPL_FILES = {
     "src/mapper_addrlatch_rust.cpp",
     "src/mapper_90_rust.cpp",
     "src/mapper_vrc6_rust.cpp",
+    "src/mapper_f05_rust.cpp",
     "src/mapper_mmc3_rust.cpp",
 }
 BUS_PPU_MARKERS = [

@@ -18,56 +18,16 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// mapper 46 on the Rust F05 backend (P3 batch 1): src/boards/f05.rs +
+// src/mapper_f05_rust.cpp.
+
 #include "mapinc_bus.h"
 #include "boards/smb2j_carts.h"
 #include "boards/registry.h"
-
-static uint8 reg0, reg1;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg0, 1, "REG0" },
-	{ &reg1, 1, "REG1" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg32(0x8000, (reg1 & 1) + ((reg0 & 0xF) << 1));
-	setchr8(((reg1 >> 4) & 7) + ((reg0 & 0xF0) >> 1));
-}
-
-static DECLFW(M46Write0) {
-	reg0 = V;
-	Sync();
-}
-
-static DECLFW(M46Write1) {
-	reg1 = V;
-	Sync();
-}
-
-static void M46Power(void) {
-	reg0 = reg1 = 0;
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x6000, 0x7FFF, M46Write0);
-	SetWriteHandler(0x8000, 0xFFFF, M46Write1);
-}
-
-static void M46Reset(void) {
-	reg0 = reg1 = 0;
-	Sync();
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f05_rust.h"
 
 void Mapper46_Init(CartInfo *info) {
-	info->Power = M46Power;
-	info->Reset = M46Reset;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F05RustInit(info, 46);
 }
 
 namespace fceu11 {

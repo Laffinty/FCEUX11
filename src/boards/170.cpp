@@ -18,48 +18,15 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// mapper 170 on the Rust F05 backend (P3 batch 1): src/boards/f05.rs +
+// src/mapper_f05_rust.cpp.
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 reg;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg16(0x8000, 0);
-	setprg16(0xc000, ~0);
-	setchr8(0);
-}
-
-static DECLFW(M170ProtW) {
-	reg = V << 1 & 0x80;
-}
-
-static DECLFR(M170ProtR) {
-	return reg | (g_cpu.native_layout().DB & 0x7F);
-}
-
-static void M170Power(void) {
-	Sync();
-	SetWriteHandler(0x6502, 0x6502, M170ProtW);
-	SetWriteHandler(0x7000, 0x7000, M170ProtW);
-	SetReadHandler(0x7001, 0x7001, M170ProtR);
-	SetReadHandler(0x7777, 0x7777, M170ProtR);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f05_rust.h"
 
 void Mapper170_Init(CartInfo *info) {
-	info->Power = M170Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F05RustInit(info, 170);
 }
 
 // v1.8 Phase F incremental.
