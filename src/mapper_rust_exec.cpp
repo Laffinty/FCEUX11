@@ -214,6 +214,13 @@ static_assert(FCEUX11_MAPPER_HANDLER_M90_TEK_READ == 111, "FCEUX11_MAPPER_HANDLE
 // P2-2 vrc6 pilot: frozen handler id 112 (the 102..=111 block is the mapper
 // 90 family's reservation).  Additive: no existing id moves.
 static_assert(FCEUX11_MAPPER_HANDLER_VRC6_WRITE == 112, "FCEUX11_MAPPER_HANDLER_VRC6_WRITE must stay 112");
+// P3 batch 1 F15: frozen additive handler ids 137..=142.
+static_assert(FCEUX11_MAPPER_HANDLER_F15_M33_WRITE == 137, "FCEUX11_MAPPER_HANDLER_F15_M33_WRITE must stay 137");
+static_assert(FCEUX11_MAPPER_HANDLER_F15_M48_WRITE == 138, "FCEUX11_MAPPER_HANDLER_F15_M48_WRITE must stay 138");
+static_assert(FCEUX11_MAPPER_HANDLER_F15_M91_WRITE0 == 139, "FCEUX11_MAPPER_HANDLER_F15_M91_WRITE0 must stay 139");
+static_assert(FCEUX11_MAPPER_HANDLER_F15_M91_WRITE1 == 140, "FCEUX11_MAPPER_HANDLER_F15_M91_WRITE1 must stay 140");
+static_assert(FCEUX11_MAPPER_HANDLER_F15_SL12_MODE_WRITE == 141, "FCEUX11_MAPPER_HANDLER_F15_SL12_MODE_WRITE must stay 141");
+static_assert(FCEUX11_MAPPER_HANDLER_F15_SL12_WRITE == 142, "FCEUX11_MAPPER_HANDLER_F15_SL12_WRITE must stay 142");
 
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.

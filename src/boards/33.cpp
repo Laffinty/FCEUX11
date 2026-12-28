@@ -17,105 +17,22 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
+// P3 batch 1 (F15): mappers 33 and 48 run on the Rust backend
+// (src/mapper_f15_rust.cpp -> boards/f15.rs).  The legacy statics and
+// handlers that used to live here are gone; both Inits are trampolines.
 
 #include "mapinc_bus.h"
 #include "boards/irem_txc_bit_carts.h"
 #include "boards/registry.h"
-#include "../ppu.h"
-
-static uint8 is48;
-static uint8 regs[8], mirr;
-static uint8 IRQa;
-static int16 IRQCount, IRQLatch;
-
-static SFORMAT StateRegs[] =
-{
-	{ regs, 8, "PREG" },
-	{ &mirr, 1, "MIRR" },
-	{ &IRQa, 1, "IRQA" },
-	{ &IRQCount, 2, "IRQC" },
-	{ &IRQLatch, 2, "IRQL" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setmirror(mirr);
-	setprg8(0x8000, regs[0]);
-	setprg8(0xA000, regs[1]);
-	setprg8(0xC000, ~1);
-	setprg8(0xE000, ~0);
-	setchr2(0x0000, regs[2]);
-	setchr2(0x0800, regs[3]);
-	setchr1(0x1000, regs[4]);
-	setchr1(0x1400, regs[5]);
-	setchr1(0x1800, regs[6]);
-	setchr1(0x1C00, regs[7]);
-}
-
-static DECLFW(M33Write) {
-	A &= 0xF003;
-	switch(A) {
-	case 0x8000: regs[0] = V & 0x3F; if(!is48) mirr = ((V >> 6) & 1) ^ 1; Sync(); break;
-	case 0x8001: regs[1] = V & 0x3F; Sync(); break;
-	case 0x8002: regs[2] = V; Sync(); break;
-	case 0x8003: regs[3] = V; Sync(); break;
-	case 0xA000: regs[4] = V; Sync(); break;
-	case 0xA001: regs[5] = V; Sync(); break;
-	case 0xA002: regs[6] = V; Sync(); break;
-	case 0xA003: regs[7] = V; Sync(); break;
-	}
-}
-
-static DECLFW(M48Write) {
-	switch (A & 0xF003) {
-	case 0xC000: IRQLatch = V; break;
-	case 0xC001: IRQCount = IRQLatch; break;
-	case 0xC003: IRQa = 0; X6502_IRQEnd(FCEU_IQEXT); break;
-	case 0xC002: IRQa = 1; break;
-	case 0xE000: mirr = ((V >> 6) & 1) ^ 1; Sync(); break;
-	}
-}
-
-static void M33Power(void) {
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M33Write);
-}
-
-static void M48Power(void) {
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xBFFF, M33Write);
-	SetWriteHandler(0xC000, 0xFFFF, M48Write);
-}
-
-static void M48IRQ(void) {
-	if (IRQa) {
-		IRQCount++;
-		if (IRQCount == 0x100) {
-			X6502_IRQBegin(FCEU_IQEXT);
-			IRQa = 0;
-		}
-	}
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "../mapper_f15_rust.h"
+#include "simple_carts.h"
 
 void Mapper33_Init(CartInfo *info) {
-	is48 = 0;
-	info->Power = M33Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F15RustInit(info, 33);
 }
 
 void Mapper48_Init(CartInfo *info) {
-	is48 = 1;
-	info->Power = M48Power;
-	GameHBIRQHook = M48IRQ;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F15RustInit(info, 48);
 }
 
 
@@ -128,7 +45,6 @@ static MapperEntryRegister kMapper33Register{
 }  // namespace
 }  // namespace fceu11
 
-#include "simple_carts.h"
 namespace fceu11 {
 namespace {
 static MapperEntryRegister kMapper48Register{

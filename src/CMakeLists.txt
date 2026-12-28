@@ -194,6 +194,7 @@ set(SRC_CORE
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_latch_rust.cpp   # v2.1.1 datalatch P2: mappers 2/3/7/13 rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_addrlatch_rust.cpp   # addrlatch P2: mappers 58/59/60/61/92 rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_90_rust.cpp   # mapper 90 P2-1: mapper 90 + UNIF TEK90 rust backend (only C ABI call site)
+	${CMAKE_CURRENT_SOURCE_DIR}/mapper_f15_rust.cpp  # F15 P3 batch 1: boards 33/48/91/116 (+ UNIF SL12) rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_vrc6_rust.cpp        # P2-2: mapper 24 (VRC6) rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_mmc3_rust.cpp   # MMC3 P2: pilot boards 4/165/134 rust backend (only C ABI call site)
   	${CMAKE_CURRENT_SOURCE_DIR}/movie.cpp
