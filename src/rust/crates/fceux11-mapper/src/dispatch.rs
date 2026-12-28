@@ -12,6 +12,7 @@
 //! family claims is refused with [`MapperError::BadSpec`].
 
 use crate::boards::addrlatch::AddrLatch;
+use crate::boards::f01::F01;
 use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
@@ -511,10 +512,59 @@ impl MapperBoard for Vrc6 {
     }
 }
 
+impl MapperBoard for F01 {
+	fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+		F01::power_into(self, plan)
+	}
+
+	fn write(
+		&mut self,
+		addr: u32,
+		val: u8,
+		_bus_value: u8,
+		plan: &mut Plan,
+	) -> Result<(), MapperError> {
+		F01::write_into(self, addr, val, plan)
+	}
+
+	fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+		F01::resync_into(self, plan)
+	}
+
+	fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+		F01::reset_into(self, plan)
+	}
+
+	fn state_len(&self) -> usize {
+		F01::state_len(self)
+	}
+
+	fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+		F01::snapshot_into(self, dst)
+	}
+
+	fn meta(&mut self) -> BoardMeta {
+		BoardMeta {
+			wram: core::ptr::null_mut(),
+			wram_len: 0,
+			wram_enabled: false,
+			battery: self.spec().battery != 0,
+			mapper_number: self.spec().mapper_number,
+			latche_ptr: core::ptr::null_mut(),
+			latche_len: 0,
+			dipswitch_ptr: core::ptr::null_mut(),
+			bus_conflict: false,
+		}
+	}
+
+	fn cells_mut(&mut self) -> Option<&mut StateCells> {
+		Some(F01::state_cells_mut(self))
+	}
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
-
 fn nrom_owns(board: u32) -> bool {
     board == 0
 }
@@ -558,6 +608,15 @@ fn create_vrc6(_spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> 
     Ok(Box::new(Vrc6::new()))
 }
 
+/// P3 batch 1 (family F01): boards 62 / 71 / 72 / 75 / 79 / 88+154 / 108 / 120.
+fn f01_owns(board: u32) -> bool {
+    crate::boards::f01::owns_board(board)
+}
+
+fn create_f01(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F01::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -589,6 +648,11 @@ pub const FAMILIES: &[Family] = &[
         name: "vrc6",
         owns: vrc6_owns,
         create: create_vrc6,
+    },
+    Family {
+        name: "f01",
+        owns: f01_owns,
+        create: create_f01,
     },
 ];
 
@@ -631,9 +695,12 @@ mod tests {
     }
 
     #[test]
-    fn the_table_registers_six_families_in_order() {
+    fn the_table_registers_seven_families_in_order() {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
-        assert_eq!(names, vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6"]);
+        assert_eq!(
+            names,
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01"]
+        );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
         assert!((FAMILIES[1].owns)(2));
@@ -653,6 +720,15 @@ mod tests {
         assert!(!(FAMILIES[5].owns)(26));
         assert!(!(FAMILIES[5].owns)(0));
         assert!(!(FAMILIES[5].owns)(58));
+        // P3 batch 1: F01 owns 62 / 71 / 72 / 75 / 79 / 88+154 / 108 / 120.
+        for board in [62u32, 71, 72, 75, 79, 88, 154, 108, 120] {
+            assert!((FAMILIES[6].owns)(board), "F01 must own board {board}");
+        }
+        assert!(!(FAMILIES[6].owns)(0));
+        assert!(!(FAMILIES[6].owns)(2));
+        assert!(!(FAMILIES[6].owns)(58));
+        assert!(!(FAMILIES[6].owns)(90));
+        assert!(!(FAMILIES[6].owns)(121));
     }
 
     #[test]
@@ -670,6 +746,10 @@ mod tests {
         assert_eq!(vrc6.state_len(), 28);
         // mapper 26 is not claimed by any family (legacy keeps it).
         assert_eq!(create_board(&spec(26)).err(), Some(MapperError::BadSpec));
+        for board in [62u32, 71, 72, 75, 79, 88, 154, 108, 120] {
+            let f = create_board(&spec(board)).unwrap();
+            assert_eq!(f.state_len(), crate::boards::f01::STATE_LEN, "board {board}");
+        }
     }
 
     #[test]

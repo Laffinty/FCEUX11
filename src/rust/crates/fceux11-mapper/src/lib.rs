@@ -201,6 +201,7 @@ mod tests {
                 "src/mapper0_rust.cpp".to_string(),
                 "src/mapper_90_rust.cpp".to_string(),
                 "src/mapper_addrlatch_rust.cpp".to_string(),
+                "src/mapper_f01_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
                 "src/mapper_mmc3_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
@@ -700,6 +701,7 @@ mod tests {
             "src/mapper_mmc3_rust.cpp",
             "src/mapper_90_rust.cpp",
             "src/mapper_vrc6_rust.cpp",
+            "src/mapper_f01_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(

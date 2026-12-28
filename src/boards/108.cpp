@@ -20,42 +20,10 @@
 
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 reg;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg8(0x6000, reg);
-	setprg32(0x8000, ~0);
-	setchr8(0);
-}
-
-static DECLFW(M108Write) {
-	reg = V;
-	Sync();
-}
-
-static void M108Power(void) {
-	Sync();
-	SetReadHandler(0x6000, 0x7FFF, CartBR);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0x8FFF, M108Write); // regular 108
-	SetWriteHandler(0xF000, 0xFFFF, M108Write); // simplified Kaiser BB Hack
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f01_rust.h"       // P3 batch 1: F01 rust backend
 
 void Mapper108_Init(CartInfo *info) {
-	info->Power = M108Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F01RustInit(info, 108);
 }
 
 // v1.8 Phase F: MapperEntryRegister.

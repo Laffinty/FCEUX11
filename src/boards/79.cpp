@@ -21,44 +21,10 @@
 
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.3
-
-static uint8 creg, preg;
-static SFORMAT StateRegs[] =
-{
-	{ &creg, 1, "CREG" },
-	{ &preg, 1, "PREG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg32(0x8000, preg);
-	setchr8(creg);
-}
-
-static DECLFW(M79Write) {
-	if ((A < 0x8000) && ((A ^ 0x4100) == 0)) {
-		preg = (V >> 3) & 1;
-	}
-	creg = V & 7;
-	Sync();
-}
-
-static void M79Power(void) {
-	preg = ~0;
-	Sync();
-	SetWriteHandler(0x4100, 0x5FFF, M79Write);
-	SetWriteHandler(0x8000, 0xFFFF, M79Write);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f01_rust.h"       // P3 batch 1: F01 rust backend
 
 void Mapper79_Init(CartInfo *info) {
-	info->Power = M79Power;
-	AddExState(&StateRegs, ~0, 0, 0);
-	GameStateRestore = StateRestore;
+	fceu11::F01RustInit(info, 79);
 }
 
 

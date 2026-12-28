@@ -23,49 +23,10 @@
 
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.3
-
-static uint8 preg, creg;
-
-static SFORMAT StateRegs[] =
-{
-	{ &preg, 1, "PREG" },
-	{ &creg, 1, "CREG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg16(0x8000, preg);
-	setprg16(0xC000, ~0);
-	setchr8(creg);
-}
-
-static DECLFW(M72Write) {
-	if (V & 0x80)
-		preg = V & 0xF;
-	if (V & 0x40)
-		creg = V & 0xF;
-	Sync();
-}
-
-static void M72Power(void) {
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	// v2.0.5 A7-3: the write window starts at $8000, not $6000 (upstream 2.8.0
-	// src/boards/72.cpp:59).  M72Write latches preg/creg from EVERY byte written
-	// into its window, and mapper 72 has no WRAM at $6000-$7FFF, so a $6000
-	// window would let ordinary writes into that range re-bank the PRG/CHR.
-	SetWriteHandler(0x8000, 0xFFFF, M72Write);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_f01_rust.h"       // P3 batch 1: F01 rust backend
 
 void Mapper72_Init(CartInfo *info) {
-	info->Power = M72Power;
-	GameStateRestore = StateRestore;
-
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F01RustInit(info, 72);
 }
 
 
