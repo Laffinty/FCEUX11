@@ -337,6 +337,19 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_vrc6_rust_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 1 F47 - mapper 168 behavioural fingerprint captured from the
+    # legacy implementation before the migration
+    # (tests/fixtures/golden_f47_fingerprint.txt).  The probe header is a
+    # listed dependency so a probe edit rebuilds the test target.
+    fceux11_add_test_executable(fceux11_mapper_f47_test
+        f11qa/boards/mapper_f47_test.cpp
+        f11qa/boards/mapper_f47_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_f47_test
+             COMMAND fceux11_mapper_f47_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
 
     # Mapper ABI rev 6 full-address event + second scanline hook slot (P1-3)
     # -- EVENT_PPU_FULL / EVENT_SCANLINE2 accepted, no 0x1FFF mask on a
