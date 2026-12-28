@@ -423,6 +423,15 @@ fn merge_headers(
     // P2-2 vrc6 pilot: handler id 112 (102..=111 is the mapper 90 family's
     // reserved block).  Additive: no existing handler id moves.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_VRC6_WRITE 112\n");
+    // P3 batch 1 mapper family F01: the 8 board write handlers (113..=120).
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M62_WRITE 113\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M71_WRITE 114\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M72_WRITE 115\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M75_WRITE 116\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M79_WRITE 117\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M88_WRITE 118\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M108_WRITE 119\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F01_M120_WRITE 120\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

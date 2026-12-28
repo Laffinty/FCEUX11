@@ -308,6 +308,18 @@ pub const HANDLER_M90_TEK_READ: u8 = 111;
 /// `$6000-$FFFF` reads stay `CartBR` (id 0).
 pub const HANDLER_VRC6_WRITE: u8 = 112;
 
+// mapper family F01 (P3 batch 1): the 8 board write handlers, ids 113..=120.
+// Additive: no existing handler id moves; all F01 read windows use CartBR
+// (id 0) and need no read handler.
+pub const HANDLER_F01_M62_WRITE: u8 = 113;
+pub const HANDLER_F01_M71_WRITE: u8 = 114;
+pub const HANDLER_F01_M72_WRITE: u8 = 115;
+pub const HANDLER_F01_M75_WRITE: u8 = 116;
+pub const HANDLER_F01_M79_WRITE: u8 = 117;
+pub const HANDLER_F01_M88_WRITE: u8 = 118;
+pub const HANDLER_F01_M108_WRITE: u8 = 119;
+pub const HANDLER_F01_M120_WRITE: u8 = 120;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -860,6 +872,46 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_f01_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F01_M62_WRITE, 113);
+        assert_eq!(HANDLER_F01_M71_WRITE, 114);
+        assert_eq!(HANDLER_F01_M72_WRITE, 115);
+        assert_eq!(HANDLER_F01_M75_WRITE, 116);
+        assert_eq!(HANDLER_F01_M79_WRITE, 117);
+        assert_eq!(HANDLER_F01_M88_WRITE, 118);
+        assert_eq!(HANDLER_F01_M108_WRITE, 119);
+        assert_eq!(HANDLER_F01_M120_WRITE, 120);
+        assert_eq!(HANDLER_VRC6_WRITE, 112);
+        let f01 = [
+            HANDLER_F01_M62_WRITE,
+            HANDLER_F01_M71_WRITE,
+            HANDLER_F01_M72_WRITE,
+            HANDLER_F01_M75_WRITE,
+            HANDLER_F01_M79_WRITE,
+            HANDLER_F01_M88_WRITE,
+            HANDLER_F01_M108_WRITE,
+            HANDLER_F01_M120_WRITE,
+        ];
+        let mut ids = vec![
+            HANDLER_CART_BR,
+            HANDLER_LATCH_WRITE,
+            HANDLER_CART_BROB,
+            HANDLER_ANULL,
+            HANDLER_MMC3_CMD_WRITE,
+            HANDLER_VRC6_WRITE,
+        ];
+        ids.extend_from_slice(&f01);
+        let n = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), n, "F01 handler ids must not collide");
+        for id in f01 {
+            assert!(id >= 113, "F01 ids start after the frozen 112");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1169,6 +1221,14 @@ mod tests {
                 "FCEUX11_MAPPER_HANDLER_VRC6_WRITE",
                 HANDLER_VRC6_WRITE as u32,
             ),
+            ("FCEUX11_MAPPER_HANDLER_F01_M62_WRITE", HANDLER_F01_M62_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F01_M71_WRITE", HANDLER_F01_M71_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F01_M72_WRITE", HANDLER_F01_M72_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F01_M75_WRITE", HANDLER_F01_M75_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F01_M79_WRITE", HANDLER_F01_M79_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F01_M88_WRITE", HANDLER_F01_M88_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F01_M108_WRITE", HANDLER_F01_M108_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F01_M120_WRITE", HANDLER_F01_M120_WRITE as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),
