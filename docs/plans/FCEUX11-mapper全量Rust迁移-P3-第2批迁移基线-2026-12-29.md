@@ -1,9 +1,10 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · P3 第 2 批迁移基线（pilot 后）
 
-> **状态：r1 · 2026-12-29 · P3-2B pilot 已完成，剩余 16 族进入迁移**
-> 主线：`docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md`（r20）
-> 协议：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分与并行执行协议-2026-12-27.md`（r6）
-> 当前树：`main` @ `488b3b4`（pilot 合并）· 工作区干净
+> **状态：r2 · 2026-12-29 · 16 族全部迁完并合入 `main`（本文件转为派活历史，内容冻结）**
+> 主线：`docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md`（r21）
+> 协议：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分与并行执行协议-2026-12-27.md`（r7）
+> 收口：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-第2批收口-2026-12-29.md`
+> 当前树：`main` @ `2dbf153` · 工作区干净
 
 ---
 
@@ -126,4 +127,5 @@ worker 可在本地 worktree 临时写入这些行以跑门禁，但交付文档
 
 | 轮次 | 日期 | 内容 |
 |---|---|---|
+| r2 | 2026-12-29 | 16 族全部迁完并合入（B `9b8532a` / A `b338a90` / D `1cd9eda` / C `36d5be5`）；主树 ctest 97/97 · mapper 546/0 · formats 171/0 · f11qa 185/0 · license 706/58 · UNIF 158/100/0 · 审计 self-test 6/6；handler 147..231 与 sentinel 600..629 全部消耗，op 27 落地；本文件转为派活历史。 |
 | r1 | 2026-12-29 | pilot 后建立剩余 16 族迁移基线；刷新族表/协议 r6，固定 handler/sentinel/op 资源与 4 worker 分组。 |
