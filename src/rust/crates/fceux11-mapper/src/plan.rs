@@ -368,6 +368,13 @@ pub const HANDLER_F48_M188_WRITE: u8 = 145;
 /// (always returns 3; implemented as a C++ thunk in mapper_f48_rust.cpp).
 pub const HANDLER_F48_M188_EXTDEV_READ: u8 = 146;
 
+/// Handler id for mapper 222 (origF40, P3 batch 2 pilot) $8000-$FFFF write -
+/// legacy M222Write.  Globally pre-allocated id 225; additive.
+pub const HANDLER_P3_F40_WRITE: u8 = 225;
+/// Handler id for mapper 471 (origF41, P3 batch 2 pilot) $8000-$FFFF write -
+/// legacy Write.  Globally pre-allocated id 226; additive.
+pub const HANDLER_P3_F41_WRITE: u8 = 226;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1105,6 +1112,23 @@ mod tests {
     }
 
 
+    /// P3 batch 2 pilot (origF40 / origF41): the mapper 222 / 471 write
+    /// handlers use the pre-allocated ids 225 / 226, disjoint from every
+    /// earlier id and from each other.
+    #[test]
+    fn the_p3_pilot_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_P3_F40_WRITE, 225);
+        assert_eq!(HANDLER_P3_F41_WRITE, 226);
+        assert_eq!(HANDLER_F48_M188_EXTDEV_READ, 146);
+        let ids = [HANDLER_P3_F40_WRITE, HANDLER_P3_F41_WRITE];
+        assert_ne!(ids[0], ids[1]);
+        for id in ids {
+            assert!(id >= 225, "pilot ids are the pre-allocated 225..=226");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1463,6 +1487,14 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_F48_M188_EXTDEV_READ",
                 HANDLER_F48_M188_EXTDEV_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F40_WRITE",
+                HANDLER_P3_F40_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F41_WRITE",
+                HANDLER_P3_F41_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

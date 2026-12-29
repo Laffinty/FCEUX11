@@ -576,6 +576,21 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p3c_anchor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 2 pilot (origF40 mapper 222 / origF41 mapper 471) against the
+    # frozen legacy fingerprints tests/fixtures/golden_origF40_fingerprint.txt
+    # and golden_origF41_fingerprint.txt.  Read-only: there is no capture
+    # path.  Each board runs in its own child process through the shared
+    # mapper_p3c_anchor_probe.h driver, plus a direct Rust mapper C ABI leg.
+    # The probe header is a listed dependency so a probe edit rebuilds it.
+    fceux11_add_test_executable(fceux11_mapper_p3_pilot_test
+        f11qa/boards/mapper_p3_pilot_test.cpp
+        f11qa/boards/mapper_p3c_anchor_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3_pilot_test
+             COMMAND fceux11_mapper_p3_pilot_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test

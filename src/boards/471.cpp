@@ -22,54 +22,24 @@
  * Haratyler (without HG or MP) and Haraforce. It is basically INES Mapper 201
  * with the addition of a scanline IRQ.*/
 
+// P3 batch 2 pilot (origF41): mapper 471 runs on the Rust backend
+// (src/mapper_f41_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f41.rs).
+// The legacy latch, Sync, Write, Reset, Power, StateRestore and HBHook that
+// used to live here are gone; Mapper471_Init is a trampoline kept for the
+// loader table (ines_bmap.h) and the MapperEntryRegister below.
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // Mapper471Cart full type for the factory
-#include "../ppu.h"                // GameHBIRQHook
-
-static uint32 latch;
-
-static void Sync() {
-	setprg32(0x8000, latch);
-	setchr8(latch);
-}
-
-static DECLFW(Write) {
-	X6502_IRQEnd(FCEU_IQEXT);
-	latch = A;
-	Sync();
-}
-
-static void Reset() {
-	latch = 0;
-	Sync();
-}
-
-static void Power() {
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, Write);
-	Reset();
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
-
-static void HBHook() {
-	X6502_IRQBegin(FCEU_IQEXT);
-}
+#include "mapper_f41_rust.h"       // P3 batch 2 pilot: mapper 471 rust bridge
 
 void Mapper471_Init(CartInfo *info) {
-	info->Power = Power;
-	info->Reset = Reset;
-	GameHBIRQHook = HBHook;
-	GameStateRestore = StateRestore;
-	AddExState(&latch, sizeof(latch), 0, "LATC");
+	fceu11::F41RustInit(info, 471);
 }
 
 
 // v2.0.5 A8: MapperEntryRegister for NES 2.0 mapper 471 (Impact Soft IM1).
 // Cart subclass inherits MapperStrategyA (16-byte default body); the board's
-// whole state is the 4-byte latch registered as "LATC" above.
+// whole state is the 4-byte latch registered as "LATC" by the Rust bridge.
 namespace fceu11 {
 namespace {
 static MapperEntryRegister kMapper471Register{
