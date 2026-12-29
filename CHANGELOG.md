@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 审计锚盘点改为读取 A1 拆分后的 `runner/mapper_cases/*.rs`（当前无锚 65；旧口径 69 已由变异验证）；P3 协议 r4 / 族表 CSV 刷新为 61 族。
   - 新增加性 op 26 `SetChr2r`（mapper 77 / 第 2 批需要）与门禁 `mapper_op_chr2r_test`；handler 147..231 保守预留，30 个 sentinel 板码预留 600..629（不提前写入 `unif.rs`）。
   - 第 2 批执行基线：18 族 / 55 文件 / 42 真实无锚，锚先行 4 个 detached worker；主树 ctest 87/87 · mapper 317/0 · 审计 self-test 6/6。
+  - **P3-2A 锚先行收口**：4 个 detached worker 交付 18 族 / 55 文件 / 42 真实无锚的 legacy 冻结锚（1758 步、1806 断言、14/14 变异）；4 个组级锚门禁合入，主树 ctest **91/91**；未迁板、未改产品源码/handler/op/sentinel。下一阶段 = P3-2B 迁移，先做 `origF40/F41` pilot。
 
 ### Known limitations
 

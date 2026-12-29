@@ -1,7 +1,7 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · P3 族划分与并行执行协议
 
-> **状态：P3 第 1 批已完成（r3）· 本协议 r4 为第 2 批派活基线**
-> 计划主线：docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md（r18）
+> **状态：P3 第 1 批已完成（r3）· 第 2 批锚先行已完成（r5）· 本协议 r4 为第 2 批派活基线**
+> 计划主线：docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md（r19）
 > 事实底座：docs/plans/FCEUX11-mapper全量Rust迁移-P0-逐板矩阵.md + 当前生成器族表
 > 族划分生成器：scripts/mapper_audit/mapper_legacy_audit.py --families（可复跑，族表不是手搓的）
 > 记录日期：2026-12-29 · 基线：main @ d310223
@@ -322,6 +322,7 @@ agent 提交（各自 detached HEAD 的两个 commit）
 
 | 轮次 | 日期 | 内容 |
 |---|---|---|
+| **r5** | **2026-12-29** | **P3-2A 锚先行完成**：4 个 detached worker 交付 18 族 / 55 文件 / 42 真实无锚的 legacy 冻结锚（1758 步、1806 断言、14/14 变异）；4 个组级锚门禁合入 `main`，主树 ctest **91/91**；未迁板、未改产品源码/handler/op/sentinel。下一阶段 = P3-2B 迁移，先做 `origF40/F41` pilot。 |
 | **r4** | **2026-12-29** | **第 2 批派活基线刷新**：A1 拆分后的审计锚盘点修复（读取 mapper_cases/*.rs）；当前生成器 61 族 / 低 18 / 无锚 65；第 2 批 18 族 / 55 文件 / 42 真实无锚；op 26 SetChr2r 前置；handler 147..231 保守预留；30 个 sentinel 预留 600..629（3 个 UNIF 名称复用 132/226/221）；worktree 改为 detached、交付改为锚提交 + 迁移提交。 |
 | **r3** | **2026-12-29** | **P3 第 1 批执行完成（F01 / F05 / F15 / F47 / F48）**：按 §1.4 选「低风险 ∧ 锚缺口 0 ∧ 非 UNIF-only」五族，4+1 个 worker 在 detached worktree 并行（未建分支），各自先 legacy 捕获族级指纹再迁移 → 集成者 5 个 `--no-ff` 合并。新增加性 op **24/25**（SetPrg16r/SetPrg32r，F05 supervision 需要；执行器 + 测试）；handler id **113..=146** 按族分块发放；UNIF 覆盖 64→67；主树构建 EXIT=0 · ctest **86/86** · mapper 316/0 · formats 171/0 · f11qa 185/0 · license 694/58 · 审计自检 6/6 · 变异体 73/73。下一空闲 handler id **147**、op kind **26**。逐族细账见各族 `docs/plans/agent/Fxx.md` 与 `docs/plans/FCEUX11-mapper全量Rust迁移-P3-第一批收口-2026-12-29.md`。 |
 | **r2** | **2026-12-27** | **A1 已完成（共享名单按族拆开的第一刀）**：① `mapper_byte_diff.rs` 的 **176 条 case 表** → `runner/mapper_cases/{mod.rs, migrated.rs}`（新族各自加模块；集成者只在 `all()` 里加一行）；② `mapper_cases()` 改为拼装 `mapper_cases::all()`，**行为中性**：仍 **176 条**、**顺序不变**（新增 `table_order_is_frozen` 锁，变异体 M-A7 交换两条 case ⇒ 红 ⇒ 还原 ⇒ 绿）；③ 实测收敛：fingerprint probe ❌ 不拆（单族产物，无 P3 族碰）、A1 名单 ❌ 不拆（43 号散在 21 族，且是无序集合）、CMakeLists/tests.json ❌ 不拆（只追加）⇒ 这三处留集成者独占；④ 验证：`cargo test -p f11qa` **185/0**（184 + 1 新锁）· 集成 15/0 · `ctest -LE perf` **72/72** · 四族指纹零漂移。**未改产品代码、未改 ABI、未迁板。** |
