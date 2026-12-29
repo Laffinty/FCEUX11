@@ -37,9 +37,9 @@ pub const BMCFLAG_256KCHRR: i32 = 0x10;
 pub const UNIF_BOARD_LEGACY: i32 = -1;
 
 /// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
-/// baseline: 158 names = 71 Rust + 87 legacy; the number may only grow as
+/// baseline: 158 names = 72 Rust + 86 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 71;
+pub const UNIF_RUST_BOARD_COUNT: usize = 72;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -680,7 +680,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("TF1201"),
         flags: 0,
-        board_code: -1,
+        board_code: 608,
     },
     UnifBoardInfo {
         name: cstr!("TFROM"),
@@ -1351,9 +1351,9 @@ mod tests {
     // ------------------------------------------------------------------
 
     /// The Rust table is the complete 158-name set, every name is unique, and
-    /// the Rust-covered count matches the frozen baseline (71 Rust + 87
+    /// the Rust-covered count matches the frozen baseline (72 Rust + 86
     /// legacy).  A migration raises the count deliberately; nothing may shrink
-    /// it silently (the C++ gate `mapper_unif_table_test` pins the same 71).
+    /// it silently (the C++ gate `mapper_unif_table_test` pins the same 72).
     #[test]
     fn test_board_table_counts_and_coverage_are_frozen() {
         assert_eq!(UNIF_BOARDS.len(), 158, "the UNIF board table has 158 names");
@@ -1374,8 +1374,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 71);
-        assert_eq!(UNIF_BOARDS.len() - covered, 87);
+        assert_eq!(covered, 72);
+        assert_eq!(UNIF_BOARDS.len() - covered, 86);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
@@ -1414,6 +1414,8 @@ mod tests {
         assert_eq!(lookup_code("8157"), 605);
         assert_eq!(lookup_code("70in1"), 606);
         assert_eq!(lookup_code("70in1B"), 607);
+        // P3 batch 2 worker B (origF14): UNIF-only board TF1201.
+        assert_eq!(lookup_code("TF1201"), 608);
     }
 
     /// Layout lock for the C++ struct (the generated header declares the

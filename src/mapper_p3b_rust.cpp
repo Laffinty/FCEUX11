@@ -14,26 +14,33 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
-// mapper_p3b_rust.cpp -- P3 batch 2 worker B: origF11 (current generator F09)
-// and origF12 (current generator F10) on the Rust backend.
+// mapper_p3b_rust.cpp -- P3 batch 2 worker B: origF11 (current generator F09),
+// origF12 (current generator F10) and origF14 (current generator F12) on the
+// Rust backend.
 //
 // This file is the one translation unit that calls the mapper C ABI for the
-// origF11 and origF12 boards.  Everything that decides mapping state lives in
-// src/rust/crates/fceux11-mapper/src/boards/f11.rs and boards/f12.rs; this
-// bridge only:
+// origF11 / origF12 / origF14 boards.  Everything that decides mapping state
+// lives in src/rust/crates/fceux11-mapper/src/boards/f11.rs, boards/f12.rs
+// and boards/f14.rs; this bridge only:
 //
 //   * registers the legacy-order ex-state cells through register_cells and
 //     remembers the cell addresses the C++ read handlers need;
 //   * forwards every write window to fceux11_mapper_write through the
-//     pre-allocated handler ids 186..=199 (F11) and 200..=206 (F12);
+//     pre-allocated handler ids 186..=199 (F11), 200..=206 (F12) and
+//     207..=209 (F14);
 //   * serves the legacy read handlers from the Rust-owned cells (F11: 22211
 //     low read, 216 $5000 read, 225 low read, 228 RAM read; F12: 235 open-bus
 //     read, 8157 reset-adjusted read, 70in1 dip-switch read);
+//   * installs the F14 HBlank hook (GameHBIRQHook, legacy M117IRQHook /
+//     M183IRQCounter / UNLTF1201IRQCounter) and forwards the event into
+//     fceux11_mapper_event with the legacy scanline predicate (< 240) in the
+//     ABI's bus_value byte;
 //   * exposes the Power / Reset / StateRestore phase thunks.
 //
 // Handler id allocation (global, frozen):
 //   186..=199 origF11
 //   200..=206 origF12
+//   207..=209 origF14
 
 #include "mapper_p3b_rust.h"
 #include "mapper_rust_bridge.h"
@@ -353,6 +360,90 @@ void register_cells_f12(const MapperInit& init) {
     AddExState(&g_f12_cell_table.entries[0], ~0u, 0, nullptr);
 }
 
+// ---------------------------------------------------------------------------
+// origF14 (current generator F12)
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_f14_state;
+fceu11::mapper_bridge::HookHolder g_hooks;
+Plan g_f14_plan{};
+Plan g_f14_event_plan{};
+
+// The legacy UNLTF1201Write samples g_cpu.scanline_ref() < 240 into the ABI's
+// bus_value byte (1 = < 240, 0 = >= 240); the -8 arithmetic stays in Rust.
+uint8_t g_f14_scanline_lt_240 = 0;
+
+void F14M117Write(uint32_t A, uint8_t V);
+void F14M183Write(uint32_t A, uint8_t V);
+void F14UnlTF1201Write(uint32_t A, uint8_t V);
+
+const fceu11::mapper_exec::WriteHandlerEntry kF14Writes[] = {
+    {FCEUX11_MAPPER_HANDLER_P3B_F14_M117_WRITE, F14M117Write},
+    {FCEUX11_MAPPER_HANDLER_P3B_F14_M183_WRITE, F14M183Write},
+    {FCEUX11_MAPPER_HANDLER_P3B_F14_UNLTF1201_WRITE, F14UnlTF1201Write},
+};
+
+fceu11::mapper_exec::Env make_env_f14() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_f14_state, "mapper p3b f14 rust", nullptr, 0, kF14Writes,
+        sizeof(kF14Writes) / sizeof(kF14Writes[0]));
+}
+
+void forward_write_f14(uint32_t A, uint8_t V, uint8_t handler_id) {
+    if (!g_f14_state.ctx) {
+        FCEU_PrintError("mapper p3b f14 rust: write without a context (handler %u)",
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    // Legacy UNLTF1201Write's $F001/$F003 branch: if (g_cpu.scanline_ref()
+    // < 240) IRQCount -= 8.  The frozen ABI has no scanline parameter, so the
+    // predicate travels in the existing bus_value byte (1 = < 240, 0 = >= 240).
+    g_f14_scanline_lt_240 =
+        (fceu11::cpu_instance().scanline_ref() < 240) ? 1 : 0;
+    const int rc = fceux11_mapper_write(g_f14_state.ctx, A, V,
+                                        g_f14_scanline_lt_240, &g_f14_plan);
+    if (rc != 0) {
+        FCEU_PrintError("mapper p3b f14 rust: write failed (%d, handler %u)", rc,
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_f14_plan.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_f14_plan, make_env_f14());
+}
+
+void F14M117Write(uint32_t A, uint8_t V) {
+    forward_write_f14(A, V, FCEUX11_MAPPER_HANDLER_P3B_F14_M117_WRITE);
+}
+void F14M183Write(uint32_t A, uint8_t V) {
+    forward_write_f14(A, V, FCEUX11_MAPPER_HANDLER_P3B_F14_M183_WRITE);
+}
+void F14UnlTF1201Write(uint32_t A, uint8_t V) {
+    forward_write_f14(A, V, FCEUX11_MAPPER_HANDLER_P3B_F14_UNLTF1201_WRITE);
+}
+
+void forward_event_f14(uint32_t kind, uint32_t a, uint32_t b) {
+    if (!g_f14_state.ctx) return;
+    const int rc = fceux11_mapper_event(g_f14_state.ctx, kind, a, b,
+                                        &g_f14_event_plan);
+    if (rc != 0) {
+        FCEU_PrintError("mapper p3b f14 rust: event failed (%d, kind %u)", rc,
+                        static_cast<unsigned>(kind));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_f14_event_plan.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_f14_event_plan, make_env_f14());
+}
+
+// HBlank hooks: legacy M117IRQHook / M183IRQCounter / UNLTF1201IRQCounter.
+void F14RustHBlank(void) {
+    const uint32_t sl = static_cast<uint32_t>(fceu11::cpu_instance().scanline());
+    const uint32_t slref = static_cast<uint32_t>(fceu11::cpu_instance().scanline_ref());
+    forward_event_f14(FCEUX11_MAPPER_EVENT_HBLANK, sl, slref);
+}
+
 }  // namespace
 
 void fceu11::F11RustInit(CartInfo* info, uint32_t board) {
@@ -483,4 +574,42 @@ void fceu11::F12RustReset(void) {
 void fceu11::F12RustStateRestore(int version) {
     (void)version;
     mapper_bridge::apply_resync(g_f12_state, "mapper p3b f12 rust", make_env_f12());
+}
+
+void fceu11::F14RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_f14_state);
+    g_hooks.release();
+    g_f14_scanline_lt_240 = 0;
+
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_f14_state, spec,
+                                       "mapper p3b f14 rust", &init)) {
+        return;
+    }
+
+    // Legacy StateRegs tags are all at least three characters (117: IRQA
+    // IRQC IRQL PREG CREG MREG; 183: PRG CHR MIRR IRQC IRQP IRQA; 608: PRG0
+    // PRG1 MIRR SWAP CHR IRQC IRQP IRQA), so the shared helper is exact.
+    mapper_bridge::register_cells(init);
+
+    // All three legacy Inits install GameHBIRQHook.
+    g_hooks.install_hb(&F14RustHBlank);
+
+    if (info) {
+        info->Power = F14RustPower;
+        // None of the three legacy boards installs a Reset callback.
+    }
+    GameStateRestore = F14RustStateRestore;
+}
+
+void fceu11::F14RustPower(void) {
+    mapper_bridge::apply_power(g_f14_state, "mapper p3b f14 rust", make_env_f14());
+}
+
+void fceu11::F14RustStateRestore(int version) {
+    (void)version;
+    mapper_bridge::apply_resync(g_f14_state, "mapper p3b f14 rust", make_env_f14());
 }

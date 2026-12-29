@@ -1021,6 +1021,389 @@ void abi_check_f12() {
     abi_check_f12_70in1();
 }
 
+// ---------------------------------------------------------------------------
+// origF14 (boards 117 / 183 / 608 (UNIF TF1201))
+// ---------------------------------------------------------------------------
+
+void abi_check_f14_m117() {
+    printf("\n--- direct ABI: origF14 / board 117 ---\n");
+    const std::string who = "F14/117";
+    const char* tags[] = {"IRQA", "IRQC", "IRQL", "PREG", "CREG", "MREG"};
+    const uint32_t lens[] = {1, 1, 1, 4, 8, 1};
+    MapperInit init;
+    check(create_board(117, init), who + ": create rc");
+    if (!init.ctx) return;
+    check_cells(init, tags, lens, 6, who);
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    const OpWant pw[] = {
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0xFC},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0xFD},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0xFE},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFF},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0000, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0400, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0800, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0C00, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1000, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1400, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1800, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1C00, 0},
+        {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF},
+        {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F14_M117_WRITE, 0x8000, 0xFFFF},
+    };
+    check_plan(plan, pw, 15, who + " power");
+    const MapperCell* preg = find_cell(init, "PREG");
+    check(preg && preg->ptr && preg->ptr[0] == 0xFC && preg->ptr[1] == 0xFD &&
+              preg->ptr[2] == 0xFE && preg->ptr[3] == 0xFF,
+          who + ": power PREG = FC FD FE FF");
+
+    // PRG write -> full Sync (13 ops); mirrored into the PREG cell.
+    check(fceux11_mapper_write(init.ctx, 0x8001, 0x12, 0, &plan) == 0,
+          who + ": write $8001 rc");
+    check(plan.len == 13, who + ": write $8001 emits full Sync (13 ops)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0x12, who + " write $8001: op[1]");
+    check_op(plan, 12, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0, who + " write $8001: op[12]");
+    check(preg && preg->ptr && preg->ptr[1] == 0x12, who + ": PREG[1] = 12");
+
+    // CHR write -> full Sync; CREG[3] = 56 (SetChr1 at op[7]).
+    check(fceux11_mapper_write(init.ctx, 0xA003, 0x56, 0, &plan) == 0,
+          who + ": write $A003 rc");
+    check(plan.len == 13, who + ": write $A003 emits full Sync (13 ops)");
+    check_op(plan, 7, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0C00, 0x56, who + " write $A003: op[7]");
+    const MapperCell* creg = find_cell(init, "CREG");
+    check(creg && creg->ptr && creg->ptr[3] == 0x56, who + ": CREG[3] = 56");
+
+    // Register-only writes emit nothing.
+    check(fceux11_mapper_write(init.ctx, 0xC001, 0x07, 0, &plan) == 0, who + ": write $C001 rc");
+    check(plan.len == 0, who + ": $C001 emits no ops");
+    check_cell_u8(init, "IRQL", 7, who + ": IRQL = 07");
+    check(fceux11_mapper_write(init.ctx, 0xD000, 0x01, 0, &plan) == 0, who + ": write $D000 rc");
+    check(plan.len == 0, who + ": $D000 emits no ops");
+    check_cell_u8(init, "MREG", 1, who + ": MREG = 01");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+    check(plan.len == 13, who + ": resync emits 13 ops");
+    check_op(plan, 12, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0, who + " resync: mirror ^ 1");
+
+    // IRQ arm: $C003 copies the latch and sets bit 1; $E000 sets bit 0.
+    check(fceux11_mapper_write(init.ctx, 0xC003, 0x00, 0, &plan) == 0, who + ": write $C003 rc");
+    check(plan.len == 0, who + ": $C003 emits no ops");
+    check_cell_u8(init, "IRQC", 7, who + ": IRQC = IRQL = 07");
+    check_cell_u8(init, "IRQA", 2, who + ": IRQA |= 2");
+    check(fceux11_mapper_write(init.ctx, 0xE000, 0x01, 0, &plan) == 0, who + ": write $E000 rc");
+    const OpWant irq_end[] = {{FCEUX11_MAPPER_OP_IRQ_END, 1, 0, 0}};
+    check_plan(plan, irq_end, 1, who + " write $E000");
+    check_cell_u8(init, "IRQA", 3, who + ": IRQA = 3");
+    // HBlank decrements while IRQA == 3 and IRQC != 0: 7 -> 6 -> ... -> 1
+    // silently, then the 7th decrement reaches 0 and fires IRQBegin.
+    for (int i = 0; i < 6; ++i) {
+        check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0,
+                                   &plan) == 0, who + ": hblank rc");
+        check(plan.len == 0, who + ": hblank decrements silently");
+        const uint8_t want = static_cast<uint8_t>(7 - (i + 1));
+        check(cell_u8(init, "IRQC", who) == want, who + ": IRQC decrements");
+    }
+    check_cell_u8(init, "IRQC", 1, who + ": IRQC = 1 after six hblanks");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": hblank #7 rc");
+    const OpWant irq_begin[] = {{FCEUX11_MAPPER_OP_IRQ_BEGIN, 1, 0, 0}};
+    check_plan(plan, irq_begin, 1, who + " hblank fires IRQBegin");
+    check_cell_u8(init, "IRQC", 0, who + ": IRQC = 0");
+    check_cell_u8(init, "IRQA", 1, who + ": IRQA &= 1");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": disarmed hblank rc");
+    check(plan.len == 0, who + ": disarmed hblank emits no ops");
+    // $C002 acknowledges; $E000 V=0 clears bit 0.
+    check(fceux11_mapper_write(init.ctx, 0xC002, 0x00, 0, &plan) == 0, who + ": write $C002 rc");
+    check_plan(plan, irq_end, 1, who + " write $C002");
+    check(fceux11_mapper_write(init.ctx, 0xE000, 0x00, 0, &plan) == 0, who + ": write $E000 0 rc");
+    check_plan(plan, irq_end, 1, who + " write $E000 V=0");
+    check_cell_u8(init, "IRQA", 0, who + ": IRQA = 0");
+    // Out-of-window write is ignored.
+    check(fceux11_mapper_write(init.ctx, 0xB000, 0x00, 0, &plan) == 0, who + ": write $B000 rc");
+    check(plan.len == 0, who + ": $B000 emits no ops");
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 0, who + ": reset emits no ops (no legacy Reset)");
+    check_snapshot(init.ctx, 117, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+void abi_check_f14_m183() {
+    printf("\n--- direct ABI: origF14 / board 183 ---\n");
+    const std::string who = "F14/183";
+    const char* tags[] = {"PRG", "CHR", "MIRR", "IRQC", "IRQP", "IRQA"};
+    const uint32_t lens[] = {4, 8, 1, 1, 1, 1};
+    MapperInit init;
+    check(create_board(183, init), who + ": create rc");
+    if (!init.ctx) return;
+    check_cells(init, tags, lens, 6, who);
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    const OpWant pw[] = {
+        {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0xFFFF},
+        {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F14_M183_WRITE, 0x6000, 0xFFFF},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFFFFFFFFu},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0000, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0400, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0800, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0C00, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1000, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1400, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1800, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1C00, 0},
+    };
+    check_plan(plan, pw, 15, who + " power");
+
+    // $6800-$6FFF: prg[3] = A & 0x3F -> full SyncPrg.
+    check(fceux11_mapper_write(init.ctx, 0x6805, 0x99, 0, &plan) == 0, who + ": write $6805 rc");
+    const OpWant sp[] = {
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 5},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFFFFFFFFu},
+    };
+    check_plan(plan, sp, 5, who + " write $6805");
+    const MapperCell* prg = find_cell(init, "PRG");
+    check(prg && prg->ptr && prg->ptr[3] == 5, who + ": PRG[3] = 5");
+
+    check(fceux11_mapper_write(init.ctx, 0x8800, 0x11, 0, &plan) == 0, who + ": write $8800 rc");
+    check(plan.len == 5, who + ": write $8800 emits SyncPrg");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0x11, who + " write $8800: op[1]");
+    check(fceux11_mapper_write(init.ctx, 0xA800, 0x22, 0, &plan) == 0, who + ": write $A800 rc");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0x22, who + " write $A800: op[2]");
+    check(fceux11_mapper_write(init.ctx, 0xA000, 0x33, 0, &plan) == 0, who + ": write $A000 rc");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0x33, who + " write $A000: op[3]");
+
+    // Mirror table: 0 -> MI_V(1), 1 -> MI_H(0), 2 -> MI_0(2), 3 -> MI_1(3).
+    const uint8_t mirror_vals[] = {0, 1, 2, 3};
+    const uint32_t mirror_ops[] = {1, 0, 2, 3};
+    for (int i = 0; i < 4; ++i) {
+        check(fceux11_mapper_write(init.ctx, 0x9800, mirror_vals[i], 0, &plan) == 0,
+              who + ": write $9800 rc");
+        const OpWant mir[] = {{FCEUX11_MAPPER_OP_SETMIRROR, 0, mirror_ops[i], 0}};
+        check_plan(plan, mir, 1, who + " write $9800");
+    }
+
+    // CHR nibble writes at $B000 / $B004 / $B008 / $B00C.
+    check(fceux11_mapper_write(init.ctx, 0xB000, 0x12, 0, &plan) == 0, who + ": write $B000 rc");
+    check(plan.len == 8, who + ": write $B000 emits SyncChr (8 ops)");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0000, 0x02, who + " write $B000: op[0]");
+    check(fceux11_mapper_write(init.ctx, 0xB004, 0x34, 0, &plan) == 0, who + ": write $B004 rc");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0000, 0x42, who + " write $B004: op[0]");
+    check(fceux11_mapper_write(init.ctx, 0xB008, 0x0A, 0, &plan) == 0, who + ": write $B008 rc");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0400, 0x0A, who + " write $B008: op[1]");
+    check(fceux11_mapper_write(init.ctx, 0xB00C, 0x05, 0, &plan) == 0, who + ": write $B00C rc");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0400, 0x5A, who + " write $B00C: op[1]");
+    const MapperCell* chr = find_cell(init, "CHR");
+    check(chr && chr->ptr && chr->ptr[0] == 0x42 && chr->ptr[1] == 0x5A,
+          who + ": CHR[0..1] = 42 5A");
+
+    // IRQ counter nibbles, latch, preload.
+    check(fceux11_mapper_write(init.ctx, 0xF000, 0x05, 0, &plan) == 0, who + ": write $F000 rc");
+    check(plan.len == 0, who + ": $F000 emits no ops");
+    check_cell_u8(init, "IRQC", 0x05, who + ": IRQC low = 5");
+    check(fceux11_mapper_write(init.ctx, 0xF004, 0x0A, 0, &plan) == 0, who + ": write $F004 rc");
+    check_cell_u8(init, "IRQC", 0xA5, who + ": IRQC high = A");
+    check(fceux11_mapper_write(init.ctx, 0xF00C, 0x00, 0, &plan) == 0, who + ": write $F00C rc");
+    check_cell_u8(init, "IRQP", 16, who + ": IRQP = 16");
+    check(fceux11_mapper_write(init.ctx, 0xF008, 0x01, 0, &plan) == 0, who + ": write $F008 rc");
+    const OpWant irq_end[] = {{FCEUX11_MAPPER_OP_IRQ_END, 1, 0, 0}};
+    check_plan(plan, irq_end, 1, who + " write $F008");
+    check_cell_u8(init, "IRQA", 1, who + ": IRQA = 1");
+    // Count 253 -> 254 == 238 + 16 fires IRQBegin.
+    check(fceux11_mapper_write(init.ctx, 0xF000, 0x0D, 0, &plan) == 0, who + ": write $F000 0D rc");
+    check(fceux11_mapper_write(init.ctx, 0xF004, 0x0F, 0, &plan) == 0, who + ": write $F004 0F rc");
+    check_cell_u8(init, "IRQC", 0xFD, who + ": IRQC = FD");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": hblank rc");
+    const OpWant irq_begin[] = {{FCEUX11_MAPPER_OP_IRQ_BEGIN, 1, 0, 0}};
+    check_plan(plan, irq_begin, 1, who + " hblank fires IRQBegin at 254");
+    check_cell_u8(init, "IRQC", 0xFE, who + ": IRQC = FE");
+    // Negative difference does not fire.
+    check(fceux11_mapper_write(init.ctx, 0xF000, 0x01, 0, &plan) == 0, who + ": write $F000 01 rc");
+    check(fceux11_mapper_write(init.ctx, 0xF004, 0x00, 0, &plan) == 0, who + ": write $F004 00 rc");
+    check_cell_u8(init, "IRQC", 0x01, who + ": IRQC = 01");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": hblank rc #2");
+    check(plan.len == 0, who + ": negative difference does not fire");
+    check_cell_u8(init, "IRQC", 0x02, who + ": IRQC = 02");
+    // $F008 V=0 clears IRQA and IRQP.
+    check(fceux11_mapper_write(init.ctx, 0xF008, 0x00, 0, &plan) == 0, who + ": write $F008 00 rc");
+    check_plan(plan, irq_end, 1, who + " write $F008 V=0");
+    check_cell_u8(init, "IRQA", 0, who + ": IRQA = 0");
+    check_cell_u8(init, "IRQP", 0, who + ": IRQP = 0");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": disarmed hblank rc");
+    check(plan.len == 0, who + ": disarmed hblank emits no ops");
+    check_cell_u8(init, "IRQC", 0x02, who + ": disarmed hblank leaves IRQC");
+    // Resync: SyncPrg + SyncChr + SyncMirr (14 ops).
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+    check(plan.len == 14, who + ": resync emits 14 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 5, who + " resync: op[0]");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0x11, who + " resync: op[1]");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0x22, who + " resync: op[2]");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0x33, who + " resync: op[3]");
+    check_op(plan, 13, FCEUX11_MAPPER_OP_SETMIRROR, 0, 3, 0, who + " resync: op[13]");
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 0, who + ": reset emits no ops");
+    check_snapshot(init.ctx, 183, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+void abi_check_f14_tf1201() {
+    printf("\n--- direct ABI: origF14 / board 608 (UNIF TF1201) ---\n");
+    const std::string who = "F14/608";
+    const char* tags[] = {"PRG0", "PRG1", "MIRR", "SWAP", "CHR", "IRQC", "IRQP", "IRQA"};
+    const uint32_t lens[] = {1, 1, 1, 1, 8, 1, 1, 1};
+    MapperInit init;
+    check(create_board(608, init), who + ": create rc");
+    if (!init.ctx) return;
+    check_cells(init, tags, lens, 8, who);
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    const OpWant pw[] = {
+        {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF},
+        {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F14_UNLTF1201_WRITE, 0x8000, 0xFFFF},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0xFFFFFFFEu},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFFFFFFFFu},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0000, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0400, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0800, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0C00, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1000, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1400, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1800, 0},
+        {FCEUX11_MAPPER_OP_SETCHR1, 0, 0x1C00, 0},
+        {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+    };
+    check_plan(plan, pw, 15, who + " power");
+
+    // $8000 -> prg0, mirrored into both PRG0 and PRG1 cells.
+    check(fceux11_mapper_write(init.ctx, 0x8000, 0x10, 0, &plan) == 0, who + ": write $8000 rc");
+    const OpWant p1[] = {
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0x10},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0xFFFFFFFEu},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFFFFFFFFu},
+    };
+    check_plan(plan, p1, 4, who + " write $8000");
+    check_cell_u8(init, "PRG0", 0x10, who + ": PRG0 = 10");
+    check_cell_u8(init, "PRG1", 0x10, who + ": PRG1 cell mirrors prg0 = 10");
+
+    // $A000 -> the unsaved prg1; only the $A000 window changes.
+    check(fceux11_mapper_write(init.ctx, 0xA000, 0x22, 0, &plan) == 0, who + ": write $A000 rc");
+    const OpWant p2[] = {
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0x10},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0xFFFFFFFEu},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0x22},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFFFFFFFFu},
+    };
+    check_plan(plan, p2, 4, who + " write $A000");
+    check_cell_u8(init, "PRG0", 0x10, who + ": PRG0 unchanged after $A000");
+    check_cell_u8(init, "PRG1", 0x10, who + ": PRG1 cell unchanged after $A000");
+
+    // $9001 swap != 0 moves the fixed bank to $8000 and prg0 to $C000.
+    check(fceux11_mapper_write(init.ctx, 0x9001, 0x01, 0, &plan) == 0, who + ": write $9001 rc");
+    const OpWant pw_sw[] = {
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0xFFFFFFFEu},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0x10},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0x22},
+        {FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFFFFFFFFu},
+    };
+    check_plan(plan, pw_sw, 4, who + " write $9001");
+    check_cell_u8(init, "SWAP", 1, who + ": SWAP = 1");
+
+    // $9000 mirror -> SyncChr carries setmirror(mirr ^ 1).
+    check(fceux11_mapper_write(init.ctx, 0x9000, 0x01, 0, &plan) == 0, who + ": write $9000 rc");
+    check(plan.len == 9, who + ": write $9000 emits SyncChr (9 ops)");
+    check_op(plan, 8, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0, who + " write $9000: op[8]");
+    check_cell_u8(init, "MIRR", 1, who + ": MIRR = 1");
+
+    // CHR nibble writes: $B000, $B002, $B001, $B003.
+    check(fceux11_mapper_write(init.ctx, 0xB000, 0x12, 0, &plan) == 0, who + ": write $B000 rc");
+    check(plan.len == 9, who + ": write $B000 emits SyncChr (9 ops)");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0000, 0x02, who + " write $B000: op[0]");
+    check(fceux11_mapper_write(init.ctx, 0xB002, 0x34, 0, &plan) == 0, who + ": write $B002 rc");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0000, 0x42, who + " write $B002: op[0]");
+    check(fceux11_mapper_write(init.ctx, 0xB001, 0x0A, 0, &plan) == 0, who + ": write $B001 rc");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0400, 0x0A, who + " write $B001: op[1]");
+    check(fceux11_mapper_write(init.ctx, 0xB003, 0x05, 0, &plan) == 0, who + ": write $B003 rc");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR1, 0, 0x0400, 0x5A, who + " write $B003: op[1]");
+
+    // $F000 / $F002 nibble writes; no ops.
+    check(fceux11_mapper_write(init.ctx, 0xF000, 0x05, 0, &plan) == 0, who + ": write $F000 rc");
+    check(fceux11_mapper_write(init.ctx, 0xF002, 0x0A, 0, &plan) == 0, who + ": write $F002 rc");
+    check(plan.len == 0, who + ": $F000/$F002 emit no ops");
+    check_cell_u8(init, "IRQC", 0xA5, who + ": IRQC = A5");
+
+    // $F001/$F003: IRQA = V & 2; IRQEnd; bus_value 1 (scanline < 240) -> -8.
+    const OpWant irq_end[] = {{FCEUX11_MAPPER_OP_IRQ_END, 1, 0, 0}};
+    check(fceux11_mapper_write(init.ctx, 0xF001, 0x02, 1, &plan) == 0, who + ": write $F001 rc");
+    check_plan(plan, irq_end, 1, who + " write $F001");
+    check_cell_u8(init, "IRQA", 0x02, who + ": IRQA = 02");
+    check_cell_u8(init, "IRQC", 0x9D, who + ": IRQC = A5 - 8 = 9D");
+    // bus_value 0 (scanline >= 240): no subtraction.
+    check(fceux11_mapper_write(init.ctx, 0xF003, 0x00, 0, &plan) == 0, who + ": write $F003 rc");
+    check_plan(plan, irq_end, 1, who + " write $F003");
+    check_cell_u8(init, "IRQA", 0x00, who + ": IRQA = 00");
+    check_cell_u8(init, "IRQC", 0x9D, who + ": IRQC unchanged at 9D");
+    // Wrapping subtraction: 0x04 - 8 = 0xFC.
+    check(fceux11_mapper_write(init.ctx, 0xF000, 0x04, 0, &plan) == 0, who + ": write $F000 04 rc");
+    check(fceux11_mapper_write(init.ctx, 0xF002, 0x00, 0, &plan) == 0, who + ": write $F002 00 rc");
+    check_cell_u8(init, "IRQC", 0x04, who + ": IRQC = 04");
+    check(fceux11_mapper_write(init.ctx, 0xF001, 0x02, 1, &plan) == 0, who + ": write $F001 wrap rc");
+    check_cell_u8(init, "IRQC", 0xFC, who + ": IRQC wraps to FC");
+    check_cell_u8(init, "IRQA", 0x02, who + ": IRQA = 02 again");
+
+    // HBlank: count 237 fires, 238 does not.
+    check(fceux11_mapper_write(init.ctx, 0xF000, 0x0B, 0, &plan) == 0, who + ": write $F000 0B rc");
+    check(fceux11_mapper_write(init.ctx, 0xF002, 0x0E, 0, &plan) == 0, who + ": write $F002 0E rc");
+    check_cell_u8(init, "IRQC", 0xEB, who + ": IRQC = EB");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": hblank rc");
+    check(plan.len == 0, who + ": hblank 236 decrements silently");
+    check_cell_u8(init, "IRQC", 0xEC, who + ": IRQC = EC");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": hblank #2 rc");
+    const OpWant irq_begin[] = {{FCEUX11_MAPPER_OP_IRQ_BEGIN, 1, 0, 0}};
+    check_plan(plan, irq_begin, 1, who + " hblank fires IRQBegin at 237");
+    check_cell_u8(init, "IRQC", 0xED, who + ": IRQC = ED");
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0, &plan) == 0,
+          who + ": hblank #3 rc");
+    check(plan.len == 0, who + ": 238 does not retrigger");
+    check_cell_u8(init, "IRQC", 0xEE, who + ": IRQC = EE");
+
+    // Resync: PRG1 chunk replay + SyncPrg + SyncChr (13 ops).
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+    check(plan.len == 13, who + ": resync emits 13 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0xFFFFFFFEu, who + " resync: op[0]");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0x10, who + " resync: op[1]");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0x22, who + " resync: op[2]");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xFFFFFFFFu, who + " resync: op[3]");
+    check_op(plan, 12, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0, who + " resync: op[12]");
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 0, who + ": reset emits no ops");
+    check_snapshot(init.ctx, 608, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+void abi_check_f14() {
+    abi_check_f14_m117();
+    abi_check_f14_m183();
+    abi_check_f14_tf1201();
+}
+
 }  // namespace
 
 int main() {
@@ -1028,6 +1411,7 @@ int main() {
     printf("=== mapper P3 batch 2 worker B migration gate ===\n");
     abi_check_f11();
     abi_check_f12();
+    abi_check_f14();
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);
     printf("RESULT: %s\n", g_fail == 0 ? "PASSED" : "FAILED");

@@ -46,6 +46,11 @@ void F12RustPower(void);
 void F12RustReset(void);
 void F12RustStateRestore(int version);
 
+/// origF14 (current F12): boards 117/183/608 (UNIF TF1201).
+void F14RustInit(CartInfo* info, uint32_t board);
+void F14RustPower(void);
+void F14RustStateRestore(int version);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3B_RUST_H
