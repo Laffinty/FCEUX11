@@ -15,6 +15,7 @@ use crate::boards::addrlatch::AddrLatch;
 use crate::boards::f01::F01;
 use crate::boards::f05::F05;
 use crate::boards::f11::F11;
+use crate::boards::f12::F12;
 use crate::boards::f15::F15;
 use crate::boards::f40::F40;
 use crate::boards::f41::F41;
@@ -919,6 +920,56 @@ impl MapperBoard for F11 {
     }
 }
 
+impl MapperBoard for F12 {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F12::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F12::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F12::resync_into(self, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F12::reset_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F12::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F12::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F12::state_cells_mut(self))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -1022,6 +1073,12 @@ fn create_f11(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F11::new(*spec)?))
 }
 
+/// P3 batch 2 worker B (origF12): boards 31 / 235; UNIF 8157 -> 605,
+/// 70in1 -> 606, 70in1B -> 607.
+fn create_f12(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F12::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -1094,6 +1151,11 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::f11::owns_board,
         create: create_f11,
     },
+    Family {
+        name: "f12",
+        owns: crate::boards::f12::owns_board,
+        create: create_f12,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -1139,7 +1201,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11", "f12"]
         );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
@@ -1215,6 +1277,14 @@ mod tests {
         assert!(!(FAMILIES[13].owns)(31));
         assert!(!(FAMILIES[13].owns)(117));
         assert!(!(FAMILIES[13].owns)(471));
+        // P3 batch 2 worker B (origF12): 31 / 235 / 605 / 606 / 607.
+        for board in [31u32, 235, 605, 606, 607] {
+            assert!((FAMILIES[14].owns)(board), "F12 must own board {board}");
+        }
+        assert!(!(FAMILIES[14].owns)(0));
+        assert!(!(FAMILIES[14].owns)(28));
+        assert!(!(FAMILIES[14].owns)(117));
+        assert!(!(FAMILIES[14].owns)(222));
     }
 
     #[test]
@@ -1265,6 +1335,13 @@ mod tests {
             assert_eq!(f11.state_len(), 16);
             let mut f11 = f11;
             assert!(f11.cells_mut().is_some(), "board {board} cells");
+        }
+        for board in [31u32, 235, 605, 606, 607] {
+            let f12 = create_board(&spec(board)).unwrap();
+            assert_eq!(f12.state_len(), crate::boards::f12::STATE_LEN, "board {board}");
+            assert_eq!(f12.state_len(), 16);
+            let mut f12 = f12;
+            assert!(f12.cells_mut().is_some(), "board {board} cells");
         }
     }
 

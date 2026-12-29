@@ -563,12 +563,471 @@ void abi_check_f11() {
     abi_check_f11_m228();
 }
 
+// ---------------------------------------------------------------------------
+// origF12 (boards 31 / 235 / 605 (UNIF 8157) / 606 / 607 (UNIF 70in1 / B))
+// ---------------------------------------------------------------------------
+
+bool create_board_ex(uint32_t board, uint32_t prg_kb, uint8_t split_prg_chip,
+                     MapperInit& init) {
+    MapperSpec s;
+    std::memset(&s, 0, sizeof(s));
+    s.board = board;
+    s.mapper_number = board;
+    s.prg_banks_16k = 8;
+    s.chr_banks_8k = 8;
+    s.prg_kb = prg_kb;
+    s.chr_kb = 1024;
+    s.split_prg_chip = split_prg_chip;
+    std::memset(&init, 0, sizeof(init));
+    return fceux11_mapper_create(&s, &init) == 0 && init.ctx != nullptr;
+}
+
+void abi_check_f12_m31() {
+    printf("\n--- direct ABI: origF12 / board 31 ---\n");
+    const std::string who = "F12/31";
+    MapperInit init;
+    check(create_board(31, init), who + ": create rc");
+    if (!init.ctx) return;
+    const char* tags[] = {"REGS"};
+    const uint32_t lens[] = {8};
+    check_cells(init, tags, lens, 1, who);
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    const OpWant pw[] = {
+        {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0x8000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0x9000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xA000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xC000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xD000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xE000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xF000, 0xFF},
+        {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF},
+        {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F12_M31_WRITE, 0x5000, 0x5FFF},
+    };
+    check_plan(plan, pw, 11, who + " power");
+    const MapperCell* regs = find_cell(init, "REGS");
+    check(regs && regs->ptr && regs->ptr[7] == 0xFF, who + ": power REGS[7] = FF");
+
+    check(fceux11_mapper_write(init.ctx, 0x5003, 0x22, 0, &plan) == 0,
+          who + ": write $5003 rc");
+    const OpWant w1[] = {
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0x8000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0x9000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xA000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB000, 0x22},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xC000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xD000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xE000, 0},
+        {FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xF000, 0xFF},
+    };
+    check_plan(plan, w1, 8, who + " write $5003");
+    check(regs && regs->ptr && regs->ptr[3] == 0x22, who + ": REGS[3] = 22");
+
+    // Outside the $5000-$5FFF window the Rust side emits nothing.
+    check(fceux11_mapper_write(init.ctx, 0x6000, 0x77, 0, &plan) == 0,
+          who + ": write $6000 rc");
+    check(plan.len == 0, who + ": write $6000 emits no ops");
+    check(regs && regs->ptr && regs->ptr[0] == 0x00, who + ": $6000 leaves REGS[0]");
+
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 0, who + ": reset emits no ops (no legacy Reset)");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+    check_plan(plan, w1, 8, who + " resync");
+    check_snapshot(init.ctx, 31, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+void abi_check_f12_m235() {
+    printf("\n--- direct ABI: origF12 / board 235 ---\n");
+    const char* tags[] = {"CREG", "OB", "UROM", "UDTA"};
+    const uint32_t lens[] = {2, 1, 1, 1};
+    {
+        const std::string who = "F12/235";
+        MapperInit init;
+        check(create_board(235, init), who + ": create rc");
+        if (!init.ctx) return;
+        check_cells(init, tags, lens, 4, who);
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+        const OpWant pw[] = {
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_P3B_F12_M235_READ, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0},
+        };
+        check_plan(plan, pw, 5, who + " power");
+        check_cell_u8(init, "OB", 0, who + ": power OB = 0");
+
+        // A = 0x8C00: bank 0, cmdreg & 0x400 -> mirror MI_0, cmdreg & 0x800
+        // -> p = 0, both halves set to 0; unromData = V = 0x05.
+        check(fceux11_mapper_write(init.ctx, 0x8C00, 0x05, 0, &plan) == 0,
+              who + ": write $8C00 rc");
+        const OpWant w1[] = {
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 2, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0},
+        };
+        check_plan(plan, w1, 3, who + " write $8C00");
+        check(cell_u16(init, "CREG", who) == 0x8C00, who + ": CREG = 0x8C00");
+        check_cell_u8(init, "UDTA", 0x05, who + ": UDTA = 05");
+
+        // A = 0x8000: bit 13 is clear -> mirror ((0x8000 >> 13) & 1) ^ 1 = 1
+        // (MI_V), prg32 = 0.
+        check(fceux11_mapper_write(init.ctx, 0x8000, 0x00, 0, &plan) == 0,
+              who + ": write $8000 rc");
+        const OpWant w2[] = {
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0},
+        };
+        check_plan(plan, w2, 2, who + " write $8000");
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+        check_plan(plan, w2, 2, who + " resync");
+        check_snapshot(init.ctx, 235, who);
+        fceux11_mapper_close(init.ctx);
+    }
+    {
+        const std::string who = "F12/235-64k";
+        MapperInit init;
+        check(create_board_ex(235, 64, 0, init), who + ": create rc");
+        if (!init.ctx) return;
+        check_cells(init, tags, lens, 4, who);
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+        const OpWant pw[] = {
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_P3B_F12_M235_READ, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0},
+        };
+        check_plan(plan, pw, 5, who + " power");
+
+        // bank = cmdreg & 0x1F = 2 >= 64K / 32K -> open bus only, no ops.
+        check(fceux11_mapper_write(init.ctx, 0x8002, 0x00, 0, &plan) == 0,
+              who + ": write $8002 rc");
+        check(plan.len == 0, who + ": out-of-range bank emits no ops");
+        check_cell_u8(init, "OB", 1, who + ": OB = 1");
+        check(cell_u16(init, "CREG", who) == 0x8002, who + ": CREG = 0x8002");
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+        check(plan.len == 0, who + ": resync keeps open bus");
+        // The open-bus flag is consumed by the C++ read thunk, not by Sync.
+        // A 64K ROM has no 128K toggle, so Reset keeps unrom = 0.
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+        const OpWant rs[] = {
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0},
+        };
+        check_plan(plan, rs, 2, who + " reset (64K)");
+        check_cell_u8(init, "OB", 1, who + ": reset keeps OB = 1");
+        check_snapshot(init.ctx, 235, who);
+        fceux11_mapper_close(init.ctx);
+    }
+    {
+        const std::string who = "F12/235-128k";
+        MapperInit init;
+        check(create_board_ex(235, 128, 0, init), who + ": create rc");
+        if (!init.ctx) return;
+        check_cells(init, tags, lens, 4, who);
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+        // Reset toggles unrom on for a 128K ROM; pages = 8, unromData = 0.
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+        const OpWant rs[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, rs, 3, who + " reset -> unrom on");
+        check_cell_u8(init, "UROM", 1, who + ": reset toggles UROM = 1");
+        // The second reset toggles unrom back off: Sync takes the normal
+        // branch (mirror + prg32).
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset #2 rc");
+        const OpWant rs_off[] = {
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0},
+        };
+        check_plan(plan, rs_off, 2, who + " reset #2");
+        check_cell_u8(init, "UROM", 0, who + ": second reset toggles UROM = 0");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset #3 rc");
+        // Write while unrom is on: cmdreg = A, UDTA = V, Sync unrom branch.
+        check(fceux11_mapper_write(init.ctx, 0x8001, 0x03, 0, &plan) == 0,
+              who + ": write $8001 rc");
+        const OpWant wu[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 3},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, wu, 3, who + " write in unrom branch");
+        check_cell_u8(init, "UDTA", 3, who + ": UDTA = 3");
+        check_snapshot(init.ctx, 235, who);
+        fceux11_mapper_close(init.ctx);
+    }
+}
+
+void abi_check_f12_8157() {
+    printf("\n--- direct ABI: origF12 / board 605 (UNIF 8157) ---\n");
+    const char* tags[] = {"REST", "CREG"};
+    const uint32_t lens[] = {1, 2};
+    {
+        const std::string who = "F12/605";
+        MapperInit init;
+        check(create_board(605, init), who + ": create rc");
+        if (!init.ctx) return;
+        check_cells(init, tags, lens, 2, who);
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+        const OpWant pw[] = {
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_READ, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, pw, 6, who + " power");
+        check_cell_u8(init, "REST", 0, who + ": power REST = 0");
+
+        // cmdreg = 0x8260: base = 0x60 >> 2 = 0x18, bank = 0,
+        // lbank = 7 (bit 0x200), mirror = ((0x60 & 2) >> 1) ^ 1 = 1.
+        check(fceux11_mapper_write(init.ctx, 0x8260, 0x00, 0, &plan) == 0,
+              who + ": write $8260 rc");
+        const OpWant w1[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0x18},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0x1F},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, w1, 3, who + " write $8260");
+        check(cell_u16(init, "CREG", who) == 0x8260, who + ": CREG = 0x8260");
+
+        // cmdreg = 0x806C: bank = (0x0C) >> 2 = 3, lbank = 0, mirror 1.
+        check(fceux11_mapper_write(init.ctx, 0x806C, 0x00, 0, &plan) == 0,
+              who + ": write $806C rc");
+        const OpWant w2[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0x1B},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0x18},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, w2, 3, who + " write $806C");
+
+        // cmdreg = 0x8262: mirror bit1 set -> ((2 >> 1) ^ 1) = 0.
+        check(fceux11_mapper_write(init.ctx, 0x8262, 0x00, 0, &plan) == 0,
+              who + ": write $8262 rc");
+        const OpWant w3[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0x18},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0x1F},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0},
+        };
+        check_plan(plan, w3, 3, who + " write $8262");
+
+        // Reset restarts the reset counter at 1 and clears cmdreg.
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+        const OpWant rs[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, rs, 3, who + " reset");
+        check_cell_u8(init, "REST", 1, who + ": reset REST = 1");
+        check(cell_u16(init, "CREG", who) == 0, who + ": reset CREG = 0");
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+        check_plan(plan, rs, 3, who + " resync");
+        check_snapshot(init.ctx, 605, who);
+        fceux11_mapper_close(init.ctx);
+    }
+    {
+        const std::string who = "F12/605-split";
+        MapperInit init;
+        check(create_board_ex(605, 512, 1, init), who + ": create rc");
+        if (!init.ctx) return;
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+        const OpWant pw[] = {
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_READ, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_SETPRG16R, 0, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16R, 0, 0xC000, 0},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, pw, 6, who + " power (split chip base 0)");
+        // cmdreg = 0x8260: base = 0x18 -> chip 3, bank 0, lbank 7.
+        check(fceux11_mapper_write(init.ctx, 0x8260, 0x00, 0, &plan) == 0,
+              who + ": write $8260 rc");
+        const OpWant w1[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16R, 3, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16R, 3, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, w1, 3, who + " write $8260 (split chip)");
+        check_snapshot(init.ctx, 605, who);
+        fceux11_mapper_close(init.ctx);
+    }
+}
+
+void abi_check_f12_70in1() {
+    printf("\n--- direct ABI: origF12 / boards 606, 607 (UNIF 70in1 / 70in1B) ---\n");
+    const char* tags[] = {"LB", "DPSW", "PRG", "CHR", "BM", "MIRR"};
+    const uint32_t lens[] = {1, 1, 1, 1, 1, 1};
+    {
+        const std::string who = "F12/606";
+        MapperInit init;
+        check(create_board(606, init), who + ": create rc");
+        if (!init.ctx) return;
+        check_cells(init, tags, lens, 6, who);
+        check_cell_u8(init, "DPSW", 0x0D, who + ": new DPSW = 0D");
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+        const OpWant pw[] = {
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_READ, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE, 0x8000, 0xFFFF},
+        };
+        check_plan(plan, pw, 7, who + " power");
+
+        // A & 0x4000: BM = 0x20, PRG = 3 -> prg32((0 | 3) >> 1 = 1).
+        check(fceux11_mapper_write(init.ctx, 0xC023, 0x00, 0, &plan) == 0,
+              who + ": write $C023 rc");
+        const OpWant w1[] = {
+            {FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 1},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+        };
+        check_plan(plan, w1, 3, who + " write $C023");
+        check_cell_u8(init, "BM", 0x20, who + ": BM = 20");
+        check_cell_u8(init, "PRG", 3, who + ": PRG = 3");
+
+        // A & 0x4000 clear: MIRR = ((0x8010 & 0x20) >> 5) ^ 1 = 1,
+        // CHR = 0x8010 & 7 = 0.
+        check(fceux11_mapper_write(init.ctx, 0x8010, 0x00, 0, &plan) == 0,
+              who + ": write $8010 rc");
+        const OpWant w2[] = {
+            {FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 1},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+        };
+        check_plan(plan, w2, 3, who + " write $8010");
+        check_cell_u8(init, "MIRR", 1, who + ": MIRR = 1");
+        check_cell_u8(init, "CHR", 0, who + ": CHR = 0");
+
+        // BM = 0x30: both halves = LB | PRG = 3.
+        check(fceux11_mapper_write(init.ctx, 0xC033, 0x00, 0, &plan) == 0,
+              who + ": write $C033 rc");
+        const OpWant w3[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 3},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 3},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+        };
+        check_plan(plan, w3, 4, who + " write $C033");
+        check_cell_u8(init, "BM", 0x30, who + ": BM = 30");
+        check_cell_u8(init, "PRG", 3, who + ": PRG = 3 (0xC033 & 7)");
+
+        // Reset: BM = 0, LB = 0, Sync keeps PRG = 3, then DPSW = 0x0E.
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+        const OpWant rs[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 3},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+        };
+        check_plan(plan, rs, 4, who + " reset");
+        check_cell_u8(init, "BM", 0, who + ": reset BM = 0");
+        check_cell_u8(init, "DPSW", 0x0E, who + ": reset DPSW = 0E");
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+        check_plan(plan, rs, 4, who + " resync");
+        check_snapshot(init.ctx, 606, who);
+        fceux11_mapper_close(init.ctx);
+    }
+    {
+        const std::string who = "F12/607";
+        MapperInit init;
+        check(create_board(607, init), who + ": create rc");
+        if (!init.ctx) return;
+        check_cells(init, tags, lens, 6, who);
+        check_cell_u8(init, "DPSW", 0x06, who + ": new DPSW = 06");
+        Plan plan;
+        std::memset(&plan, 0, sizeof(plan));
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+        const OpWant pw[] = {
+            {FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0},
+            {FCEUX11_MAPPER_OP_INSTALL_READ, FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_READ, 0x8000, 0xFFFF},
+            {FCEUX11_MAPPER_OP_INSTALL_WRITE, FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE, 0x8000, 0xFFFF},
+        };
+        check_plan(plan, pw, 6, who + " power (large banks skips chr8)");
+
+        // Banked write: BM = 0, PRG = 1.
+        check(fceux11_mapper_write(init.ctx, 0xC001, 0x00, 0, &plan) == 0,
+              who + ": write $C001 rc");
+        const OpWant w1[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 1},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0},
+        };
+        check_plan(plan, w1, 3, who + " write $C001");
+        check_cell_u8(init, "BM", 0, who + ": BM = 0");
+        check_cell_u8(init, "PRG", 1, who + ": PRG = 1");
+
+        // Non-banked write: MIRR = ((0x8003 & 0x20) >> 5) ^ 1 = 1,
+        // LB = (0x8003 & 3) << 3 = 0x18, no CHR cell on the B variant.
+        check(fceux11_mapper_write(init.ctx, 0x8003, 0x00, 0, &plan) == 0,
+              who + ": write $8003 rc");
+        const OpWant w2[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0x19},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0x1F},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, w2, 3, who + " write $8003");
+        check_cell_u8(init, "LB", 0x18, who + ": LB = 18");
+        check_cell_u8(init, "CHR", 0, who + ": CHR untouched on 70in1B");
+
+        // Reset: BM = 0, LB = 0, Sync keeps PRG = 1, then DPSW = 0x07.
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+        const OpWant rs[] = {
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 1},
+            {FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7},
+            {FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0},
+        };
+        check_plan(plan, rs, 3, who + " reset");
+        check_cell_u8(init, "LB", 0, who + ": reset LB = 0");
+        check_cell_u8(init, "DPSW", 0x07, who + ": reset DPSW = 07");
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0, who + ": resync rc");
+        check_plan(plan, rs, 3, who + " resync");
+        check_snapshot(init.ctx, 607, who);
+        fceux11_mapper_close(init.ctx);
+    }
+}
+
+void abi_check_f12() {
+    abi_check_f12_m31();
+    abi_check_f12_m235();
+    abi_check_f12_8157();
+    abi_check_f12_70in1();
+}
+
 }  // namespace
 
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== mapper P3 batch 2 worker B migration gate (origF11) ===\n");
+    printf("=== mapper P3 batch 2 worker B migration gate ===\n");
     abi_check_f11();
+    abi_check_f12();
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);
     printf("RESULT: %s\n", g_fail == 0 ? "PASSED" : "FAILED");

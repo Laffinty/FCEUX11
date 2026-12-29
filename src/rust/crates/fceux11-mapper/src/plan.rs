@@ -393,6 +393,17 @@ pub const HANDLER_P3B_F11_M228_WRITE_RAM: u8 = 197;
 pub const HANDLER_P3B_F11_M228_READ_RAM: u8 = 198;
 pub const HANDLER_P3B_F11_M228_WRITE: u8 = 199;
 
+// P3 batch 2 worker B, origF12 (current generator F10): pre-allocated handler
+// ids 200..=206 (legacy boards 31 / 235 / 605 / 606 / 607).  Additive: no
+// existing handler id moves.
+pub const HANDLER_P3B_F12_M31_WRITE: u8 = 200;
+pub const HANDLER_P3B_F12_M235_WRITE: u8 = 201;
+pub const HANDLER_P3B_F12_M235_READ: u8 = 202;
+pub const HANDLER_P3B_F12_UNL8157_WRITE: u8 = 203;
+pub const HANDLER_P3B_F12_UNL8157_READ: u8 = 204;
+pub const HANDLER_P3B_F12_BMC70IN1_WRITE: u8 = 205;
+pub const HANDLER_P3B_F12_BMC70IN1_READ: u8 = 206;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1179,6 +1190,30 @@ mod tests {
         assert_eq!(HANDLER_P3_F41_WRITE, 226);
     }
 
+    /// P3 batch 2 worker B (origF12): the 7 handler ids occupy the
+    /// pre-allocated 200..=206 block, frozen and pairwise distinct.
+    #[test]
+    fn the_p3b_f12_handler_ids_are_frozen_and_disjoint() {
+        let ids = [
+            HANDLER_P3B_F12_M31_WRITE,
+            HANDLER_P3B_F12_M235_WRITE,
+            HANDLER_P3B_F12_M235_READ,
+            HANDLER_P3B_F12_UNL8157_WRITE,
+            HANDLER_P3B_F12_UNL8157_READ,
+            HANDLER_P3B_F12_BMC70IN1_WRITE,
+            HANDLER_P3B_F12_BMC70IN1_READ,
+        ];
+        assert_eq!(ids.len(), 7);
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(*id, 200 + i as u8, "F12 handler {i} must keep its pre-allocated id");
+        }
+        for (i, a) in ids.iter().enumerate() {
+            for b in &ids[i + 1..] {
+                assert_ne!(a, b, "F12 handler ids must be disjoint");
+            }
+        }
+    }
+
 
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
@@ -1602,6 +1637,34 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3B_F11_M228_WRITE",
                 HANDLER_P3B_F11_M228_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3B_F12_M31_WRITE",
+                HANDLER_P3B_F12_M31_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE",
+                HANDLER_P3B_F12_M235_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3B_F12_M235_READ",
+                HANDLER_P3B_F12_M235_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE",
+                HANDLER_P3B_F12_UNL8157_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_READ",
+                HANDLER_P3B_F12_UNL8157_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE",
+                HANDLER_P3B_F12_BMC70IN1_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_READ",
+                HANDLER_P3B_F12_BMC70IN1_READ as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

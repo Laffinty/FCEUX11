@@ -16,8 +16,9 @@
  */
 // mapper_p3b_rust.h -- P3 batch 2 worker B: origF11 (boards 28 / 132 / 172 /
 // 173 / 216 / 225 / 255 / 228, current generator F09), origF12 (boards 31 /
-// 235 / 605 / 606 / 607, current generator F10) and origF14 (boards 117 /
-// 183 / 608, current generator F12) on the Rust backend.
+// 235 / 605 (UNIF 8157) / 606 (UNIF 70in1) / 607 (UNIF 70in1B), current
+// generator F10) and origF14 (boards 117 / 183 / 608 (UNIF TF1201), current
+// generator F12) on the Rust backend.
 //
 // One bridge translation unit, three independent contexts (one per family)
 // because the three families are independent and never run at the same time.
@@ -38,6 +39,12 @@ void F11RustInit(CartInfo* info, uint32_t board);
 void F11RustPower(void);
 void F11RustReset(void);
 void F11RustStateRestore(int version);
+
+/// origF12 (current F10): boards 31/235/605/606/607.
+void F12RustInit(CartInfo* info, uint32_t board);
+void F12RustPower(void);
+void F12RustReset(void);
+void F12RustStateRestore(int version);
 
 }  // namespace fceu11
 

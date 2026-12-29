@@ -18,48 +18,17 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// P3 batch 2 worker B (origF12): mapper 31 runs on the Rust backend
+// (src/mapper_p3b_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f12.rs).
+// The legacy statics, StateRegs and handlers that used to live here are gone;
+// Mapper31_Init is a trampoline kept for the loader table (ines_bmap.h).
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 regs[8];
-
-static SFORMAT StateRegs[] =
-{
-	{ regs, 8, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	for (int i=0; i < 8; ++i)
-	{
-		setprg4(0x8000 + (0x1000 * i), regs[i]);
-	}
-}
-
-static DECLFW(M31Write) {
-	if (A >= 0x5000 && A <= 0x5FFF)
-	{
-		regs[A&7] = V;
-		Sync();
-	}
-}
-
-static void M31Power(void) {
-	setchr8(0);
-	regs[7] = 0xFF;
-	Sync();
-	SetReadHandler(0x8000, 0xffff, CartBR);
-	SetWriteHandler(0x5000, 0x5fff, M31Write);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3b_rust.h"
 
 void Mapper31_Init(CartInfo *info) {
-	info->Power = M31Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F12RustInit(info, 31);
 }
 
 // v1.8 Phase F incremental.

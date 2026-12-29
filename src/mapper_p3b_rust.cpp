@@ -15,29 +15,25 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 // mapper_p3b_rust.cpp -- P3 batch 2 worker B: origF11 (current generator F09)
-// on the Rust backend.
+// and origF12 (current generator F10) on the Rust backend.
 //
 // This file is the one translation unit that calls the mapper C ABI for the
-// origF11 boards.  Everything that decides mapping state lives in
-// src/rust/crates/fceux11-mapper/src/boards/f11.rs; this bridge only:
+// origF11 and origF12 boards.  Everything that decides mapping state lives in
+// src/rust/crates/fceux11-mapper/src/boards/f11.rs and boards/f12.rs; this
+// bridge only:
 //
 //   * registers the legacy-order ex-state cells through register_cells and
 //     remembers the cell addresses the C++ read handlers need;
 //   * forwards every write window to fceux11_mapper_write through the
-//     pre-allocated handler ids 186..=199;
-//   * serves the four legacy read handlers from the Rust-owned cells
-//     (22211 low read, 216 $5000 read, 225 low read, 228 RAM read);
-//   * exposes the Power / Reset / StateRestore phase thunks (Reset is wired
-//     only for 28 / 225 / 255 / 228, matching legacy info->Reset).
+//     pre-allocated handler ids 186..=199 (F11) and 200..=206 (F12);
+//   * serves the legacy read handlers from the Rust-owned cells (F11: 22211
+//     low read, 216 $5000 read, 225 low read, 228 RAM read; F12: 235 open-bus
+//     read, 8157 reset-adjusted read, 70in1 dip-switch read);
+//   * exposes the Power / Reset / StateRestore phase thunks.
 //
-// Handler id allocation (global, frozen, origF11 block 186..=199):
-//   186 F11_M28_WRITE_EXP     187 F11_M28_WRITE_PRG
-//   188 F11_M22211_WRITE_LO   189 F11_M22211_WRITE_HI  190 F11_M22211_READ_LO
-//   191 F11_M216_WRITE_5000   192 F11_M216_WRITE_HI    193 F11_M216_READ_5000
-//   194 F11_M225_WRITE_LO     195 F11_M225_WRITE       196 F11_M225_READ_LO
-//   197 F11_M228_WRITE_RAM    198 F11_M228_READ_RAM    199 F11_M228_WRITE
-// The $8000-$FFFF CartBR windows use the shared read id 0 and the $6000-$7FFF
-// WRAM window uses the shared CartBW write id 0.
+// Handler id allocation (global, frozen):
+//   186..=199 origF11
+//   200..=206 origF12
 
 #include "mapper_p3b_rust.h"
 #include "mapper_rust_bridge.h"
@@ -47,8 +43,9 @@
 #include <cstring>
 
 #include "boards/mapinc_bus.h"    // types, cart.h, fceu.h, state.h, setprg*/setchr*
-#include "bus.h"                  // fceu11::g_bus (prg_size)
+#include "bus.h"                  // fceu11::g_bus (prg_size / prg_ptr)
 #include "cpu.h"                  // g_cpu (native_layout().DB)
+#include "ines.h"                 // head (235 PRG-ROM size)
 #include "rust/fceux11_rust.h"    // fceux11_mapper_*
 
 namespace {
@@ -203,6 +200,159 @@ uint8_t F11M228RamRead(uint32_t A) {
     return g_f11_c0 ? g_f11_c0[A & 3] : 0x00;
 }
 
+// ---------------------------------------------------------------------------
+// origF12 (current generator F10)
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_f12_state;
+Plan g_f12_plan{};
+
+// Cells the origF12 read handlers need (unused slots stay null):
+//   235: OB; 605: REST + CREG(2); 606/607: BM + DPSW.
+uint8_t* g_f12_ob = nullptr;
+uint8_t* g_f12_creg = nullptr;
+uint8_t* g_f12_rest = nullptr;
+uint8_t* g_f12_bm = nullptr;
+uint8_t* g_f12_dpsw = nullptr;
+
+void F12M31Write(uint32_t A, uint8_t V);
+void F12M235Write(uint32_t A, uint8_t V);
+void F12Unl8157Write(uint32_t A, uint8_t V);
+void F12Bmc70Write(uint32_t A, uint8_t V);
+uint8_t F12M235Read(uint32_t A);
+uint8_t F12Unl8157Read(uint32_t A);
+uint8_t F12Bmc70Read(uint32_t A);
+
+const fceu11::mapper_exec::ReadHandlerEntry kF12Reads[] = {
+    {FCEUX11_MAPPER_HANDLER_P3B_F12_M235_READ, F12M235Read},
+    {FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_READ, F12Unl8157Read},
+    {FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_READ, F12Bmc70Read},
+};
+
+const fceu11::mapper_exec::WriteHandlerEntry kF12Writes[] = {
+    {FCEUX11_MAPPER_HANDLER_P3B_F12_M31_WRITE, F12M31Write},
+    {FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE, F12M235Write},
+    {FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE, F12Unl8157Write},
+    {FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE, F12Bmc70Write},
+};
+
+fceu11::mapper_exec::Env make_env_f12() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_f12_state, "mapper p3b f12 rust", kF12Reads,
+        sizeof(kF12Reads) / sizeof(kF12Reads[0]), kF12Writes,
+        sizeof(kF12Writes) / sizeof(kF12Writes[0]));
+}
+
+void forward_write_f12(uint32_t A, uint8_t V, uint8_t handler_id) {
+    if (!g_f12_state.ctx) {
+        FCEU_PrintError("mapper p3b f12 rust: write without a context (handler %u)",
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    const int rc = fceux11_mapper_write(g_f12_state.ctx, A, V, 0, &g_f12_plan);
+    if (rc != 0) {
+        FCEU_PrintError("mapper p3b f12 rust: write failed (%d, handler %u)", rc,
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_f12_plan.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_f12_plan, make_env_f12());
+}
+
+void F12M31Write(uint32_t A, uint8_t V) {
+    forward_write_f12(A, V, FCEUX11_MAPPER_HANDLER_P3B_F12_M31_WRITE);
+}
+void F12M235Write(uint32_t A, uint8_t V) {
+    forward_write_f12(A, V, FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE);
+}
+void F12Unl8157Write(uint32_t A, uint8_t V) {
+    forward_write_f12(A, V, FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE);
+}
+void F12Bmc70Write(uint32_t A, uint8_t V) {
+    forward_write_f12(A, V, FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE);
+}
+
+// Legacy M235Read: consume the open-bus flag once and return the CPU DB byte,
+// otherwise CartBR(A).
+uint8_t F12M235Read(uint32_t A) {
+    if (g_f12_ob && *g_f12_ob != 0) {
+        *g_f12_ob = 0;
+        return g_cpu.native_layout().DB;
+    }
+    return CartBR(A);
+}
+
+// Legacy UNL8157Read: under 1 MiB PRG and cmdreg bit 0x100, the low nibble of
+// the address is replaced by the reset counter before CartBR.
+uint8_t F12Unl8157Read(uint32_t A) {
+    const uint16_t cmdreg =
+        g_f12_creg ? static_cast<uint16_t>(g_f12_creg[0] | (g_f12_creg[1] << 8)) : 0;
+    const uint8_t reset = g_f12_rest ? *g_f12_rest : 0;
+    if ((cmdreg & 0x100) && (fceu11::g_bus.prg_size()[0] < (1024u * 1024u))) {
+        A = (A & 0xFFF0u) + reset;
+    }
+    return CartBR(A);
+}
+
+// Legacy BMC70in1Read: in bank mode 0x10 the low nibble of the address becomes
+// the dip-switch value; otherwise a plain CartBR(A).
+uint8_t F12Bmc70Read(uint32_t A) {
+    if (g_f12_bm && *g_f12_bm == 0x10) {
+        const uint8_t dpsw = g_f12_dpsw ? *g_f12_dpsw : 0;
+        return CartBR((A & 0xFFF0u) | dpsw);
+    }
+    return CartBR(A);
+}
+
+// Legacy SFORMAT chunk tags are 4 raw bytes ("OB\0\0", "LB\0\0",
+// "BM\0\0"), but the shared register_cells() forwards each Rust tag to
+// AddExState(ptr, len, 0, tag), whose desc copy holds only strlen(tag)+1
+// bytes, so a 2-character tag leaves the 4th savestate header byte
+// undefined.  origF12 has three such tags (235 OB, 606/607 LB and BM):
+// register the F12 cells through a SFORMAT table with explicit 4-byte
+// zero-padded tags so the chunk stream stays byte-identical to legacy.
+struct P3bCellTable {
+    SFORMAT entries[FCEUX11_MAPPER_MAX_CELLS + 1];
+    char tags[FCEUX11_MAPPER_MAX_CELLS][4];
+};
+P3bCellTable g_f12_cell_table;
+
+void register_cells_f12(const MapperInit& init) {
+    if (!init.cells || init.cell_count == 0) return;
+    if (init.cell_count > FCEUX11_MAPPER_MAX_CELLS) {
+        FCEU_PrintError("mapper p3b f12 rust: cell_count %u exceeds MAX_CELLS %u",
+                        static_cast<unsigned>(init.cell_count),
+                        static_cast<unsigned>(FCEUX11_MAPPER_MAX_CELLS));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    for (uint32_t i = 0; i <= FCEUX11_MAPPER_MAX_CELLS; ++i) {
+        g_f12_cell_table.entries[i].v = nullptr;
+        g_f12_cell_table.entries[i].s = 0;
+        g_f12_cell_table.entries[i].desc = nullptr;
+    }
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < init.cell_count; ++i) {
+        const MapperCell& cell = init.cells[i];
+        if (!cell.ptr || !cell.tag || cell.len == 0) continue;
+        char* tag = g_f12_cell_table.tags[n];
+        std::memset(tag, 0, 4);
+        for (uint32_t k = 0; k < 4; ++k) {
+            const char c = cell.tag[k];
+            if (c == '\0') break;
+            tag[k] = c;
+        }
+        g_f12_cell_table.entries[n].v = cell.ptr;
+        g_f12_cell_table.entries[n].s = cell.len;
+        g_f12_cell_table.entries[n].desc = tag;
+        ++n;
+    }
+    if (n == 0) return;
+    AddExState(&g_f12_cell_table.entries[0], ~0u, 0, nullptr);
+}
+
 }  // namespace
 
 void fceu11::F11RustInit(CartInfo* info, uint32_t board) {
@@ -273,4 +423,64 @@ void fceu11::F11RustReset(void) {
 void fceu11::F11RustStateRestore(int version) {
     (void)version;
     mapper_bridge::apply_resync(g_f11_state, "mapper p3b f11 rust", make_env_f11());
+}
+
+void fceu11::F12RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_f12_state);
+    g_f12_ob = nullptr;
+    g_f12_creg = nullptr;
+    g_f12_rest = nullptr;
+    g_f12_bm = nullptr;
+    g_f12_dpsw = nullptr;
+
+    MapperSpec spec = mapper_bridge::make_spec(board, info);
+    if (board == 235) {
+        // Legacy PRGROMSize = head.ROM_size * 16384; Rust wants KiB.
+        spec.prg_kb = static_cast<uint32_t>(head.ROM_size) * 16u;
+    } else if (board == 605) {
+        spec.prg_kb = fceu11::g_bus.prg_size()[0] / 1024u;
+        spec.split_prg_chip =
+            (fceu11::g_bus.prg_ptr()[1] != nullptr) ? 1 : 0;
+    }
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_f12_state, spec,
+                                       "mapper p3b f12 rust", &init)) {
+        return;
+    }
+
+    register_cells_f12(init);
+
+    if (board == 235) {
+        g_f12_ob = find_cell(init, "OB");
+    } else if (board == 605) {
+        g_f12_rest = find_cell(init, "REST");
+        g_f12_creg = find_cell(init, "CREG");
+    } else if (board == 606 || board == 607) {
+        g_f12_bm = find_cell(init, "BM");
+        g_f12_dpsw = find_cell(init, "DPSW");
+    }
+
+    if (info) {
+        info->Power = F12RustPower;
+        // Legacy only installs Reset on 235 / 605 / 606 / 607 (31 has none).
+        if (board == 235 || board == 605 || board == 606 || board == 607) {
+            info->Reset = F12RustReset;
+        }
+    }
+    GameStateRestore = F12RustStateRestore;
+}
+
+void fceu11::F12RustPower(void) {
+    mapper_bridge::apply_power(g_f12_state, "mapper p3b f12 rust", make_env_f12());
+}
+
+void fceu11::F12RustReset(void) {
+    mapper_bridge::apply_reset(g_f12_state, "mapper p3b f12 rust", make_env_f12());
+}
+
+void fceu11::F12RustStateRestore(int version) {
+    (void)version;
+    mapper_bridge::apply_resync(g_f12_state, "mapper p3b f12 rust", make_env_f12());
 }

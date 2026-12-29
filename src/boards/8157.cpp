@@ -21,65 +21,14 @@
  *
  */
 
+// P3 batch 2 worker B (origF12): UNIF 8157 runs on the Rust backend
+// (src/mapper_p3b_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f12.rs).
+// The legacy statics, StateRegs and handlers that used to live here are gone;
+// UNL8157_Init is a trampoline kept for the loader table (unif_bmap.h).
+
 #include "mapinc_bus.h"
-
-static uint16 cmdreg;
-static uint8 reset;
-static SFORMAT StateRegs[] =
-{
-	{ &reset, 1, "REST" },
-	{ &cmdreg, 2, "CREG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	uint32 base = ((cmdreg & 0x060) | ((cmdreg & 0x100) >> 1)) >> 2;
-	uint32 bank = (cmdreg & 0x01C) >> 2;
-	uint32 lbank = (cmdreg & 0x200) ? 7 : ((cmdreg & 0x80) ? bank : 0);
-	if (fceu11::g_bus.prg_ptr()[1]) {
-		setprg16r(base >> 3, 0x8000, bank);        // for versions with split ROMs
-		setprg16r(base >> 3, 0xC000, lbank);
-	} else {
-		setprg16(0x8000, base | bank);
-		setprg16(0xC000, base | lbank);
-	}
-	setmirror(((cmdreg & 2) >> 1) ^ 1);
-}
-
-static DECLFR(UNL8157Read) {
-	if ((cmdreg & 0x100) && (PRGsize[0] < (1024 * 1024))) {
-		A = (A & 0xFFF0) + reset;
-	}
-	return CartBR(A);
-}
-
-static DECLFW(UNL8157Write) {
-	cmdreg = A;
-	Sync();
-}
-
-static void UNL8157Power(void) {
-	setchr8(0);
-	SetWriteHandler(0x8000, 0xFFFF, UNL8157Write);
-	SetReadHandler(0x8000, 0xFFFF, UNL8157Read);
-	cmdreg = reset = 0;
-	Sync();
-}
-
-static void UNL8157Reset(void) {
-	cmdreg = reset = 0;
-	reset++;
-	reset &= 0x1F;
-	Sync();
-}
-
-static void UNL8157Restore(int version) {
-	Sync();
-}
+#include "mapper_p3b_rust.h"
 
 void UNL8157_Init(CartInfo *info) {
-	info->Power = UNL8157Power;
-	info->Reset = UNL8157Reset;
-	GameStateRestore = UNL8157Restore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F12RustInit(info, 605);
 }

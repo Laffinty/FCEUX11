@@ -482,6 +482,13 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M228_WRITE_RAM 197\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M228_READ_RAM 198\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M228_WRITE 199\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_M31_WRITE 200\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE 201\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_M235_READ 202\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE 203\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_READ 204\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE 205\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_READ 206\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.
