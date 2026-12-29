@@ -394,6 +394,15 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_op_chr2r_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 2: op kind 27 (chip-selectable 2 KiB PRG mapping).
+    fceux11_add_test_executable(fceux11_mapper_op_prg2r_test
+        f11qa/boards/mapper_op_prg2r_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_op_prg2r_test
+             COMMAND fceux11_mapper_op_prg2r_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # MMC3 P2 pilot boards (4 / 165 / 134) — golden bodies, event channels,
     # topology registration and G12 process-cell sharing / second-load leak.
     fceux11_add_test_executable(fceux11_mapper_mmc3_p2_test

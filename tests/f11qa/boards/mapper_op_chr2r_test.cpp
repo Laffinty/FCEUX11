@@ -146,11 +146,11 @@ int main() {
     // shared init-failure flag set. This is what makes the case above mean
     // something — without it, "applied" could mean "silently ignored".
     {
-        const Plan plan = one_op(27, 0, 0, 0);
+        const Plan plan = one_op(28, 0, 0, 0);
         fceu11::mapper_exec::clear_init_failed();
         fceu11::mapper_exec::apply_plan(plan, make_env());
     }
-    check(g_plan_errors == 1, "an unknown op kind is refused, not skipped");
+    check(g_plan_errors == 1, "op kind 28 is still an unknown op (hard error)");
     check(fceu11::mapper_exec::init_failed(),
           "a refused op sets the shared init-failure flag");
     fceu11::mapper_exec::clear_init_failed();
