@@ -1106,6 +1106,41 @@ mod tests {
         }
     }
 
+    /// Rows 4..=7 of `CHR_PERM` were not covered by the frozen golden/unit
+    /// assertions: narrowing the row mask `& 7` to `& 3` left every gate green.
+    /// Drive every row/column pair through the write path and pin both the
+    /// cell value and the emitted plan op.
+    #[test]
+    fn board_244_every_permutation_row_is_indexed_verbatim() {
+        let mut m = b(244);
+        power(&mut m);
+        for row in 0u8..8 {
+            for col in 0u8..8 {
+                let val = 0x08 | (row << 4) | col;
+                let want = CHR_PERM[usize::from(row)][usize::from(col)];
+                let p = write(&mut m, 0x8000, val);
+                assert_eq!(m.u8_at(1, 0), want, "CHR row {row} col {col}");
+                assert_eq!(
+                    p.last().copied(),
+                    Some((OpKind::SetChr8 as u8, 0, 0, u32::from(want))),
+                    "CHR row {row} col {col} plan"
+                );
+            }
+        }
+        for row in 0u8..4 {
+            for col in 0u8..4 {
+                let val = (row << 4) | col;
+                let want = PRG_PERM[usize::from(row)][usize::from(col)];
+                let p = write(&mut m, 0x8000, val);
+                assert_eq!(m.u8_at(0, 0), want, "PRG row {row} col {col}");
+                assert_eq!(
+                    p[0],
+                    (OpKind::SetPrg32 as u8, 0, 0x8000, u32::from(want)),
+                    "PRG row {row} col {col} plan"
+                );
+            }
+        }
+    }
     #[test]
     fn board_354_latch_branches_chr_mapping_and_reset() {
         let mut m = b(354);
