@@ -617,6 +617,19 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p3d_anchor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch-2 worker D migration gate for origF03 (8 UNIF-only boards,
+    # 617..=624): the Rust state machine and bridge wiring through the direct
+    # Rust mapper C ABI (create / cells / power / write / reset / resync /
+    # snapshot).  The unchanged behavioural fingerprints live in
+    # mapper_p3d_anchor_test.
+    fceux11_add_test_executable(fceux11_mapper_p3d_migration_test
+        f11qa/boards/mapper_p3d_migration_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3d_migration_test
+             COMMAND fceux11_mapper_p3d_migration_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # P1-5a -- the UNIF board table end to end: every name of the C++ loader
     # table resolves in the Rust table, the Rust board code of each migrated
     # board equals the registry number its Init resolves to (sentinels

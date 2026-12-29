@@ -375,6 +375,33 @@ pub const HANDLER_P3_F40_WRITE: u8 = 225;
 /// legacy Write.  Globally pre-allocated id 226; additive.
 pub const HANDLER_P3_F41_WRITE: u8 = 226;
 
+/// origF03 (80013-B) handler id 155; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_80013B_WRITE: u8 = 155;
+
+/// origF03 (ax5705) handler id 156; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_AX5705_WRITE: u8 = 156;
+
+/// origF03 (bb) handler id 157; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_BB_WRITE: u8 = 157;
+
+/// origF03 (bs-5) handler id 158; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_BS5_WRITE: u8 = 158;
+
+/// origF03 (eh8813a) handler id 159; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_EH8813A_WRITE: u8 = 159;
+
+/// origF03 (eh8813a read) handler id 160; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_EH8813A_READ: u8 = 160;
+
+/// origF03 (gs-2004) handler id 161; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_GS2004_WRITE: u8 = 161;
+
+/// origF03 (gs-2013) handler id 162; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_GS2013_WRITE: u8 = 162;
+
+/// origF03 (hp898f) handler id 163; globally pre-allocated 155..=163.
+pub const HANDLER_P3_F03_HP898F_WRITE: u8 = 163;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1128,6 +1155,27 @@ mod tests {
         }
     }
 
+    /// P3 batch 2 worker D (origF03): the nine handler ids of the eight
+    /// UNIF-only boards use the pre-allocated 155..=163 block and are
+    /// pairwise disjoint.
+    #[test]
+    fn the_p3_f03_handler_ids_are_frozen_and_disjoint() {
+        let ids = [HANDLER_P3_F03_80013B_WRITE, HANDLER_P3_F03_AX5705_WRITE, HANDLER_P3_F03_BB_WRITE, HANDLER_P3_F03_BS5_WRITE, HANDLER_P3_F03_EH8813A_WRITE, HANDLER_P3_F03_EH8813A_READ, HANDLER_P3_F03_GS2004_WRITE, HANDLER_P3_F03_GS2013_WRITE, HANDLER_P3_F03_HP898F_WRITE];
+        for (i, want) in (155u8..=163).enumerate() {
+            assert_eq!(ids[i], want, "F03 handler id slot {i}");
+        }
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                assert_ne!(ids[i], ids[j], "F03 handler ids must be disjoint");
+            }
+        }
+        assert_eq!(HANDLER_P3_F03_EH8813A_READ, 160);
+        assert_eq!(HANDLER_P3_F03_HP898F_WRITE, 163);
+        for id in ids {
+            assert!(id >= 155 && id <= 163, "F03 ids stay inside 155..=163");
+        }
+    }
+
 
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
@@ -1495,6 +1543,42 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F41_WRITE",
                 HANDLER_P3_F41_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_80013B_WRITE",
+                HANDLER_P3_F03_80013B_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_AX5705_WRITE",
+                HANDLER_P3_F03_AX5705_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_BB_WRITE",
+                HANDLER_P3_F03_BB_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_BS5_WRITE",
+                HANDLER_P3_F03_BS5_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_EH8813A_WRITE",
+                HANDLER_P3_F03_EH8813A_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_EH8813A_READ",
+                HANDLER_P3_F03_EH8813A_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_GS2004_WRITE",
+                HANDLER_P3_F03_GS2004_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_GS2013_WRITE",
+                HANDLER_P3_F03_GS2013_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F03_HP898F_WRITE",
+                HANDLER_P3_F03_HP898F_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
