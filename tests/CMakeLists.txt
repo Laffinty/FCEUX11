@@ -531,6 +531,21 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_f48_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 2 worker A anchor gate -- stable keys origF02 / origF06 / origF07.
+    # The group test drives every legacy board in its own child process and
+    # compares the aggregated steps against tests/fixtures/
+    # golden_origF02_fingerprint.txt, golden_origF06_fingerprint.txt and
+    # golden_origF07_fingerprint.txt.  The probe header is a listed dependency
+    # so a probe edit rebuilds the target.
+    fceux11_add_test_executable(fceux11_mapper_p3a_anchor_test
+        f11qa/boards/mapper_p3a_anchor_test.cpp
+        f11qa/boards/mapper_p3a_anchor_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3a_anchor_test
+             COMMAND fceux11_mapper_p3a_anchor_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test
