@@ -423,6 +423,18 @@ void F45Write(uint32_t A, uint8_t V) {
     forward_write_f45(A, V, FCEUX11_MAPPER_HANDLER_P3_F45_WRITE);
 }
 
+// ---------------------------------------------------------------------------
+// origF46 (UNIF MARIO1-MALEE2 board 615) -- no board write/read thunks; the
+// family only installs CartBR / CartBW (shared ids 0).
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_state_f46;
+
+fceu11::mapper_exec::Env make_env_f46() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_state_f46, "mapper p3c f46 rust", nullptr, 0, nullptr, 0);
+}
+
 }  // namespace
 
 void fceu11::F19RustInit(CartInfo* info, uint32_t board) {
@@ -731,4 +743,48 @@ void fceu11::F45RustStateRestore(int version) {
     (void)version;
     mapper_bridge::apply_resync(g_state_f45, "mapper p3c f45 rust",
                                 make_env_f45());
+}
+
+void fceu11::F46RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_state_f46);
+
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_state_f46, spec, "mapper p3c f46 rust",
+                                       &init)) {
+        return;
+    }
+
+    // Ex-state cell: WRAM(2048), registered in legacy order.
+    mapper_bridge::register_cells(init);
+
+    // Legacy MALEE_Init calls FCEU_MemoryRand(WRAM, sizeof(WRAM), true).
+    // Replay the fill on the Rust WRAM cell so every RAMInitOption matches
+    // legacy (F47 precedent); the default option (0) fills zero, also the
+    // Rust cell's initial value.
+    for (uint32_t i = 0; i < init.cell_count; ++i) {
+        if (init.cells && init.cells[i].tag && init.cells[i].ptr &&
+            std::strcmp(init.cells[i].tag, "WRAM") == 0) {
+            FCEU_MemoryRand(init.cells[i].ptr, init.cells[i].len, true);
+        }
+    }
+
+    // Legacy MALEE_Init calls SetupCartPRGMapping(0x10, WRAM, 2048, 1); the
+    // Rust board emits op 22 in begin().
+    if (!mapper_bridge::apply_begin(g_state_f46, "mapper p3c f46 rust",
+                                    make_env_f46())) {
+        return;
+    }
+
+    if (info) {
+        info->Power = F46RustPower;
+        // No Reset / Close / GameStateRestore: legacy MALEE_Init sets only
+        // info->Power.
+    }
+}
+
+void fceu11::F46RustPower(void) {
+    mapper_bridge::apply_power(g_state_f46, "mapper p3c f46 rust", make_env_f46());
 }

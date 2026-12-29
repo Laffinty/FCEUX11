@@ -1571,6 +1571,71 @@ void abi_check_f45() {
     fceux11_mapper_close(init.ctx);
 }
 
+// P3 batch 2 worker C (origF46): UNIF MARIO1-MALEE2 (board 615).
+void abi_check_f46() {
+    printf("\n--- direct ABI: origF46 (UNIF MARIO1-MALEE2) ---\n");
+    Plan plan;
+
+    MapperSpec s;
+    std::memset(&s, 0, sizeof(s));
+    s.board = 615;
+    s.mapper_number = 0;
+    s.prg_banks_16k = 8;
+    s.chr_banks_8k = 8;
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    check(fceux11_mapper_create(&s, &init) == 0, "F46/615: create rc");
+    check(init.ctx != nullptr, "F46/615: ctx non-null");
+    check(init.cell_count == 1, "F46/615: one ex-state cell");
+    if (init.cell_count == 1 && init.cells) {
+        check(init.cells[0].tag && std::strcmp(init.cells[0].tag, "WRAM") == 0,
+              "F46/615: cell tag WRAM");
+        check(init.cells[0].len == 2048, "F46/615: cell len WRAM = 2048");
+    }
+    check(fceux11_mapper_begin(init.ctx, &plan) == 0, "F46/615: begin rc");
+    check(plan.len == 1, "F46/615: begin plan has 1 op");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING, 0x10, 1,
+             2048u | 0x80000000u,
+             "F46/615: begin SetupPrgMapping(0x10, WRAM, 2048, ram)");
+
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, "F46/615: power rc");
+    check(plan.len == 8, "F46/615: power plan has 8 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG2R, 0x10, 0x7000, 0,
+             "F46/615: setprg2r(0x10, 0x7000, 0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+             "F46/615: install CartBR read 8000-FFFF");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0x67FF,
+             "F46/615: install CartBR read 6000-67FF");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x7000, 0x77FF,
+             "F46/615: install CartBR read 7000-77FF");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_CART_BW, 0x7000, 0x77FF,
+             "F46/615: install CartBW write 7000-77FF");
+    check_op(plan, 5, FCEUX11_MAPPER_OP_SETPRG2R, 1, 0x6000, 0,
+             "F46/615: setprg2r(1, 0x6000, 0)");
+    check_op(plan, 6, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0,
+             "F46/615: setprg32(0x8000, 0)");
+    check_op(plan, 7, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F46/615: setchr8(0)");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 0 &&
+              cell_ptr(init, 0)[2047] == 0,
+          "F46/615: WRAM = 0 after power (default RAMInitOption)");
+
+    check(fceux11_mapper_write(init.ctx, 0x7000, 0x5A, 0, &plan) == 0 &&
+              plan.len == 0,
+          "F46/615: write emits empty plan (no board write handler)");
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+          "F46/615: reset plan is empty (no legacy Reset)");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 0,
+          "F46/615: resync plan is empty (no legacy GameStateRestore)");
+    check(snap_mapper(init, "F46/615") == 0u,
+          "F46/615: snapshot mapper_number = 0 (UNIF)");
+    fceux11_mapper_close(init.ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1597,6 +1662,7 @@ int main(int argc, char** argv) {
     abi_check_f43();
     abi_check_f44();
     abi_check_f45();
+    abi_check_f46();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);

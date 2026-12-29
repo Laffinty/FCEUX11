@@ -68,6 +68,10 @@ void F45RustInit(CartInfo* info, uint32_t board);
 void F45RustPower(void);
 void F45RustStateRestore(int version);
 
+/// origF46: UNIF MARIO1-MALEE2 (src/boards/malee.cpp, board code 615).
+void F46RustInit(CartInfo* info, uint32_t board);
+void F46RustPower(void);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3C_RUST_H

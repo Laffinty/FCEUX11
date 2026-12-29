@@ -1641,4 +1641,51 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker C (origF46): UNIF MARIO1-MALEE2 (board code 615) is
+    /// Rust-backed.  malee.cpp must be a trampoline only (MALEE_Init forwards
+    /// to F46RustInit(info, 615)); the legacy power body, cell fill and Init
+    /// mapping are gone.  The bridge keeps the cell registration, the
+    /// FCEU_MemoryRand replay and the phase thunks (no board write thunk).
+    #[test]
+    fn malee_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/malee.cpp"));
+        let needle = "void MALEE_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("MALEE_Init must still exist in malee.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F46RustInit(info, 615)"),
+            "MALEE_Init must be an F46RustInit(info, 615) trampoline: {body}"
+        );
+        for forbidden in [
+            "setprg2r", "setprg32", "setchr8", "SetReadHandler",
+            "SetWriteHandler", "AddExState", "FCEU_MemoryRand",
+            "SetupCartPRGMapping", "info->Power", "CartBR", "CartBW", "WRAM",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "malee.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F46RustInit",
+            "F46RustPower",
+            "FCEU_MemoryRand",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }
