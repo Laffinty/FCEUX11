@@ -35,6 +35,7 @@
 //   179 F06_AC08_MIRR    180 F06_AC08_WRITE
 //   181 F06_BMC64_WRITE_LO   182 F06_BMC64_WRITE_HI
 //   183 F06_KS7010_WRITE
+//   184 F07_KS7013B_LO_WRITE   185 F07_KS7013B_HI_WRITE
 
 #include "mapper_p3a_rust.h"
 #include "mapper_rust_bridge.h"
@@ -268,6 +269,52 @@ uint8_t F06M234ReadPreg(uint32_t A) {
     return r;
 }
 
+// ---- origF07 --------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_f07_state;
+
+// Reused plan buffer (single-threaded emulator path).
+Plan g_f07_plan{};
+
+void F07Ks7013BLoWrite(uint32_t A, uint8_t V);
+void F07Ks7013BHiWrite(uint32_t A, uint8_t V);
+
+const fceu11::mapper_exec::WriteHandlerEntry kF07Writes[] = {
+    {FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE, F07Ks7013BLoWrite},
+    {FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE, F07Ks7013BHiWrite},
+};
+
+fceu11::mapper_exec::Env make_env_f07() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_f07_state, "mapper origF07 rust", nullptr, 0, kF07Writes,
+        sizeof(kF07Writes) / sizeof(kF07Writes[0]));
+}
+
+void forward_f07_write(uint32_t A, uint8_t V, uint8_t handler_id) {
+    if (!g_f07_state.ctx) {
+        FCEU_PrintError("mapper origF07 rust: write without a context (handler %u)",
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    const int rc = fceux11_mapper_write(g_f07_state.ctx, A, V, 0, &g_f07_plan);
+    if (rc != 0) {
+        FCEU_PrintError("mapper origF07 rust: write failed (%d, handler %u)", rc,
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_f07_plan.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_f07_plan, make_env_f07());
+}
+
+void F07Ks7013BLoWrite(uint32_t A, uint8_t V) {
+    forward_f07_write(A, V, FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE);
+}
+void F07Ks7013BHiWrite(uint32_t A, uint8_t V) {
+    forward_f07_write(A, V, FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE);
+}
+
 }  // namespace
 
 void fceu11::F02RustInit(CartInfo* info, uint32_t board) {
@@ -346,4 +393,39 @@ void fceu11::F06RustReset(void) {
 void fceu11::F06RustStateRestore(int version) {
     (void)version;
     mapper_bridge::apply_resync(g_f06_state, "mapper origF06 rust", make_env_f06());
+}
+
+void fceu11::F07RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_f07_state);
+
+    MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_f07_state, spec, "mapper origF07 rust",
+                                       &init)) {
+        return;
+    }
+
+    mapper_bridge::register_cells(init);
+
+    if (info) {
+        info->Power = F07RustPower;
+        // Legacy UNLKS7013B_Init installs Reset unconditionally.
+        info->Reset = F07RustReset;
+    }
+    GameStateRestore = F07RustStateRestore;
+}
+
+void fceu11::F07RustPower(void) {
+    mapper_bridge::apply_power(g_f07_state, "mapper origF07 rust", make_env_f07());
+}
+
+void fceu11::F07RustReset(void) {
+    mapper_bridge::apply_reset(g_f07_state, "mapper origF07 rust", make_env_f07());
+}
+
+void fceu11::F07RustStateRestore(int version) {
+    (void)version;
+    mapper_bridge::apply_resync(g_f07_state, "mapper origF07 rust", make_env_f07());
 }

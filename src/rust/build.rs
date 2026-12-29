@@ -492,6 +492,9 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO 181\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI 182\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE 183\n");
+    // P3 batch 2 worker A origF07: frozen additive handler ids 184..=185.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE 184\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE 185\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

@@ -407,6 +407,11 @@ pub const HANDLER_F06_BMC64_WRITE_LO: u8 = 181;
 pub const HANDLER_F06_BMC64_WRITE_HI: u8 = 182;
 pub const HANDLER_F06_KS7010_WRITE: u8 = 183;
 
+// origF07 family (P3 batch 2 worker A): board 604 (UNIF KS7013B).  The
+// contiguous additive block 184..=185; 0..=154 and 225..=226 never move.
+pub const HANDLER_F07_KS7013B_LO_WRITE: u8 = 184;
+pub const HANDLER_F07_KS7013B_HI_WRITE: u8 = 185;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1242,6 +1247,20 @@ mod tests {
         }
     }
 
+    /// P3 batch 2 worker A (origF07): the two handler ids form the frozen
+    /// additive block 184..=185, disjoint from every earlier id.
+    #[test]
+    fn the_f07_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F07_KS7013B_LO_WRITE, 184);
+        assert_eq!(HANDLER_F07_KS7013B_HI_WRITE, 185);
+        assert_eq!(HANDLER_F06_KS7010_WRITE, 183);
+        assert_ne!(HANDLER_F07_KS7013B_LO_WRITE, HANDLER_F07_KS7013B_HI_WRITE);
+        for id in [HANDLER_F07_KS7013B_LO_WRITE, HANDLER_F07_KS7013B_HI_WRITE] {
+            assert!(id >= 184, "F07 ids start after the frozen F06 block 183");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1632,6 +1651,8 @@ mod tests {
             ("FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO", HANDLER_F06_BMC64_WRITE_LO as u32),
             ("FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI", HANDLER_F06_BMC64_WRITE_HI as u32),
             ("FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE", HANDLER_F06_KS7010_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE", HANDLER_F07_KS7013B_LO_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE", HANDLER_F07_KS7013B_HI_WRITE as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

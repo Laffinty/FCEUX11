@@ -1361,4 +1361,57 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker A (origF07): the legacy source is a trampoline
+    /// forwarding to F07RustInit(info, 604), and the shared P3A bridge keeps
+    /// the two handler ids, the cell registration and the phase thunks.
+    #[test]
+    fn the_p3a_f07_boards_are_rust_backed() {
+        let cases: [(&str, &str, &str); 1] = [(
+            "src/boards/ks7013.cpp",
+            "void UNLKS7013B_Init(CartInfo *info)",
+            "F07RustInit(info, 604)",
+        )];
+        for (rel, sig, call) in cases {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            let init = legacy
+                .find(sig)
+                .unwrap_or_else(|| panic!("{sig} must still exist in {rel}"));
+            let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+            let body_end = legacy[body_start..]
+                .find("\n}")
+                .map(|i| body_start + i)
+                .unwrap();
+            let body = &legacy[body_start..body_end];
+            assert!(
+                body.contains(call),
+                "{rel} must be a {call} trampoline: {body}"
+            );
+            for forbidden in [
+                "static uint8", "StateRegs", "AddExState", "GameStateRestore",
+                "info->Power", "info->Reset", "Sync", "SetReadHandler",
+                "SetWriteHandler", "setprg", "setchr", "setmirror",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        let bridge = read_code_lines("src/mapper_p3a_rust.cpp");
+        for needle in [
+            "F07RustInit",
+            "F07RustPower",
+            "F07RustReset",
+            "F07RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3a_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }

@@ -38,9 +38,9 @@ pub const BMCFLAG_256KCHRR: i32 = 0x10;
 pub const UNIF_BOARD_LEGACY: i32 = -1;
 
 /// How many UNIF board names are served by a Rust-backed board (P3 batch 2
-/// worker A: 158 names = 73 Rust + 85 legacy; the number may only grow as
+/// worker A: 158 names = 74 Rust + 84 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 73;
+pub const UNIF_RUST_BOARD_COUNT: usize = 74;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -336,7 +336,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("KS7013B"),
         flags: 0,
-        board_code: -1,
+        board_code: 604,
     },
     UnifBoardInfo {
         name: cstr!("KS7016"),
@@ -1375,8 +1375,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 73);
-        assert_eq!(UNIF_BOARDS.len() - covered, 85);
+        assert_eq!(covered, 74);
+        assert_eq!(UNIF_BOARDS.len() - covered, 84);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
@@ -1414,6 +1414,8 @@ mod tests {
         assert_eq!(lookup_code("AC08"), 601);
         assert_eq!(lookup_code("64in1NoRepeat"), 602);
         assert_eq!(lookup_code("KS7010"), 603);
+        // P3 batch 2 worker A (origF07): KS7013B carries the 604 sentinel.
+        assert_eq!(lookup_code("KS7013B"), 604);
     }
 
     /// Layout lock for the C++ struct (the generated header declares the

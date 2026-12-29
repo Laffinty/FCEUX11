@@ -287,6 +287,10 @@ static_assert(FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO == 181, "FCEUX11_MAPPER_
 static_assert(FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI == 182, "FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI must stay 182");
 static_assert(FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE == 183, "FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE must stay 183");
 
+// P3 batch 2 worker A origF07: frozen additive handler ids 184..=185.
+static_assert(FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE == 184, "FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE must stay 184");
+static_assert(FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE == 185, "FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE must stay 185");
+
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.
 constexpr size_t kPlanOpsInHeader =

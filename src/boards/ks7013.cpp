@@ -22,56 +22,14 @@
  *
  */
 
+// P3 batch 2 worker A (origF07): UNIF KS7013B runs on the Rust backend
+// (src/mapper_p3a_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f07.rs).
+// The legacy statics, StateRegs, Sync and handlers that used to live here are
+// gone; UNLKS7013B_Init is a trampoline kept for the loader table.
+
 #include "mapinc_bus.h"
-
-static uint8 reg, mirr;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REGS" },
-	{ &mirr, 1, "MIRR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg16(0x8000, reg);
-	setprg16(0xc000, ~0);
-	setmirror(mirr);
-	setchr8(0);
-}
-
-static DECLFW(UNLKS7013BLoWrite) {
-	reg = V;
-	Sync();
-}
-
-static DECLFW(UNLKS7013BHiWrite) {
-	mirr = (V & 1) ^ 1;
-	Sync();
-}
-
-static void UNLKS7013BPower(void) {
-	reg = 0;
-	mirr = 0;
-	Sync();
-	SetWriteHandler(0x6000, 0x7FFF, UNLKS7013BLoWrite);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, UNLKS7013BHiWrite);
-}
-
-static void UNLKS7013BReset(void) {
-	reg = 0;
-	Sync();
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3a_rust.h"
 
 void UNLKS7013B_Init(CartInfo *info) {
-	info->Power = UNLKS7013BPower;
-	info->Reset = UNLKS7013BReset;
-
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F07RustInit(info, 604);
 }

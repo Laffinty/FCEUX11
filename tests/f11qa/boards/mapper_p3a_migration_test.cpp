@@ -674,12 +674,75 @@ void abi_check_f06() {
     }
 }
 
+void abi_check_f07() {
+    std::printf("\n--- direct ABI: origF07 ---\n");
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+
+    // 604 (UNIF KS7013B)
+    {
+        MapperSpec s = make_spec(604, 604);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F07/604: create rc");
+        const ExpectedCell cells[] = {{"REGS", 1}, {"MIRR", 1}};
+        check_cells(init, cells, 2, "F07/604");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F07/604: power rc");
+        check(plan.len == 7, "F07/604: power plan = 4 Sync + 3 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+                 "F07/604: power prg16(0x8000, 0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0xFFFFFFFFu,
+                 "F07/604: power prg16(0xC000, ~0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F07/604: power mirror = 0");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F07/604: power chr8(0)");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE, 0x6000, 0x7FFF,
+                 "F07/604: install write 184");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+                 "F07/604: install CartBR read");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE, 0x8000, 0xFFFF,
+                 "F07/604: install write 185");
+        check(fceux11_mapper_write(init.ctx, 0x6000, 0x05, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F07/604: 0x6000 write syncs = 4 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 5,
+                 "F07/604: reg = 5 -> prg16(0x8000, 5)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F07/604: mirror stays 0");
+        check(fceux11_mapper_write(init.ctx, 0x8000, 0x00, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F07/604: 0x8000 write syncs = 4 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 5,
+                 "F07/604: reg survives mirror write");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F07/604: mirror = (0 & 1) ^ 1 = 1");
+        check(fceux11_mapper_write(init.ctx, 0xFFFF, 0xFF, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F07/604: 0xFFFF write syncs");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F07/604: mirror = (0xFF & 1) ^ 1 = 0");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 4,
+              "F07/604: reset clears REG only and syncs");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+                 "F07/604: reset reg = 0");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F07/604: reset keeps mirror = 0");
+        check_snapshot(init.ctx, 604, "F07/604");
+        fceux11_mapper_close(init.ctx);
+    }
+}
+
 }  // namespace
 
 int main() {
-    std::printf("=== P3 batch 2 worker A migration gate (origF02 / origF06) ===\n");
+    std::printf("=== P3 batch 2 worker A migration gate (origF02 / origF06 / origF07) ===\n");
     abi_check_f02();
     abi_check_f06();
+    abi_check_f07();
     std::printf("Passed %d / Failed %d\n", g_pass, g_fail);
     std::printf("RESULT: %s\n", g_fail == 0 ? "PASSED" : "FAILED");
     return g_fail == 0 ? 0 : 1;
