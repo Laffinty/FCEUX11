@@ -1636,6 +1636,135 @@ void abi_check_f46() {
     fceux11_mapper_close(init.ctx);
 }
 
+// P3 batch 2 worker C (origF49): UNIF SB-2000 (board 616).
+void abi_check_f49() {
+    printf("\n--- direct ABI: origF49 (UNIF SB-2000) ---\n");
+    Plan plan;
+
+    MapperSpec s;
+    std::memset(&s, 0, sizeof(s));
+    s.board = 616;
+    s.mapper_number = 0;
+    s.prg_banks_16k = 8;
+    s.chr_banks_8k = 8;
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    check(fceux11_mapper_create(&s, &init) == 0, "F49/616: create rc");
+    check(init.ctx != nullptr, "F49/616: ctx non-null");
+    check(init.cell_count == 5, "F49/616: five ex-state cells");
+    if (init.cell_count == 5 && init.cells) {
+        const char* tags[5] = {"WRAM", "PREG", "IRQA", "IRQC", "IRQL"};
+        const uint32_t lens[5] = {524288u, 8u, 1u, 2u, 2u};
+        for (int i = 0; i < 5; ++i) {
+            check(init.cells[i].tag && std::strcmp(init.cells[i].tag, tags[i]) == 0,
+                  std::string("F49/616: cell tag ") + tags[i]);
+            check(init.cells[i].len == lens[i],
+                  std::string("F49/616: cell len ") + tags[i]);
+        }
+    }
+    check(fceux11_mapper_begin(init.ctx, &plan) == 0, "F49/616: begin rc");
+    check(plan.len == 1, "F49/616: begin plan has 1 op");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING, 0x10, 1,
+             524288u | 0x80000000u,
+             "F49/616: begin SetupPrgMapping(0x10, WRAM, 524288, ram)");
+
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, "F49/616: power rc");
+    check(plan.len == 13, "F49/616: power plan has 13 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F49/616: Sync setchr8(0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8R, 0x10, 0x6000, 0,
+             "F49/616: Sync setprg8r(0x10, 0x6000, 0)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0x8000, 0,
+             "F49/616: Sync setprg4r(0, 0x8000, 0)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0x9000, 1,
+             "F49/616: Sync setprg4r(0, 0x9000, 1)");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xA000, 2,
+             "F49/616: Sync setprg4r(0, 0xA000, 2)");
+    check_op(plan, 5, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB000, 3,
+             "F49/616: Sync setprg4r(0, 0xB000, 3)");
+    check_op(plan, 6, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 1,
+             "F49/616: Sync setprg16(0xC000, 1)");
+    check_op(plan, 7, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0x7FFF,
+             "F49/616: install CartBR read 6000-7FFF");
+    check_op(plan, 8, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_CART_BW, 0x6000, 0x7FFF,
+             "F49/616: install CartBW write 6000-7FFF");
+    check_op(plan, 9, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+             "F49/616: install CartBR read 8000-FFFF");
+    check_op(plan, 10, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_CART_BW, 0x8000, 0xBFFF,
+             "F49/616: install CartBW write 8000-BFFF");
+    check_op(plan, 11, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F49_WRITE, 0x4020, 0x5FFF,
+             "F49/616: install write 231 at 4020-5FFF");
+    check_op(plan, 12, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_P3_F49_READ, 0x4020, 0x5FFF,
+             "F49/616: install read 230 at 4020-5FFF");
+    for (int i = 0; i < 8; ++i) {
+        check(cell_ptr(init, 1) && cell_ptr(init, 1)[i] == i,
+              "F49/616: PREG[i] = i after power");
+    }
+    check(cell_ptr(init, 2) && *cell_ptr(init, 2) == 0,
+          "F49/616: IRQA = 0 after power");
+    check(cell_ptr(init, 0) && cell_ptr(init, 0)[0] == 0 &&
+              cell_ptr(init, 0)[524287] == 0,
+          "F49/616: WRAM = 0 after power (default RAMInitOption)");
+
+    check(fceux11_mapper_write(init.ctx, 0x4040, 0x85, 0, &plan) == 0,
+          "F49/616: write $4040 0x85 rc");
+    check(plan.len == 7, "F49/616: $4040 write emits 7 Sync ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F49/616: Sync setchr8(0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8R, 0x10, 0x6000, 0,
+             "F49/616: Sync setprg8r(0x10, 0x6000, 0)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG4R, 0x10, 0x8000, 5,
+             "F49/616: preg[0] bit7 -> setprg4r(0x10, 0x8000, 5)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0x9000, 1,
+             "F49/616: Sync setprg4r(0, 0x9000, 1)");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xA000, 2,
+             "F49/616: Sync setprg4r(0, 0xA000, 2)");
+    check_op(plan, 5, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB000, 3,
+             "F49/616: Sync setprg4r(0, 0xB000, 3)");
+    check_op(plan, 6, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 1,
+             "F49/616: Sync setprg16(0xC000, 1)");
+    check(cell_ptr(init, 1) && cell_ptr(init, 1)[0] == 0x85,
+          "F49/616: PREG[0] = 0x85");
+
+    check(fceux11_mapper_write(init.ctx, 0x4032, 0x0F, 0, &plan) == 0 &&
+              plan.len == 0,
+          "F49/616: $4032 write emits empty plan");
+    check(cell_ptr(init, 2) && *cell_ptr(init, 2) == 0,
+          "F49/616: IRQA unchanged by mask when already 0");
+    check(fceux11_mapper_write(init.ctx, 0x4027, 0xFF, 0, &plan) == 0 &&
+              plan.len == 0,
+          "F49/616: $4027 PCM write is a C++ thunk side effect (empty plan)");
+    check(fceux11_mapper_read(init.ctx, 0x4033, 0, &plan) == 0 && plan.len == 0,
+          "F49/616: read entry has no mapping side effect (empty plan)");
+
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+          "F49/616: reset plan is empty (legacy Reset does not Sync)");
+    for (int i = 0; i < 8; ++i) {
+        check(cell_ptr(init, 1) && cell_ptr(init, 1)[i] == i,
+              "F49/616: PREG[i] = i after reset");
+    }
+    check(cell_ptr(init, 2) && *cell_ptr(init, 2) == 0,
+          "F49/616: IRQA = 0 after reset");
+
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 7,
+          "F49/616: resync plan = 7 Sync ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F49/616: resync setchr8(0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8R, 0x10, 0x6000, 0,
+             "F49/616: resync setprg8r(0x10, 0x6000, 0)");
+    check_op(plan, 6, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 1,
+             "F49/616: resync setprg16(0xC000, 1)");
+    check(snap_mapper(init, "F49/616") == 0u,
+          "F49/616: snapshot mapper_number = 0 (UNIF)");
+    fceux11_mapper_close(init.ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1663,6 +1792,7 @@ int main(int argc, char** argv) {
     abi_check_f44();
     abi_check_f45();
     abi_check_f46();
+    abi_check_f49();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);

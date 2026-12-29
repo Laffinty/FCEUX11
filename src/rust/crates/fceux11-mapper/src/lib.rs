@@ -1688,4 +1688,61 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker C (origF49): UNIF SB-2000 (board code 616) is
+    /// Rust-backed.  sb-2000.cpp must be a trampoline only (UNLSB2000_Init
+    /// forwards to F49RustInit(info, 616)); the legacy register file, Sync,
+    /// handlers, battery save hook and phase hooks are gone.  The bridge keeps
+    /// the read/write thunks (handlers 230 / 231), the cell registration, the
+    /// FCEU_MemoryRand replay, the battery save buffer and the phase thunks.
+    #[test]
+    fn sb2000_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/sb-2000.cpp"));
+        let needle = "void UNLSB2000_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("UNLSB2000_Init must still exist in sb-2000.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F49RustInit(info, 616)"),
+            "UNLSB2000_Init must be an F49RustInit(info, 616) trampoline: {body}"
+        );
+        for forbidden in [
+            "preg", "IRQ", "gmalloc", "setprg", "setchr8", "SetReadHandler",
+            "SetWriteHandler", "AddExState", "SetupCartPRGMapping",
+            "addSaveGameBuf", "X6502_IRQEnd", "FCEU_printf", "info->Reset",
+            "info->Power", "info->Close", "GameStateRestore", "g_bus",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "sb-2000.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F49RustInit",
+            "F49RustPower",
+            "F49RustReset",
+            "F49RustClose",
+            "F49RustStateRestore",
+            "F49Read",
+            "F49Write",
+            "FCEUX11_MAPPER_HANDLER_P3_F49_READ",
+            "FCEUX11_MAPPER_HANDLER_P3_F49_WRITE",
+            "FCEU_MemoryRand",
+            "addSaveGameBuf",
+            "X6502_IRQEnd",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }

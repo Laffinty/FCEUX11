@@ -72,6 +72,13 @@ void F45RustStateRestore(int version);
 void F46RustInit(CartInfo* info, uint32_t board);
 void F46RustPower(void);
 
+/// origF49: UNIF SB-2000 (src/boards/sb-2000.cpp, board code 616).
+void F49RustInit(CartInfo* info, uint32_t board);
+void F49RustPower(void);
+void F49RustReset(void);
+void F49RustClose(void);
+void F49RustStateRestore(int version);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3C_RUST_H

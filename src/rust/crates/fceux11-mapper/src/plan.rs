@@ -440,6 +440,18 @@ pub const HANDLER_P3_F44_WRITE: u8 = 228;
 /// latch = A & 0xFF, then DoNovel()).
 pub const HANDLER_P3_F45_WRITE: u8 = 229;
 
+// origF49 (P3 batch 2 worker C): UNIF SB-2000 (board code 616).  Pre-allocated
+// ids 230..=231; additive.  Within the pair READ = 230, WRITE = 231.
+/// UNIF SB-2000 `$4020-$5FFF` read handler (legacy UNLSB2000Read: `$4033`
+/// clears the frame-counter IRQ line and returns `$FF`; every other address
+/// prints "unk read" and returns `$FF`).
+pub const HANDLER_P3_F49_READ: u8 = 230;
+/// UNIF SB-2000 `$4020-$5FFF` write handler (legacy UNLSB2000Write: `$4027`
+/// PCM writes are a C++ thunk side effect on the APU bus; `$4032` masks
+/// IRQa; `$4040-$4047` store preg[A & 7] and Sync(); everything else is an
+/// empty plan).
+pub const HANDLER_P3_F49_WRITE: u8 = 231;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1238,6 +1250,8 @@ mod tests {
         assert_eq!(HANDLER_P3_F43_READ, 227);
         assert_eq!(HANDLER_P3_F44_WRITE, 228);
         assert_eq!(HANDLER_P3_F45_WRITE, 229);
+        assert_eq!(HANDLER_P3_F49_READ, 230);
+        assert_eq!(HANDLER_P3_F49_WRITE, 231);
         let ids = [
             HANDLER_P3_F19_WRITE,
             HANDLER_P3_F20_M77_WRITE,
@@ -1257,6 +1271,8 @@ mod tests {
             HANDLER_P3_F43_READ,
             HANDLER_P3_F44_WRITE,
             HANDLER_P3_F45_WRITE,
+            HANDLER_P3_F49_READ,
+            HANDLER_P3_F49_WRITE,
         ];
         let mut seen = std::collections::HashSet::new();
         for id in ids {
@@ -1706,6 +1722,14 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F45_WRITE",
                 HANDLER_P3_F45_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F49_READ",
+                HANDLER_P3_F49_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F49_WRITE",
+                HANDLER_P3_F49_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

@@ -435,6 +435,73 @@ fceu11::mapper_exec::Env make_env_f46() noexcept {
         g_state_f46, "mapper p3c f46 rust", nullptr, 0, nullptr, 0);
 }
 
+// ---------------------------------------------------------------------------
+// origF49 (UNIF SB-2000 board 616)
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_state_f49;
+Plan g_plan_f49{};
+
+// SB-2000 WRAM cell (found by tag after register_cells): the legacy Init fills
+// it with FCEU_MemoryRand and hands it to addSaveGameBuf when info->battery.
+uint8_t* g_f49_wram = nullptr;
+uint32_t g_f49_wram_len = 0;
+
+uint8_t F49Read(uint32_t A);
+void F49Write(uint32_t A, uint8_t V);
+
+const fceu11::mapper_exec::ReadHandlerEntry kF49Reads[] = {
+    {FCEUX11_MAPPER_HANDLER_P3_F49_READ, F49Read},
+};
+
+const fceu11::mapper_exec::WriteHandlerEntry kF49Writes[] = {
+    {FCEUX11_MAPPER_HANDLER_P3_F49_WRITE, F49Write},
+};
+
+fceu11::mapper_exec::Env make_env_f49() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_state_f49, "mapper p3c f49 rust", kF49Reads,
+        sizeof(kF49Reads) / sizeof(kF49Reads[0]), kF49Writes,
+        sizeof(kF49Writes) / sizeof(kF49Writes[0]));
+}
+
+// Legacy UNLSB2000Read.
+uint8_t F49Read(uint32_t A) {
+    switch (A) {
+    case 0x4033:  // IRQ flags
+        X6502_IRQEnd(FCEU_IQFCOUNT);
+        return 0xFF;
+    default:
+        FCEU_printf("unk read: %04x\n", A);
+        return 0xFF;
+    }
+}
+
+// Legacy UNLSB2000Write: $4027 PCM writes hit the APU bus directly; every
+// other address goes through the Rust state machine (handler 231).
+void F49Write(uint32_t A, uint8_t V) {
+    if (A == 0x4027) {  // PCM output
+        fceu11::g_bus.write(0x4015, 0x10);
+        fceu11::g_bus.write(0x4011, static_cast<uint8_t>(V >> 1));
+        return;
+    }
+    if (!g_state_f49.ctx) {
+        FCEU_PrintError("mapper p3c f49 rust: write without a context (handler %u)",
+                        static_cast<unsigned>(FCEUX11_MAPPER_HANDLER_P3_F49_WRITE));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    const int rc = fceux11_mapper_write(g_state_f49.ctx, A, V, 0, &g_plan_f49);
+    if (rc != 0) {
+        FCEU_PrintError("mapper p3c f49 rust: write failed (%d, handler %u)", rc,
+                        static_cast<unsigned>(FCEUX11_MAPPER_HANDLER_P3_F49_WRITE));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_plan_f49.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_plan_f49, make_env_f49());
+}
+
 }  // namespace
 
 void fceu11::F19RustInit(CartInfo* info, uint32_t board) {
@@ -787,4 +854,78 @@ void fceu11::F46RustInit(CartInfo* info, uint32_t board) {
 
 void fceu11::F46RustPower(void) {
     mapper_bridge::apply_power(g_state_f46, "mapper p3c f46 rust", make_env_f46());
+}
+
+void fceu11::F49RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_state_f49);
+    g_f49_wram = nullptr;
+    g_f49_wram_len = 0;
+
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_state_f49, spec, "mapper p3c f49 rust",
+                                       &init)) {
+        return;
+    }
+
+    // Ex-state cells in legacy order: WRAM(524288), PREG(8), IRQA(1),
+    // IRQC(2), IRQL(2).
+    mapper_bridge::register_cells(init);
+
+    for (uint32_t i = 0; i < init.cell_count; ++i) {
+        if (init.cells && init.cells[i].tag && init.cells[i].ptr &&
+            std::strcmp(init.cells[i].tag, "WRAM") == 0) {
+            g_f49_wram = init.cells[i].ptr;
+            g_f49_wram_len = init.cells[i].len;
+        }
+    }
+
+    // Legacy UNLSB2000_Init allocates WRAM with FCEU_gmalloc_unique, which
+    // fills it through FCEU_MemoryRand(ptr, size, true).  Replay the fill on
+    // the Rust WRAM cell so every RAMInitOption matches legacy (F47
+    // precedent); the default option (0) fills zero.
+    if (g_f49_wram && g_f49_wram_len) {
+        FCEU_MemoryRand(g_f49_wram, g_f49_wram_len, true);
+    }
+
+    // Legacy UNLSB2000_Init calls SetupCartPRGMapping(0x10, WRAM, 524288, 1);
+    // the Rust board emits op 22 in begin().
+    if (!mapper_bridge::apply_begin(g_state_f49, "mapper p3c f49 rust",
+                                    make_env_f49())) {
+        return;
+    }
+
+    if (info) {
+        info->Reset = F49RustReset;
+        info->Power = F49RustPower;
+        info->Close = F49RustClose;
+        // Legacy UNLSB2000_Init hands the WRAM buffer to the battery save
+        // system when info->battery is set.
+        if (info->battery && g_f49_wram && g_f49_wram_len) {
+            info->addSaveGameBuf(g_f49_wram, g_f49_wram_len);
+        }
+    }
+    GameStateRestore = F49RustStateRestore;
+}
+
+void fceu11::F49RustPower(void) {
+    mapper_bridge::apply_power(g_state_f49, "mapper p3c f49 rust", make_env_f49());
+}
+
+void fceu11::F49RustReset(void) {
+    mapper_bridge::apply_reset(g_state_f49, "mapper p3c f49 rust", make_env_f49());
+}
+
+void fceu11::F49RustClose(void) {
+    // Deliberately a no-op (same parity decision as F19RustClose): the loader
+    // overwrites info->Close when a cart object is installed and the Rust
+    // context owns the WRAM cell, released at the next F49RustInit.
+}
+
+void fceu11::F49RustStateRestore(int version) {
+    (void)version;
+    mapper_bridge::apply_resync(g_state_f49, "mapper p3c f49 rust",
+                                make_env_f49());
 }
