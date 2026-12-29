@@ -538,6 +538,36 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE 166\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE 167\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE 168\n");
+    // P3 batch 2 worker C F19 (181/185 + UNIF 13in1JY110): pre-allocated
+    // handler id 210.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F19_WRITE 210\n");
+    // P3 batch 2 worker C F20 (iNES 77 + UNIF Ghostbusters63in1):
+    // pre-allocated handler ids 211 (77 write), 212 (ghost write), 213 (ghost read).
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE 211\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE 212\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ 213\n");
+    // P3 batch 2 worker C F21 (iNES 103 + UNIF KS7030): pre-allocated ids
+    // 214..=224.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0 214\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1 215\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0 216\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1 217\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2 218\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0 219\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1 220\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0 221\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1 222\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0 223\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1 224\n");
+    // P3 batch 2 worker C F43 (UNIF RT-01): pre-allocated handler id 227.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F43_READ 227\n");
+    // P3 batch 2 worker C F44 (UNIF DREAMTECH01): pre-allocated handler id 228.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F44_WRITE 228\n");
+    // P3 batch 2 worker C F45 (UNIF NovelDiamond9999999in1): pre-allocated handler id 229.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F45_WRITE 229\n");
+    // P3 batch 2 worker C F49 (UNIF SB-2000): pre-allocated handler ids 230 (read) / 231 (write).
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F49_READ 230\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F49_WRITE 231\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

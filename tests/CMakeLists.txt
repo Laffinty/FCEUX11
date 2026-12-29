@@ -661,6 +661,22 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p3d_migration_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 2 worker C migration gate (origF19/F20/F21/F40/F41/F43/F44/
+    # F45/F46/F49): every board runs in its own child process through the
+    # shared mapper_p3c_anchor_probe.h / mapper_p3d_anchor_probe.h drivers
+    # and is compared against the frozen legacy fingerprints, plus a direct
+    # Rust mapper C ABI leg per migrated family.  Read-only: no capture path.
+    fceux11_add_test_executable(fceux11_mapper_p3c_migration_test
+        f11qa/boards/mapper_p3c_migration_test.cpp
+        f11qa/boards/mapper_p3c_anchor_probe.h
+        f11qa/boards/mapper_p3d_anchor_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3c_migration_test
+             COMMAND fceux11_mapper_p3c_migration_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
+
     # P1-5a -- the UNIF board table end to end: every name of the C++ loader
     # table resolves in the Rust table, the Rust board code of each migrated
     # board equals the registry number its Init resolves to (sentinels

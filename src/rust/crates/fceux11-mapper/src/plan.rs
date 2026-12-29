@@ -493,6 +493,81 @@ pub const HANDLER_P3B_F14_M117_WRITE: u8 = 207;
 pub const HANDLER_P3B_F14_M183_WRITE: u8 = 208;
 pub const HANDLER_P3B_F14_UNLTF1201_WRITE: u8 = 209;
 
+/// Handler id for origF19 (P3 batch 2 worker C) $8000-$FFFF write -
+/// legacy MWrite (181/185) / BMC13in1JY110Write (UNIF 13in1JY110, board
+/// 609).  Globally pre-allocated id 210; additive.
+pub const HANDLER_P3_F19_WRITE: u8 = 210;
+
+/// Handler id for origF20 (P3 batch 2 worker C) iNES 77 $8000-$FFFF write -
+/// legacy M77Write.  Globally pre-allocated id 211; additive.
+pub const HANDLER_P3_F20_M77_WRITE: u8 = 211;
+
+/// Handler id for origF20 (P3 batch 2 worker C) UNIF Ghostbusters63in1 (board
+/// 610) $8000-$FFFF write - legacy BMCGhostbusters63in1Write.  Globally
+/// pre-allocated id 212; additive.
+pub const HANDLER_P3_F20_GHOST_WRITE: u8 = 212;
+
+/// Handler id for origF20 (P3 batch 2 worker C) UNIF Ghostbusters63in1 (board
+/// 610) $8000-$FFFF read - legacy BMCGhostbusters63in1Read (bank == 1 returns
+/// the CPU data bus).  Globally pre-allocated id 213; additive.
+pub const HANDLER_P3_F20_GHOST_READ: u8 = 213;
+
+// origF21 (P3 batch 2 worker C): iNES 103 + UNIF KS7030 (board code 611).
+// Pre-allocated ids 214..=224; additive.
+/// iNES 103 RAM write `$6000-$7FFF` (legacy M103RamWrite0).
+pub const HANDLER_P3_F21_M103_RAM_WRITE0: u8 = 214;
+/// iNES 103 RAM write `$B800-$D7FF` (legacy M103RamWrite1).
+pub const HANDLER_P3_F21_M103_RAM_WRITE1: u8 = 215;
+/// iNES 103 register write `$8000-$8FFF` -> reg0 = V & 0xf (M103Write0).
+pub const HANDLER_P3_F21_M103_WRITE0: u8 = 216;
+/// iNES 103 register write `$E000-$EFFF` -> reg1 = (V >> 3) & 1 (M103Write1).
+pub const HANDLER_P3_F21_M103_WRITE1: u8 = 217;
+/// iNES 103 register write `$F000-$FFFF` -> reg2 = V (M103Write2).
+pub const HANDLER_P3_F21_M103_WRITE2: u8 = 218;
+/// UNIF KS7030 RAM/CartBW write `$6000-$7FFF` (UNLKS7030RamWrite0).
+pub const HANDLER_P3_F21_KS7030_RAM_WRITE0: u8 = 219;
+/// UNIF KS7030 RAM/CartBW write `$B800-$D7FF` (UNLKS7030RamWrite1).
+pub const HANDLER_P3_F21_KS7030_RAM_WRITE1: u8 = 220;
+/// UNIF KS7030 register write `$8000-$8FFF` -> reg0 = A & 7 (UNLKS7030Write0).
+pub const HANDLER_P3_F21_KS7030_WRITE0: u8 = 221;
+/// UNIF KS7030 register write `$9000-$9FFF` -> reg1 = A & 15 (UNLKS7030Write1).
+pub const HANDLER_P3_F21_KS7030_WRITE1: u8 = 222;
+/// UNIF KS7030 RAM/CartBR read `$6000-$7FFF` (UNLKS7030RamRead0).
+pub const HANDLER_P3_F21_KS7030_RAM_READ0: u8 = 223;
+/// UNIF KS7030 RAM/CartBR read `$B800-$D7FF` (UNLKS7030RamRead1).
+pub const HANDLER_P3_F21_KS7030_RAM_READ1: u8 = 224;
+
+// origF43 (P3 batch 2 worker C): UNIF RT-01 (board code 612).  Pre-allocated
+// id 227; additive.
+/// UNIF RT-01 `$8000-$FFFF` read handler (legacy UNLRT01Read: weak bits at
+/// `$CE80-$CEFF` and `$FE80-$FEFF`, otherwise CartBR).
+pub const HANDLER_P3_F43_READ: u8 = 227;
+
+// origF44 (P3 batch 2 worker C): UNIF DREAMTECH01 (board code 613).
+// Pre-allocated id 228; additive.
+/// UNIF DREAMTECH01 `$5020` write handler (legacy DREAMWrite: latche = V & 7,
+/// then Sync()).
+pub const HANDLER_P3_F44_WRITE: u8 = 228;
+
+// origF45 (P3 batch 2 worker C): UNIF NovelDiamond9999999in1 (board code 614).
+// Pre-allocated id 229; additive.
+/// UNIF NovelDiamond9999999in1 `$8000-$FFFF` write handler (legacy NovelWrite:
+/// latch = A & 0xFF, then DoNovel()).
+pub const HANDLER_P3_F45_WRITE: u8 = 229;
+
+// origF49 (P3 batch 2 worker C): UNIF SB-2000 (board code 616).  Pre-allocated
+// ids 230..=231; additive.  Within the pair READ = 230, WRITE = 231.
+/// UNIF SB-2000 `$4020-$5FFF` read handler (legacy UNLSB2000Read: `$4033`
+/// clears the frame-counter IRQ line and returns `$FF`; every other address
+/// prints "unk read" and returns `$FF`).
+pub const HANDLER_P3_F49_READ: u8 = 230;
+/// UNIF SB-2000 `$4020-$5FFF` write handler (legacy UNLSB2000Write: `$4027`
+/// PCM writes are a C++ thunk side effect on the APU bus; `$4032` masks
+/// IRQa; `$4040-$4047` store preg[A & 7] and Sync(); everything else is an
+/// empty plan).
+pub const HANDLER_P3_F49_WRITE: u8 = 231;
+
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1396,6 +1471,60 @@ mod tests {
     }
 
 
+    /// P3 batch 2 worker C (origF19): the mapper 181/185/13in1JY110 write
+    /// handler uses the pre-allocated id 210.
+    #[test]
+    fn the_p3_worker_c_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_P3_F19_WRITE, 210);
+        assert_eq!(HANDLER_P3_F20_M77_WRITE, 211);
+        assert_eq!(HANDLER_P3_F20_GHOST_WRITE, 212);
+        assert_eq!(HANDLER_P3_F20_GHOST_READ, 213);
+        assert_eq!(HANDLER_P3_F21_M103_RAM_WRITE0, 214);
+        assert_eq!(HANDLER_P3_F21_M103_RAM_WRITE1, 215);
+        assert_eq!(HANDLER_P3_F21_M103_WRITE0, 216);
+        assert_eq!(HANDLER_P3_F21_M103_WRITE1, 217);
+        assert_eq!(HANDLER_P3_F21_M103_WRITE2, 218);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_WRITE0, 219);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_WRITE1, 220);
+        assert_eq!(HANDLER_P3_F21_KS7030_WRITE0, 221);
+        assert_eq!(HANDLER_P3_F21_KS7030_WRITE1, 222);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ0, 223);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ1, 224);
+        assert_eq!(HANDLER_P3_F43_READ, 227);
+        assert_eq!(HANDLER_P3_F44_WRITE, 228);
+        assert_eq!(HANDLER_P3_F45_WRITE, 229);
+        assert_eq!(HANDLER_P3_F49_READ, 230);
+        assert_eq!(HANDLER_P3_F49_WRITE, 231);
+        let ids = [
+            HANDLER_P3_F19_WRITE,
+            HANDLER_P3_F20_M77_WRITE,
+            HANDLER_P3_F20_GHOST_WRITE,
+            HANDLER_P3_F20_GHOST_READ,
+            HANDLER_P3_F21_M103_RAM_WRITE0,
+            HANDLER_P3_F21_M103_RAM_WRITE1,
+            HANDLER_P3_F21_M103_WRITE0,
+            HANDLER_P3_F21_M103_WRITE1,
+            HANDLER_P3_F21_M103_WRITE2,
+            HANDLER_P3_F21_KS7030_RAM_WRITE0,
+            HANDLER_P3_F21_KS7030_RAM_WRITE1,
+            HANDLER_P3_F21_KS7030_WRITE0,
+            HANDLER_P3_F21_KS7030_WRITE1,
+            HANDLER_P3_F21_KS7030_RAM_READ0,
+            HANDLER_P3_F21_KS7030_RAM_READ1,
+            HANDLER_P3_F43_READ,
+            HANDLER_P3_F44_WRITE,
+            HANDLER_P3_F45_WRITE,
+            HANDLER_P3_F49_READ,
+            HANDLER_P3_F49_WRITE,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for id in ids {
+            assert!(seen.insert(id), "worker C handler id {id} is duplicated");
+            assert!(id >= 210, "worker C ids start at the pre-allocated 210");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1911,6 +2040,86 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE",
                 HANDLER_P3_F04_LE05_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F19_WRITE",
+                HANDLER_P3_F19_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE",
+                HANDLER_P3_F20_M77_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE",
+                HANDLER_P3_F20_GHOST_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ",
+                HANDLER_P3_F20_GHOST_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0",
+                HANDLER_P3_F21_M103_RAM_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1",
+                HANDLER_P3_F21_M103_RAM_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0",
+                HANDLER_P3_F21_M103_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1",
+                HANDLER_P3_F21_M103_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2",
+                HANDLER_P3_F21_M103_WRITE2 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0",
+                HANDLER_P3_F21_KS7030_RAM_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1",
+                HANDLER_P3_F21_KS7030_RAM_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0",
+                HANDLER_P3_F21_KS7030_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1",
+                HANDLER_P3_F21_KS7030_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0",
+                HANDLER_P3_F21_KS7030_RAM_READ0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1",
+                HANDLER_P3_F21_KS7030_RAM_READ1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F43_READ",
+                HANDLER_P3_F43_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F44_WRITE",
+                HANDLER_P3_F44_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F45_WRITE",
+                HANDLER_P3_F45_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F49_READ",
+                HANDLER_P3_F49_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F49_WRITE",
+                HANDLER_P3_F49_WRITE as u32,
             ),
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE",

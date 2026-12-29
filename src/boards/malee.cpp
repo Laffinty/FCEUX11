@@ -17,25 +17,14 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
+// P3 batch 2 worker C (origF46): UNIF MARIO1-MALEE2 (board code 615) runs on
+// the Rust backend (src/rust/crates/fceux11-mapper/src/boards/f46.rs; bridge
+// src/mapper_p3c_rust.cpp).  The legacy body that used to live here is gone;
+// Init is a trampoline.
 
 #include "mapinc_bus.h"
-
-static uint8 WRAM[2048];
-
-static void MALEEPower(void) {
-	setprg2r(0x10, 0x7000, 0);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetReadHandler(0x6000, 0x67FF, CartBR);
-	SetReadHandler(0x7000, 0x77FF, CartBR);
-	SetWriteHandler(0x7000, 0x77FF, CartBW);
-	setprg2r(1, 0x6000, 0);
-	setprg32(0x8000, 0);
-	setchr8(0);
-}
+#include "mapper_p3c_rust.h"
 
 void MALEE_Init(CartInfo *info) {
-	info->Power = MALEEPower;
-	FCEU_MemoryRand(WRAM,sizeof(WRAM),true);
-	SetupCartPRGMapping(0x10, WRAM, 2048, 1);
-	AddExState(WRAM, 2048, 0, "WRAM");
+	fceu11::F46RustInit(info, 615);
 }

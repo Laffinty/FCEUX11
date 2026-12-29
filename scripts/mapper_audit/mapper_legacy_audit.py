@@ -218,6 +218,7 @@ RUST_IMPL_FILES = {
     "src/mapper_p3b_rust.cpp",
     "src/mapper_p3a_rust.cpp",
     "src/mapper_p3d_rust.cpp",
+    "src/mapper_p3c_rust.cpp",
 }
 BUS_PPU_MARKERS = [
     "CartBR", "CartBW", "Page[", "setprg", "setchr", "setmirror",

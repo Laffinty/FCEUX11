@@ -212,6 +212,7 @@ mod tests {
                 "src/mapper_mmc3_rust.cpp".to_string(),
                 "src/mapper_p3a_rust.cpp".to_string(),
                 "src/mapper_p3b_rust.cpp".to_string(),
+                "src/mapper_p3c_rust.cpp".to_string(),
                 "src/mapper_p3d_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
@@ -719,6 +720,7 @@ mod tests {
             "src/mapper_f48_rust.cpp",
             "src/mapper_p3a_rust.cpp",
             "src/mapper_p3b_rust.cpp",
+            "src/mapper_p3c_rust.cpp",
             "src/mapper_p3d_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
@@ -1837,6 +1839,529 @@ mod tests {
             assert!(
                 bridge.contains(needle),
                 "mapper_p3d_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+    /// P3 batch 2 worker C (origF19): iNES 181 / 185 and UNIF 13in1JY110 are
+    /// Rust-backed.
+    ///
+    /// 185.cpp must be a trampoline only: Mapper181_Init / Mapper185_Init
+    /// forward to F19RustInit(info, 181/185) and the legacy statics and
+    /// handlers are gone; the MapperEntryRegister rows stay.  bmc13in1jy110.cpp
+    /// must forward to F19RustInit(info, 609) with its legacy state gone.  The
+    /// bridge must keep the handler id 210 write thunk, the dummy-CHR begin
+    /// plan and the cell registration.
+    #[test]
+    fn mapper181_185_and_13in1_are_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/185.cpp"));
+        for (fname, board) in [("Mapper181_Init", 181u32), ("Mapper185_Init", 185u32)] {
+            let needle = format!("void {fname}(CartInfo *info)");
+            let init = legacy
+                .find(&needle)
+                .unwrap_or_else(|| panic!("{fname} must still exist in 185.cpp"));
+            let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+            let body_end = legacy[body_start..]
+                .find("\n}")
+                .map(|i| body_start + i)
+                .unwrap();
+            let body = &legacy[body_start..body_end];
+            assert!(
+                body.contains(&format!("F19RustInit(info, {board})")),
+                "{fname} must be an F19RustInit(info, {board}) trampoline: {body}"
+            );
+        }
+        for forbidden in [
+            "DummyCHR", "datareg", "Sync181", "Sync185", "MWrite", "MPower",
+            "MClose", "MRestore", "StateRegs", "AddExState",
+            "SetupCartCHRMapping", "FCEU_gmalloc", "info->Power", "info->Close",
+            "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "185.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{181, \"\", &Mapper181_Init"));
+        assert!(legacy.contains("MapperEntry{185, \"\", &Mapper185_Init"));
+        assert!(legacy.contains("Mapper181Cart"));
+        assert!(legacy.contains("Mapper185Cart"));
+
+        let legacy =
+            strip_cpp_comments(&read_code_lines("src/boards/bmc13in1jy110.cpp"));
+        let init = legacy
+            .find("void BMC13in1JY110_Init(CartInfo *info)")
+            .expect("BMC13in1JY110_Init must still exist in bmc13in1jy110.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F19RustInit(info, 609)"),
+            "BMC13in1JY110_Init must be an F19RustInit(info, 609) trampoline: {body}"
+        );
+        for forbidden in [
+            "bank_mode", "bank_value", "prgb", "StateRegs", "AddExState",
+            "GameStateRestore", "info->Power", "BMC13in1JY110Write",
+            "BMC13in1JY110Power",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "bmc13in1jy110.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F19RustInit",
+            "F19RustPower",
+            "F19RustStateRestore",
+            "F19RustClose",
+            "FCEUX11_MAPPER_HANDLER_P3_F19_WRITE",
+            "register_cells(init)",
+            "apply_begin",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF20): iNES 77 and UNIF Ghostbusters63in1 are
+    /// Rust-backed.
+    ///
+    /// 77.cpp must be a trampoline only (Mapper77_Init forwards to
+    /// F20RustInit(info, 77)); the legacy CHRRAM buffer, Sync, M77 handlers and
+    /// state registration are gone while the MapperEntryRegister row stays.
+    /// ghostbusters63in1.cpp must forward BMCGhostbusters63in1_Init to
+    /// F20RustInit(info, 610) with its legacy statics and handlers gone.  The
+    /// bridge keeps the handler id 211/212/213 thunks, the init-phase mapping
+    /// plan and the cell registration.
+    #[test]
+    fn mapper77_and_ghostbusters63in1_are_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/77.cpp"));
+        let needle = "void Mapper77_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("Mapper77_Init must still exist in 77.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F20RustInit(info, 77)"),
+            "Mapper77_Init must be an F20RustInit(info, 77) trampoline: {body}"
+        );
+        for forbidden in [
+            "CHRRAM", "latche", "CHRRAMSIZE", "Sync", "M77Write", "M77Power",
+            "M77Close", "StateRestore", "StateRegs", "AddExState",
+            "SetupCartCHRMapping", "FCEU_gmalloc", "info->Power", "info->Close",
+            "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "77.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{77, \"IREM LROG017\", &Mapper77_Init"));
+        assert!(legacy.contains("Mapper77Cart"));
+
+        let legacy =
+            strip_cpp_comments(&read_code_lines("src/boards/ghostbusters63in1.cpp"));
+        let needle = "void BMCGhostbusters63in1_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("BMCGhostbusters63in1_Init must still exist in ghostbusters63in1.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F20RustInit(info, 610)"),
+            "BMCGhostbusters63in1_Init must be an F20RustInit(info, 610) trampoline: {body}"
+        );
+        for forbidden in [
+            "CHRROM", "CHRROMSIZE", "banks", "reg[", "Sync", "StateRestore",
+            "StateRegs", "AddExState", "SetupCartPRGMapping", "FCEU_gmalloc",
+            "info->Reset", "info->Power", "info->Close", "GameStateRestore",
+            "BMCGhostbusters63in1Write", "BMCGhostbusters63in1Read",
+            "BMCGhostbusters63in1Power", "BMCGhostbusters63in1Reset",
+            "BMCGhostbusters63in1Close",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "ghostbusters63in1.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F20RustInit",
+            "F20RustPower",
+            "F20RustReset",
+            "F20RustClose",
+            "F20RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ",
+            "register_cells(init)",
+            "apply_begin",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF21): iNES 103 and UNIF KS7030 are Rust-backed.
+    ///
+    /// 103.cpp must be a trampoline only (Mapper103_Init forwards to
+    /// F21RustInit(info, 103)); the legacy WRAM buffer, Sync and seven handler
+    /// functions are gone while the MapperEntryRegister row stays.
+    /// ks7030.cpp must forward UNLKS7030_Init to F21RustInit(info, 611) with its
+    /// legacy statics and handlers gone.  The bridge keeps the eleven handler
+    /// thunks (214..=224), the WRAM-cell RAM handlers, the init-phase mapping
+    /// plan and the cell registration.
+    #[test]
+    fn mapper103_and_ks7030_are_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/103.cpp"));
+        let needle = "void Mapper103_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("Mapper103_Init must still exist in 103.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F21RustInit(info, 103)"),
+            "Mapper103_Init must be an F21RustInit(info, 103) trampoline: {body}"
+        );
+        for forbidden in [
+            "WRAM", "reg0", "reg1", "reg2", "Sync", "M103RamWrite0",
+            "M103RamWrite1", "M103Write0", "M103Write1", "M103Write2",
+            "M103Power", "M103Close", "StateRestore", "StateRegs", "AddExState",
+            "SetupCartPRGMapping", "FCEU_gmalloc", "info->Power", "info->Close",
+            "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "103.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{103, \"FDS DOKIDOKI FULL\", &Mapper103_Init"));
+        assert!(legacy.contains("Mapper103Cart"));
+
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/ks7030.cpp"));
+        let needle = "void UNLKS7030_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("UNLKS7030_Init must still exist in ks7030.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F21RustInit(info, 611)"),
+            "UNLKS7030_Init must be an F21RustInit(info, 611) trampoline: {body}"
+        );
+        for forbidden in [
+            "WRAM", "reg0", "reg1", "Sync", "UNLKS7030RamWrite0",
+            "UNLKS7030RamWrite1", "UNLKS7030RamRead0", "UNLKS7030RamRead1",
+            "UNLKS7030Write0", "UNLKS7030Write1", "UNLKS7030Power",
+            "UNLKS7030Close", "StateRestore", "StateRegs", "AddExState",
+            "FCEU_gmalloc", "info->Power", "info->Close", "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "ks7030.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F21RustInit",
+            "F21RustPower",
+            "F21RustClose",
+            "F21RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1",
+            "register_cells(init)",
+            "apply_begin",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF43): UNIF RT-01 (board code 612) is
+    /// Rust-backed.  rt-01.cpp must be a trampoline only (UNLRT01_Init
+    /// forwards to F43RustInit(info, 612)); the legacy read handler and Power
+    /// are gone.  The bridge keeps the weak-bits read thunk (handler 227) and
+    /// the power phase thunk.
+    #[test]
+    fn unlrt01_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/rt-01.cpp"));
+        let needle = "void UNLRT01_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("UNLRT01_Init must still exist in rt-01.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F43RustInit(info, 612)"),
+            "UNLRT01_Init must be an F43RustInit(info, 612) trampoline: {body}"
+        );
+        for forbidden in [
+            "UNLRT01Read", "UNLRT01Power", "xoroshiro128plus_next",
+            "SetReadHandler", "setprg16", "setchr2", "info->Power",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "rt-01.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F43RustInit",
+            "F43RustPower",
+            "F43WeakRead",
+            "FCEUX11_MAPPER_HANDLER_P3_F43_READ",
+            "xoroshiro128plus_next",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF44): UNIF DREAMTECH01 (board code 613) is
+    /// Rust-backed.  dream.cpp must be a trampoline only (DreamTech01_Init
+    /// forwards to F44RustInit(info, 613)); the legacy latch, Sync, write
+    /// handler and Restore hook are gone.  The bridge keeps the single write
+    /// thunk (handler 228), the cell registration and the phase thunks.
+    #[test]
+    fn dreamtech01_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/dream.cpp"));
+        let needle = "void DreamTech01_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("DreamTech01_Init must still exist in dream.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F44RustInit(info, 613)"),
+            "DreamTech01_Init must be an F44RustInit(info, 613) trampoline: {body}"
+        );
+        for forbidden in [
+            "latche", "Sync", "DREAMWrite", "DREAMPower", "Restore",
+            "setprg16", "setchr8", "SetReadHandler", "SetWriteHandler",
+            "AddExState", "GameStateRestore", "info->Power", "FCEU_gmalloc",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "dream.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F44RustInit",
+            "F44RustPower",
+            "F44RustStateRestore",
+            "F44Write",
+            "FCEUX11_MAPPER_HANDLER_P3_F44_WRITE",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF45): UNIF NovelDiamond9999999in1 (board code
+    /// 614) is Rust-backed.  novel.cpp must be a trampoline only
+    /// (Novel_Init forwards to F45RustInit(info, 614)); the legacy latch,
+    /// DoNovel, write handler and Restore hook are gone.  The bridge keeps the
+    /// single write thunk (handler 229), the cell registration and the phase
+    /// thunks.
+    #[test]
+    fn noveldiamond_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/novel.cpp"));
+        let needle = "void Novel_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("Novel_Init must still exist in novel.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F45RustInit(info, 614)"),
+            "Novel_Init must be an F45RustInit(info, 614) trampoline: {body}"
+        );
+        for forbidden in [
+            "latch", "DoNovel", "NovelWrite", "NovelReset", "NovelRestore",
+            "setprg32", "setchr8", "SetReadHandler", "SetWriteHandler",
+            "AddExState", "GameStateRestore", "info->Power", "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "novel.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F45RustInit",
+            "F45RustPower",
+            "F45RustStateRestore",
+            "F45Write",
+            "FCEUX11_MAPPER_HANDLER_P3_F45_WRITE",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF46): UNIF MARIO1-MALEE2 (board code 615) is
+    /// Rust-backed.  malee.cpp must be a trampoline only (MALEE_Init forwards
+    /// to F46RustInit(info, 615)); the legacy power body, cell fill and Init
+    /// mapping are gone.  The bridge keeps the cell registration, the
+    /// FCEU_MemoryRand replay and the phase thunks (no board write thunk).
+    #[test]
+    fn malee_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/malee.cpp"));
+        let needle = "void MALEE_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("MALEE_Init must still exist in malee.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F46RustInit(info, 615)"),
+            "MALEE_Init must be an F46RustInit(info, 615) trampoline: {body}"
+        );
+        for forbidden in [
+            "setprg2r", "setprg32", "setchr8", "SetReadHandler",
+            "SetWriteHandler", "AddExState", "FCEU_MemoryRand",
+            "SetupCartPRGMapping", "info->Power", "CartBR", "CartBW", "WRAM",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "malee.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F46RustInit",
+            "F46RustPower",
+            "FCEU_MemoryRand",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF49): UNIF SB-2000 (board code 616) is
+    /// Rust-backed.  sb-2000.cpp must be a trampoline only (UNLSB2000_Init
+    /// forwards to F49RustInit(info, 616)); the legacy register file, Sync,
+    /// handlers, battery save hook and phase hooks are gone.  The bridge keeps
+    /// the read/write thunks (handlers 230 / 231), the cell registration, the
+    /// FCEU_MemoryRand replay, the battery save buffer and the phase thunks.
+    #[test]
+    fn sb2000_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/sb-2000.cpp"));
+        let needle = "void UNLSB2000_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("UNLSB2000_Init must still exist in sb-2000.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F49RustInit(info, 616)"),
+            "UNLSB2000_Init must be an F49RustInit(info, 616) trampoline: {body}"
+        );
+        for forbidden in [
+            "preg", "IRQ", "gmalloc", "setprg", "setchr8", "SetReadHandler",
+            "SetWriteHandler", "AddExState", "SetupCartPRGMapping",
+            "addSaveGameBuf", "X6502_IRQEnd", "FCEU_printf", "info->Reset",
+            "info->Power", "info->Close", "GameStateRestore", "g_bus",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "sb-2000.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F49RustInit",
+            "F49RustPower",
+            "F49RustReset",
+            "F49RustClose",
+            "F49RustStateRestore",
+            "F49Read",
+            "F49Write",
+            "FCEUX11_MAPPER_HANDLER_P3_F49_READ",
+            "FCEUX11_MAPPER_HANDLER_P3_F49_WRITE",
+            "FCEU_MemoryRand",
+            "addSaveGameBuf",
+            "X6502_IRQEnd",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
             );
         }
     }
