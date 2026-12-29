@@ -39,6 +39,14 @@ void F19RustPower(void);
 void F19RustClose(void);
 void F19RustStateRestore(int version);
 
+/// origF20: iNES 77 (src/boards/77.cpp) and UNIF Ghostbusters63in1
+/// (src/boards/ghostbusters63in1.cpp, board code 610).
+void F20RustInit(CartInfo* info, uint32_t board);
+void F20RustPower(void);
+void F20RustReset(void);
+void F20RustClose(void);
+void F20RustStateRestore(int version);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3C_RUST_H

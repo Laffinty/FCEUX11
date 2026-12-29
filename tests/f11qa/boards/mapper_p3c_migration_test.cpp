@@ -958,6 +958,194 @@ void abi_check_f19() {
     }
 }
 
+// P3 batch 2 worker C (origF20): iNES 77 + UNIF Ghostbusters63in1 (board
+// 610).
+void abi_check_f20() {
+    printf("\n--- direct ABI: origF20 (77 / UNIF Ghostbusters63in1) ---\n");
+    Plan plan;
+
+    // ---- iNES 77: CRAM(6144) + LATC(1), begin op 23, power resets LATC and
+    // installs read CartBR + write handler 211.
+    {
+        MapperSpec s;
+        std::memset(&s, 0, sizeof(s));
+        s.board = 77;
+        s.mapper_number = 77;
+        s.prg_banks_16k = 8;
+        s.chr_banks_8k = 8;
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F20/77: create rc");
+        check(init.ctx != nullptr, "F20/77: ctx non-null");
+        check(init.cell_count == 2, "F20/77: two ex-state cells");
+        if (init.cell_count == 2 && init.cells) {
+            check(init.cells[0].tag && std::strcmp(init.cells[0].tag, "CRAM") == 0,
+                  "F20/77: cell 0 tag CRAM");
+            check(init.cells[0].len == 6144, "F20/77: CRAM len 6144");
+            check(init.cells[0].ptr != nullptr, "F20/77: CRAM buffer non-null");
+            check(init.cells[1].tag && std::strcmp(init.cells[1].tag, "LATC") == 0,
+                  "F20/77: cell 1 tag LATC");
+            check(init.cells[1].len == 1, "F20/77: LATC len 1");
+        }
+        check(fceux11_mapper_begin(init.ctx, &plan) == 0, "F20/77: begin rc");
+        check(plan.len == 1, "F20/77: begin plan has 1 op");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETUP_CHR_MAPPING, 0x10, 1,
+                 6144u | 0x80000000u,
+                 "F20/77: begin SetupChrMapping(0x10, CRAM, 6144, ram)");
+
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F20/77: power rc");
+        check(plan.len == 6, "F20/77: power plan has 6 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0,
+                 "F20/77: power setprg32(0x8000, 0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR2, 0, 0x0000, 0,
+                 "F20/77: power setchr2(0x0000, 0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR2R, 0x10, 0x0800, 2,
+                 "F20/77: power setchr2r(0x10, 0x0800, 2)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETCHR4R, 0x10, 0x1000, 0,
+                 "F20/77: power setchr4r(0x10, 0x1000, 0)");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+                 "F20/77: power install CartBR read");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE, 0x8000, 0xFFFF,
+                 "F20/77: power install write handler 211");
+        check(cell_ptr(init, 1) && *cell_ptr(init, 1) == 0,
+              "F20/77: LATC = 0 after power");
+
+        check(fceux11_mapper_write(init.ctx, 0xBFFF, 0x5A, 0, &plan) == 0,
+              "F20/77: write $BFFF 0x5A rc");
+        check(plan.len == 4, "F20/77: write plan = 4 Sync ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0x5A & 7,
+                 "F20/77: Sync setprg32(0x8000, LATC & 7)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR2, 0, 0x0000, 0x5A >> 4,
+                 "F20/77: Sync setchr2(0x0000, LATC >> 4)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR2R, 0x10, 0x0800, 2,
+                 "F20/77: Sync setchr2r(0x10, 0x0800, 2)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETCHR4R, 0x10, 0x1000, 0,
+                 "F20/77: Sync setchr4r(0x10, 0x1000, 0)");
+        check(cell_ptr(init, 1) && *cell_ptr(init, 1) == 0x5A,
+              "F20/77: LATC = 0x5A");
+
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 4,
+              "F20/77: resync plan = 4 Sync ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0x5A & 7,
+                 "F20/77: resync setprg32 from live LATC");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F20/77: reset plan is empty (no legacy Reset)");
+        check(snap_mapper(init, "F20/77") == 77u,
+              "F20/77: snapshot mapper_number = 77");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // ---- UNIF Ghostbusters63in1 (board 610): CROM(8192) + REGS(2) +
+    // BANK(1), begin op 22, power clears REGS but not BANK, Reset clears REGS
+    // only (no Sync).
+    {
+        MapperSpec s;
+        std::memset(&s, 0, sizeof(s));
+        s.board = 610;
+        s.mapper_number = 0;
+        s.prg_banks_16k = 8;
+        s.chr_banks_8k = 8;
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F20/610: create rc");
+        check(init.ctx != nullptr, "F20/610: ctx non-null");
+        check(init.cell_count == 3, "F20/610: three ex-state cells");
+        if (init.cell_count == 3 && init.cells) {
+            const char* tags[3] = {"CROM", "REGS", "BANK"};
+            const uint32_t lens[3] = {8192, 2, 1};
+            for (int i = 0; i < 3; ++i) {
+                check(init.cells[i].tag &&
+                          std::strcmp(init.cells[i].tag, tags[i]) == 0,
+                      std::string("F20/610: cell tag ") + tags[i]);
+                check(init.cells[i].len == lens[i],
+                      std::string("F20/610: cell len ") + tags[i]);
+            }
+        }
+        check(fceux11_mapper_begin(init.ctx, &plan) == 0, "F20/610: begin rc");
+        check(plan.len == 1, "F20/610: begin plan has 1 op");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING, 0x10, 1, 8192u,
+                 "F20/610: begin SetupPrgMapping(0x10, CROM, 8192, 0)");
+
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F20/610: power rc");
+        check(plan.len == 5, "F20/610: power plan has 5 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32R, 0, 0x8000, 0,
+                 "F20/610: power setprg32r(chip 0, 0x8000, 0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F20/610: power setchr8(0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F20/610: power setmirror(0)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ, 0x8000, 0xFFFF,
+                 "F20/610: power install read handler 213");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE, 0x8000, 0xFFFF,
+                 "F20/610: power install write handler 212");
+
+        check(fceux11_mapper_write(init.ctx, 0x8000, 0x3F, 0, &plan) == 0,
+              "F20/610: write $8000 0x3F rc");
+        check(plan.len == 4, "F20/610: reg0=0x3F emits 4 ops (PRG16 mode)");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16R, 0, 0x8000, 0x1F,
+                 "F20/610: setprg16r(chip 0, 0x8000, 0x1F)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16R, 0, 0xC000, 0x1F,
+                 "F20/610: setprg16r(chip 0, 0xC000, 0x1F)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F20/610: reg1 bit1 clear -> setchr8(0)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F20/610: mirror = (reg0 & 0x40) >> 6 = 0");
+
+        check(fceux11_mapper_write(init.ctx, 0x8001, 0x03, 0, &plan) == 0,
+              "F20/610: write $8001 0x03 rc");
+        check(plan.len == 4, "F20/610: reg1=0x03 emits 4 ops (bank=2 -> chip 1)");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16R, 1, 0x8000, 0x1F,
+                 "F20/610: bank 2 -> chip 1 setprg16r(0x8000, 0x1F)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16R, 1, 0xC000, 0x1F,
+                 "F20/610: bank 2 -> chip 1 setprg16r(0xC000, 0x1F)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR8R, 0x10, 0, 0,
+                 "F20/610: reg1 bit1 set -> setchr8r(0x10, 0)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F20/610: mirror 0");
+        check(cell_ptr(init, 1) && cell_ptr(init, 1)[0] == 0x3F &&
+                  cell_ptr(init, 1)[1] == 0x03,
+              "F20/610: REGS = 3F 03");
+        check(cell_ptr(init, 2) && *cell_ptr(init, 2) == 2,
+              "F20/610: BANK = 2");
+
+        // reg0 = 0x40 -> PRG32 mode on chip 1, reg1 bit1 -> setchr8r, mirror 1.
+        check(fceux11_mapper_write(init.ctx, 0x8000, 0x40, 0, &plan) == 0,
+              "F20/610: write $8000 0x40 rc");
+        check(plan.len == 3, "F20/610: reg0=0x40 emits 3 ops (PRG32 mode)");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32R, 1, 0x8000, 0,
+                 "F20/610: setprg32r(chip 1, 0x8000, (0x40>>1)&0x0F=0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8R, 0x10, 0, 0,
+                 "F20/610: setchr8r(0x10, 0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F20/610: setmirror(1)");
+
+        // Reset: REGS cleared, BANK untouched, no Sync (empty plan).
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0, "F20/610: reset rc");
+        check(plan.len == 0, "F20/610: reset plan is empty (no Sync)");
+        check(cell_ptr(init, 1) && cell_ptr(init, 1)[0] == 0 &&
+                  cell_ptr(init, 1)[1] == 0,
+              "F20/610: reset clears REGS");
+        check(cell_ptr(init, 2) && *cell_ptr(init, 2) == 2,
+              "F20/610: reset leaves BANK = 2");
+
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 3,
+              "F20/610: resync plan = 3 Sync ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32R, 1, 0x8000, 0,
+                 "F20/610: resync setprg32r(chip 1, 0x8000, 0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F20/610: resync setchr8(0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F20/610: resync setmirror(0)");
+        check(snap_mapper(init, "F20/610") == 0u,
+              "F20/610: snapshot mapper_number = 0 (UNIF)");
+        fceux11_mapper_close(init.ctx);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -979,6 +1167,7 @@ int main(int argc, char** argv) {
     leg1_p3d(self);
 
     abi_check_f19();
+    abi_check_f20();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);

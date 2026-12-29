@@ -380,6 +380,20 @@ pub const HANDLER_P3_F41_WRITE: u8 = 226;
 /// 609).  Globally pre-allocated id 210; additive.
 pub const HANDLER_P3_F19_WRITE: u8 = 210;
 
+/// Handler id for origF20 (P3 batch 2 worker C) iNES 77 $8000-$FFFF write -
+/// legacy M77Write.  Globally pre-allocated id 211; additive.
+pub const HANDLER_P3_F20_M77_WRITE: u8 = 211;
+
+/// Handler id for origF20 (P3 batch 2 worker C) UNIF Ghostbusters63in1 (board
+/// 610) $8000-$FFFF write - legacy BMCGhostbusters63in1Write.  Globally
+/// pre-allocated id 212; additive.
+pub const HANDLER_P3_F20_GHOST_WRITE: u8 = 212;
+
+/// Handler id for origF20 (P3 batch 2 worker C) UNIF Ghostbusters63in1 (board
+/// 610) $8000-$FFFF read - legacy BMCGhostbusters63in1Read (bank == 1 returns
+/// the CPU data bus).  Globally pre-allocated id 213; additive.
+pub const HANDLER_P3_F20_GHOST_READ: u8 = 213;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1138,7 +1152,15 @@ mod tests {
     #[test]
     fn the_p3_worker_c_handler_ids_are_frozen_and_disjoint() {
         assert_eq!(HANDLER_P3_F19_WRITE, 210);
-        let ids = [HANDLER_P3_F19_WRITE];
+        assert_eq!(HANDLER_P3_F20_M77_WRITE, 211);
+        assert_eq!(HANDLER_P3_F20_GHOST_WRITE, 212);
+        assert_eq!(HANDLER_P3_F20_GHOST_READ, 213);
+        let ids = [
+            HANDLER_P3_F19_WRITE,
+            HANDLER_P3_F20_M77_WRITE,
+            HANDLER_P3_F20_GHOST_WRITE,
+            HANDLER_P3_F20_GHOST_READ,
+        ];
         let mut seen = std::collections::HashSet::new();
         for id in ids {
             assert!(seen.insert(id), "worker C handler id {id} is duplicated");
@@ -1518,6 +1540,18 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F19_WRITE",
                 HANDLER_P3_F19_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE",
+                HANDLER_P3_F20_M77_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE",
+                HANDLER_P3_F20_GHOST_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ",
+                HANDLER_P3_F20_GHOST_READ as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

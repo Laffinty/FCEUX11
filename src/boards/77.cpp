@@ -17,63 +17,18 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
+// P3 batch 2 worker C (origF20): mapper 77 runs on the Rust backend
+// (src/rust/crates/fceux11-mapper/src/boards/f20.rs; bridge
+// src/mapper_p3c_rust.cpp).  The legacy file statics, Sync and handlers that
+// used to live here are gone; Init is a trampoline and the MapperEntryRegister
+// row below stays untouched.
 
 #include "mapinc_bus.h"
+#include "mapper_p3c_rust.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.3
 
-static uint8 latche;
-
-static uint8 *CHRRAM=NULL;
-static FceuMallocPtr CHRRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 CHRRAMSIZE;
-
-static SFORMAT StateRegs[] =
-{
-	{ &latche, 1, "LATC" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg32(0x8000, latche & 7);
-	setchr2(0x0000, latche >> 4);
-	setchr2r(0x10, 0x0800, 2);
-	setchr4r(0x10, 0x1000, 0);
-}
-
-static DECLFW(M77Write) {
-	latche = V;
-	Sync();
-}
-
-static void M77Power(void) {
-	latche = 0;
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M77Write);
-}
-
-static void M77Close(void)
-{
-	CHRRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	CHRRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
-
 void Mapper77_Init(CartInfo *info) {
-	info->Power = M77Power;
-	info->Close = M77Close;
-	GameStateRestore = StateRestore;
-
-	CHRRAMSIZE = 6 * 1024;
-	CHRRAM_owner = FCEU_gmalloc_unique(CHRRAMSIZE);  // v0.3.6: RAII-wrapped
-	CHRRAM = CHRRAM_owner.get();
-	SetupCartCHRMapping(0x10, CHRRAM, CHRRAMSIZE, 1);
-	AddExState(CHRRAM, CHRRAMSIZE, 0, "CRAM");
-
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F20RustInit(info, 77);
 }
 
 // v1.8 Masonry Phase E.2 step 9.3: MapperEntryRegister for mapper 77 (IREM LROG017).

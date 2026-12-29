@@ -261,6 +261,10 @@ static_assert(FCEUX11_MAPPER_HANDLER_P3_F40_WRITE == 225, "FCEUX11_MAPPER_HANDLE
 static_assert(FCEUX11_MAPPER_HANDLER_P3_F41_WRITE == 226, "FCEUX11_MAPPER_HANDLER_P3_F41_WRITE must stay 226");
 // P3 batch 2 worker C F19 (181/185 + UNIF 13in1JY110): pre-allocated id 210.
 static_assert(FCEUX11_MAPPER_HANDLER_P3_F19_WRITE == 210, "FCEUX11_MAPPER_HANDLER_P3_F19_WRITE must stay 210");
+// P3 batch 2 worker C F20 (iNES 77 + UNIF Ghostbusters63in1): ids 211 / 212 / 213.
+static_assert(FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE == 211, "FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE must stay 211");
+static_assert(FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE == 212, "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE must stay 212");
+static_assert(FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ == 213, "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ must stay 213");
 
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.

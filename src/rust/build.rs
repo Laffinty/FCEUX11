@@ -470,6 +470,11 @@ fn merge_headers(
     // P3 batch 2 worker C F19 (181/185 + UNIF 13in1JY110): pre-allocated
     // handler id 210.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F19_WRITE 210\n");
+    // P3 batch 2 worker C F20 (iNES 77 + UNIF Ghostbusters63in1):
+    // pre-allocated handler ids 211 (77 write), 212 (ghost write), 213 (ghost read).
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE 211\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE 212\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ 213\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

@@ -1308,4 +1308,95 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker C (origF20): iNES 77 and UNIF Ghostbusters63in1 are
+    /// Rust-backed.
+    ///
+    /// 77.cpp must be a trampoline only (Mapper77_Init forwards to
+    /// F20RustInit(info, 77)); the legacy CHRRAM buffer, Sync, M77 handlers and
+    /// state registration are gone while the MapperEntryRegister row stays.
+    /// ghostbusters63in1.cpp must forward BMCGhostbusters63in1_Init to
+    /// F20RustInit(info, 610) with its legacy statics and handlers gone.  The
+    /// bridge keeps the handler id 211/212/213 thunks, the init-phase mapping
+    /// plan and the cell registration.
+    #[test]
+    fn mapper77_and_ghostbusters63in1_are_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/77.cpp"));
+        let needle = "void Mapper77_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("Mapper77_Init must still exist in 77.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F20RustInit(info, 77)"),
+            "Mapper77_Init must be an F20RustInit(info, 77) trampoline: {body}"
+        );
+        for forbidden in [
+            "CHRRAM", "latche", "CHRRAMSIZE", "Sync", "M77Write", "M77Power",
+            "M77Close", "StateRestore", "StateRegs", "AddExState",
+            "SetupCartCHRMapping", "FCEU_gmalloc", "info->Power", "info->Close",
+            "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "77.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{77, \"IREM LROG017\", &Mapper77_Init"));
+        assert!(legacy.contains("Mapper77Cart"));
+
+        let legacy =
+            strip_cpp_comments(&read_code_lines("src/boards/ghostbusters63in1.cpp"));
+        let needle = "void BMCGhostbusters63in1_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("BMCGhostbusters63in1_Init must still exist in ghostbusters63in1.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F20RustInit(info, 610)"),
+            "BMCGhostbusters63in1_Init must be an F20RustInit(info, 610) trampoline: {body}"
+        );
+        for forbidden in [
+            "CHRROM", "CHRROMSIZE", "banks", "reg[", "Sync", "StateRestore",
+            "StateRegs", "AddExState", "SetupCartPRGMapping", "FCEU_gmalloc",
+            "info->Reset", "info->Power", "info->Close", "GameStateRestore",
+            "BMCGhostbusters63in1Write", "BMCGhostbusters63in1Read",
+            "BMCGhostbusters63in1Power", "BMCGhostbusters63in1Reset",
+            "BMCGhostbusters63in1Close",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "ghostbusters63in1.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F20RustInit",
+            "F20RustPower",
+            "F20RustReset",
+            "F20RustClose",
+            "F20RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ",
+            "register_cells(init)",
+            "apply_begin",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }
