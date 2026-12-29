@@ -39,7 +39,7 @@ pub const UNIF_BOARD_LEGACY: i32 = -1;
 /// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
 /// baseline: 158 names = 72 Rust + 86 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 72;
+pub const UNIF_RUST_BOARD_COUNT: usize = 79;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -80,7 +80,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("12-IN-1"),
         flags: 0,
-        board_code: -1,
+        board_code: 600,
     },
     UnifBoardInfo {
         name: cstr!("13in1JY110"),
@@ -110,7 +110,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("42in1ResetSwitch"),
         flags: 0,
-        board_code: -1,
+        board_code: 226,
     },
     UnifBoardInfo {
         name: cstr!("43272"),
@@ -125,7 +125,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("64in1NoRepeat"),
         flags: 0,
-        board_code: -1,
+        board_code: 602,
     },
     UnifBoardInfo {
         name: cstr!("70in1"),
@@ -170,7 +170,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("AC08"),
         flags: 0,
-        board_code: -1,
+        board_code: 601,
     },
     UnifBoardInfo {
         name: cstr!("ANROM"),
@@ -325,7 +325,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("KS7010"),
         flags: 0,
-        board_code: -1,
+        board_code: 603,
     },
     UnifBoardInfo {
         name: cstr!("KS7012"),
@@ -335,7 +335,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("KS7013B"),
         flags: 0,
-        board_code: -1,
+        board_code: 604,
     },
     UnifBoardInfo {
         name: cstr!("KS7016"),
@@ -410,7 +410,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("N625092"),
         flags: 0,
-        board_code: -1,
+        board_code: 221,
     },
     UnifBoardInfo {
         name: cstr!("NROM"),
@@ -1374,8 +1374,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 72);
-        assert_eq!(UNIF_BOARDS.len() - covered, 86);
+        assert_eq!(covered, 79);
+        assert_eq!(UNIF_BOARDS.len() - covered, 79);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
@@ -1416,6 +1416,11 @@ mod tests {
         assert_eq!(lookup_code("70in1B"), 607);
         // P3 batch 2 worker B (origF14): UNIF-only board TF1201.
         assert_eq!(lookup_code("TF1201"), 608);
+        assert_eq!(lookup_code("N625092"), 221);
+        assert_eq!(lookup_code("AC08"), 601);
+        assert_eq!(lookup_code("64in1NoRepeat"), 602);
+        assert_eq!(lookup_code("KS7010"), 603);
+        assert_eq!(lookup_code("KS7013B"), 604);
     }
 
     /// Layout lock for the C++ struct (the generated header declares the

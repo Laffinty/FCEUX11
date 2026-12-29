@@ -204,6 +204,7 @@ set(SRC_CORE
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_f40_rust.cpp   # P3 batch 2 pilot: mapper 222 rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_f41_rust.cpp   # P3 batch 2 pilot: mapper 471 rust backend (only C ABI call site)
 	${CMAKE_CURRENT_SOURCE_DIR}/mapper_p3b_rust.cpp   # P3 batch 2 worker B: origF11/origF12/origF14 rust backend (only C ABI call site)
+	${CMAKE_CURRENT_SOURCE_DIR}/mapper_p3a_rust.cpp   # P3 batch 2 worker A: origF02/origF06/origF07 rust backend (only C ABI call site)
   	${CMAKE_CURRENT_SOURCE_DIR}/movie.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/movie_fm2.cpp
   	${CMAKE_CURRENT_SOURCE_DIR}/movie_playback.cpp

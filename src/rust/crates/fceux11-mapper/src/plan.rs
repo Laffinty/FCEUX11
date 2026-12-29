@@ -378,6 +378,43 @@ pub const HANDLER_P3_F40_WRITE: u8 = 225;
 /// legacy Write.  Globally pre-allocated id 226; additive.
 pub const HANDLER_P3_F41_WRITE: u8 = 226;
 
+// origF02 family (P3 batch 2 worker A): boards 151 / 166 / 167 / 206 / 226 /
+// 233 / 230 / 244 / 354 / UNIF 600.  The contiguous additive block 147..=154
+// (one write id per legacy Init body); 0..=146 and 225..=226 never move.
+pub const HANDLER_F02_M151_WRITE: u8 = 147;
+pub const HANDLER_F02_M166_WRITE: u8 = 148;
+pub const HANDLER_F02_M206_WRITE: u8 = 149;
+pub const HANDLER_F02_M226_WRITE: u8 = 150;
+pub const HANDLER_F02_M230_WRITE: u8 = 151;
+pub const HANDLER_F02_M244_WRITE: u8 = 152;
+pub const HANDLER_F02_M354_WRITE: u8 = 153;
+pub const HANDLER_F02_M12IN1_WRITE: u8 = 154;
+
+// origF06 family (P3 batch 2 worker A): boards 175 / 193 / 221 / 232 / 234
+// and UNIF sentinels 601 (AC08) / 602 (BMC 64-in-1 no-repeat) / 603 (KS7010).
+// The contiguous additive block 169..=183 (15 ids: 3 read + 12 write);
+// 0..=154 and 225..=226 never move.
+pub const HANDLER_F06_M175_READ: u8 = 169;
+pub const HANDLER_F06_M175_WRITE1: u8 = 170;
+pub const HANDLER_F06_M175_WRITE2: u8 = 171;
+pub const HANDLER_F06_M193_WRITE: u8 = 172;
+pub const HANDLER_F06_M221_WRITE_CMD: u8 = 173;
+pub const HANDLER_F06_M221_WRITE_BANK: u8 = 174;
+pub const HANDLER_F06_M232_WRITE_BANK: u8 = 175;
+pub const HANDLER_F06_M232_WRITE_PREG: u8 = 176;
+pub const HANDLER_F06_M234_READ_BANK: u8 = 177;
+pub const HANDLER_F06_M234_READ_PREG: u8 = 178;
+pub const HANDLER_F06_AC08_MIRR: u8 = 179;
+pub const HANDLER_F06_AC08_WRITE: u8 = 180;
+pub const HANDLER_F06_BMC64_WRITE_LO: u8 = 181;
+pub const HANDLER_F06_BMC64_WRITE_HI: u8 = 182;
+pub const HANDLER_F06_KS7010_WRITE: u8 = 183;
+
+// origF07 family (P3 batch 2 worker A): board 604 (UNIF KS7013B).  The
+// contiguous additive block 184..=185; 0..=154 and 225..=226 never move.
+pub const HANDLER_F07_KS7013B_LO_WRITE: u8 = 184;
+pub const HANDLER_F07_KS7013B_HI_WRITE: u8 = 185;
+
 // P3 batch 2 worker B, origF11 (current generator F09): pre-allocated handler
 // ids 186..=199 (legacy boards 28 / 132 / 172 / 173 / 216 / 225 / 255 / 228).
 // Additive: no existing handler id moves.
@@ -1857,5 +1894,91 @@ mod tests {
             std::mem::size_of::<Plan>(),
             4 + MAX_PLAN_OPS * std::mem::size_of::<PlanOp>()
         );
+    }
+    #[test]
+    fn the_f02_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F02_M151_WRITE, 147);
+        assert_eq!(HANDLER_F02_M166_WRITE, 148);
+        assert_eq!(HANDLER_F02_M206_WRITE, 149);
+        assert_eq!(HANDLER_F02_M226_WRITE, 150);
+        assert_eq!(HANDLER_F02_M230_WRITE, 151);
+        assert_eq!(HANDLER_F02_M244_WRITE, 152);
+        assert_eq!(HANDLER_F02_M354_WRITE, 153);
+        assert_eq!(HANDLER_F02_M12IN1_WRITE, 154);
+        assert_eq!(HANDLER_F48_M188_EXTDEV_READ, 146);
+        let ids = [
+            HANDLER_F02_M151_WRITE,
+            HANDLER_F02_M166_WRITE,
+            HANDLER_F02_M206_WRITE,
+            HANDLER_F02_M226_WRITE,
+            HANDLER_F02_M230_WRITE,
+            HANDLER_F02_M244_WRITE,
+            HANDLER_F02_M354_WRITE,
+            HANDLER_F02_M12IN1_WRITE,
+        ];
+        let n = ids.len();
+        let mut sorted = ids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), n, "F02 handler ids must not collide");
+        for id in ids {
+            assert!(id >= 147, "F02 ids start after the frozen 146");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+    #[test]
+    fn the_f06_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F06_M175_READ, 169);
+        assert_eq!(HANDLER_F06_M175_WRITE1, 170);
+        assert_eq!(HANDLER_F06_M175_WRITE2, 171);
+        assert_eq!(HANDLER_F06_M193_WRITE, 172);
+        assert_eq!(HANDLER_F06_M221_WRITE_CMD, 173);
+        assert_eq!(HANDLER_F06_M221_WRITE_BANK, 174);
+        assert_eq!(HANDLER_F06_M232_WRITE_BANK, 175);
+        assert_eq!(HANDLER_F06_M232_WRITE_PREG, 176);
+        assert_eq!(HANDLER_F06_M234_READ_BANK, 177);
+        assert_eq!(HANDLER_F06_M234_READ_PREG, 178);
+        assert_eq!(HANDLER_F06_AC08_MIRR, 179);
+        assert_eq!(HANDLER_F06_AC08_WRITE, 180);
+        assert_eq!(HANDLER_F06_BMC64_WRITE_LO, 181);
+        assert_eq!(HANDLER_F06_BMC64_WRITE_HI, 182);
+        assert_eq!(HANDLER_F06_KS7010_WRITE, 183);
+        assert_eq!(HANDLER_F02_M12IN1_WRITE, 154);
+        let ids = [
+            HANDLER_F06_M175_READ,
+            HANDLER_F06_M175_WRITE1,
+            HANDLER_F06_M175_WRITE2,
+            HANDLER_F06_M193_WRITE,
+            HANDLER_F06_M221_WRITE_CMD,
+            HANDLER_F06_M221_WRITE_BANK,
+            HANDLER_F06_M232_WRITE_BANK,
+            HANDLER_F06_M232_WRITE_PREG,
+            HANDLER_F06_M234_READ_BANK,
+            HANDLER_F06_M234_READ_PREG,
+            HANDLER_F06_AC08_MIRR,
+            HANDLER_F06_AC08_WRITE,
+            HANDLER_F06_BMC64_WRITE_LO,
+            HANDLER_F06_BMC64_WRITE_HI,
+            HANDLER_F06_KS7010_WRITE,
+        ];
+        let n = ids.len();
+        let mut sorted = ids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), n, "F06 handler ids must not collide");
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(*id, 169 + i as u8, "F06 ids are the frozen block 169..=183");
+        }
+    }
+    #[test]
+    fn the_f07_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F07_KS7013B_LO_WRITE, 184);
+        assert_eq!(HANDLER_F07_KS7013B_HI_WRITE, 185);
+        assert_eq!(HANDLER_F06_KS7010_WRITE, 183);
+        assert_ne!(HANDLER_F07_KS7013B_LO_WRITE, HANDLER_F07_KS7013B_HI_WRITE);
+        for id in [HANDLER_F07_KS7013B_LO_WRITE, HANDLER_F07_KS7013B_HI_WRITE] {
+            assert!(id >= 184, "F07 ids start after the frozen F06 block 183");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
     }
 }

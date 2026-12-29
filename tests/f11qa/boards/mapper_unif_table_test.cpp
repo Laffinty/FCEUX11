@@ -111,8 +111,8 @@ int main() {
             const fceu11::MapperEntry* entry =
                 fceu11::find_mapper_by_init(bmap[i].init);
             if (!entry) {
-                // 22 of the 66 are the external MMC3-derived UNIF-only boards
-                // (411120-C, KOF97, ...): their Init lives only in
+                // 33 of the 79 are the external UNIF-only boards
+                // (411120-C, KOF97, 12-IN-1, ...): their Init lives only in
                 // src/unif_bmap.h and was never registered by number, so the
                 // registry has nothing to compare -- their board code is the
                 // sentinel / iNES number the Init trampoline passes, which
@@ -140,14 +140,14 @@ int main() {
           "the Rust lookup flags and the flags query agree for every board");
     check(code_mismatch == 0,
           "every registered Rust-covered board code equals its registry number");
-    check(matched == 46 && unregistered_covered == 26,
-          "46 Rust-covered names resolve through the registry and 26 are the "
+    check(matched == 46 && unregistered_covered == 33,
+          "46 Rust-covered names resolve through the registry and 33 are the "
           "external UNIF-only boards that were never registered by number");
     // G20: the frozen coverage count.  Raise it deliberately when a UNIF board
     // migrates to Rust (the Rust table entry changes in the same commit);
     // never lower it.
-    check(covered == 72, "UNIF Rust coverage is the frozen 72 (72 Rust + 86 legacy)");
-    check(legacy == 86, "the remaining 86 UNIF boards are legacy");
+    check(covered == 79, "UNIF Rust coverage is the frozen 79 (79 Rust + 79 legacy)");
+    check(legacy == 79, "the remaining 79 UNIF boards are legacy");
     check(covered + legacy == total, "every board is either Rust-covered or legacy");
 
     // A sentinel board code is a UNIF-only identity, not an iNES mapper number.

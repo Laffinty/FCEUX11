@@ -469,6 +469,34 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F40_WRITE 225\n");
     // P3 batch 2 pilot F41 (mapper 471): pre-allocated handler id 226.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F41_WRITE 226\n");
+    // P3 batch 2 worker A origF02: frozen additive handler ids 147..=154.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M151_WRITE 147\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M166_WRITE 148\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M206_WRITE 149\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M226_WRITE 150\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M230_WRITE 151\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M244_WRITE 152\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M354_WRITE 153\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE 154\n");
+    // P3 batch 2 worker A origF06: frozen additive handler ids 169..=183.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M175_READ 169\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M175_WRITE1 170\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M175_WRITE2 171\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M193_WRITE 172\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_CMD 173\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_BANK 174\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_BANK 175\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_PREG 176\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M234_READ_BANK 177\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M234_READ_PREG 178\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_AC08_MIRR 179\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_AC08_WRITE 180\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO 181\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI 182\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE 183\n");
+    // P3 batch 2 worker A origF07: frozen additive handler ids 184..=185.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F07_KS7013B_LO_WRITE 184\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F07_KS7013B_HI_WRITE 185\n");
     // P3 batch 2 worker B, origF11 (F09): pre-allocated ids 186..=199.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M28_WRITE_EXP 186\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M28_WRITE_PRG 187\n");

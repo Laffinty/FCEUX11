@@ -555,6 +555,17 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p3a_anchor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 2 worker A migration gate: direct Rust mapper C ABI assertions
+    # for origF02 / origF06 / origF07 (cell tables, power/write/reset/resync
+    # plans and the 16-byte snapshot body).
+    fceux11_add_test_executable(fceux11_mapper_p3a_migration_test
+        f11qa/boards/mapper_p3a_migration_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3a_migration_test
+             COMMAND fceux11_mapper_p3a_migration_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # P3 batch 2 anchors (worker B, stable keys origF11 / origF12 / origF14) --
     # behavioural fingerprints captured from the legacy implementation before
     # migration (tests/fixtures/golden_origF11_fingerprint.txt,

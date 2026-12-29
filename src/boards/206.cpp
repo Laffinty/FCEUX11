@@ -18,64 +18,18 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// P3 batch 2 worker A (origF02): mapper 206 runs on the Rust backend
+// (src/mapper_p3a_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f02.rs).
+// The legacy statics, StateRegs and handler that used to live here are gone;
+// Mapper206_Init is a trampoline kept for the loader table and the
+// registration block is untouched.
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase E.2 step 9.6
-
-static uint8 cmd;
-static uint8 DRegs[8];
-
-static SFORMAT StateRegs[] =
-{
-	{ &cmd, 1, "CMD" },
-	{ DRegs, 8, "DREG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setchr2(0x0000, DRegs[0]);
-	setchr2(0x0800, DRegs[1]);
-	int x;
-	for (x = 0; x < 4; x++)
-		setchr1(0x1000 + (x << 10), DRegs[2 + x]);
-	setprg8(0x8000, DRegs[6]);
-	setprg8(0xa000, DRegs[7]);
-	setprg8(0xc000, ~1);
-	setprg8(0xe000, ~0);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
-
-static DECLFW(M206Write) {
-	switch (A & 0x8001) {
-	case 0x8000: cmd = V & 0x07; break;
-	case 0x8001:
-		if (cmd <= 0x05)
-			V &= 0x3F;
-		else
-			V &= 0x0F;
-		if (cmd <= 0x01) V >>= 1;
-		DRegs[cmd & 0x07] = V;
-		Sync();
-		break;
-	}
-}
-
-static void M206Power(void) {
-	cmd = 0;
-	DRegs[6] = 0;
-	DRegs[7] = 1;
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M206Write);
-}
-
+#include "mapper_p3a_rust.h"
 
 void Mapper206_Init(CartInfo *info) {
-	info->Power = M206Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F02RustInit(info, 206);
 }
 
 // v1.8 Masonry Phase E.2 step 9.6: MapperEntryRegister for mapper 206

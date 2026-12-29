@@ -17,58 +17,17 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
+// P3 batch 2 worker A (origF06): mapper 193 (NTDEC TC-112) runs on the Rust backend
+// (src/mapper_p3a_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f06.rs).
+// The legacy statics, StateRegs, Sync and handlers that used to live here are
+// gone; the Init entry point is a trampoline kept for the loader table.
 
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 reg[8];
-static uint8 mirror, cmd, bank;
-
-static SFORMAT StateRegs[] =
-{
-	{ &cmd, 1, "CMD" },
-	{ &mirror, 1, "MIRR" },
-	{ &bank, 1, "BANK" },
-	{ reg, 8, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setmirror(mirror ^ 1);
-	setprg8(0x8000, reg[3]);
-	setprg8(0xA000, 0xD);
-	setprg8(0xC000, 0xE);
-	setprg8(0xE000, 0xF);
-	setchr4(0x0000, reg[0] >> 2);
-	setchr2(0x1000, reg[1] >> 1);
-	setchr2(0x1800, reg[2] >> 1);
-}
-
-static DECLFW(M193Write) {
-	reg[A & 3] = V;
-	Sync();
-}
-
-static void M193Power(void) {
-	bank = 0;
-	Sync();
-	SetWriteHandler(0x6000, 0x6003, M193Write);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, CartBW);
-}
-
-static void M193Reset(void) {
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3a_rust.h"
 
 void Mapper193_Init(CartInfo *info) {
-	info->Reset = M193Reset;
-	info->Power = M193Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F06RustInit(info, 193);
 }
 
 // v1.8 Phase F incremental.
