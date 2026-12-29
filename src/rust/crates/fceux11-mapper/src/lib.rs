@@ -212,6 +212,7 @@ mod tests {
                 "src/mapper_mmc3_rust.cpp".to_string(),
                 "src/mapper_p3a_rust.cpp".to_string(),
                 "src/mapper_p3b_rust.cpp".to_string(),
+                "src/mapper_p3d_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
             ],
@@ -718,6 +719,7 @@ mod tests {
             "src/mapper_f48_rust.cpp",
             "src/mapper_p3a_rust.cpp",
             "src/mapper_p3b_rust.cpp",
+            "src/mapper_p3d_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -1700,6 +1702,141 @@ mod tests {
             assert!(
                 bridge.contains(needle),
                 "mapper_p3a_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+    /// P3 batch 2 worker D (origF03): the eight UNIF-only boards are
+    /// Rust-backed.  Each legacy board file is a trampoline only, and the
+    /// bridge keeps every handler table entry, the cell registration and the
+    /// EH8813A read thunk.
+    #[test]
+    fn orig_f03_boards_are_rust_backed() {
+        let cases = [
+            ("src/boards/80013-B.cpp", "void BMC80013B_Init(CartInfo *info)", "P3DRustInit(info, 617)"),
+            ("src/boards/ax5705.cpp", "void UNLAX5705_Init(CartInfo *info)", "P3DRustInit(info, 618)"),
+            ("src/boards/bb.cpp", "void UNLBB_Init(CartInfo *info)", "P3DRustInit(info, 619)"),
+            ("src/boards/bs-5.cpp", "void BMCBS5_Init(CartInfo *info)", "P3DRustInit(info, 620)"),
+            ("src/boards/eh8813a.cpp", "void UNLEH8813A_Init(CartInfo *info)", "P3DRustInit(info, 621)"),
+            ("src/boards/gs-2004.cpp", "void BMCGS2004_Init(CartInfo *info)", "P3DRustInit(info, 622)"),
+            ("src/boards/gs-2013.cpp", "void BMCGS2013_Init(CartInfo *info)", "P3DRustInit(info, 623)"),
+            ("src/boards/hp898f.cpp", "void BMCHP898F_Init(CartInfo *info)", "P3DRustInit(info, 624)"),
+        ];
+        for (rel, sig, call) in cases {
+            let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+            if rel.ends_with("ax5705.cpp") {
+                // Keep the one pre-existing descriptive comment out of the
+                // legacy-marker scan; the code body is checked below.
+            }
+            let legacy = strip_cpp_comments(&text);
+            assert!(
+                legacy.contains(sig),
+                "{rel} must keep the public Init signature {sig}"
+            );
+            assert!(
+                legacy.contains(call),
+                "{rel} must forward to {call}"
+            );
+            for forbidden in [
+                "Sync",
+                "AddExState",
+                "StateRegs",
+                "info->Power",
+                "info->Reset",
+                "GameStateRestore",
+                "SetReadHandler",
+                "SetWriteHandler",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        let bridge = read_code_lines("src/mapper_p3d_rust.cpp");
+        for needle in [
+            "P3DRustInit",
+            "P3DRustPower",
+            "P3DRustReset",
+            "P3DRustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_80013B_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_AX5705_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_BB_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_BS5_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_EH8813A_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_EH8813A_READ",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_GS2004_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_GS2013_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F03_HP898F_WRITE",
+            "register_cells(init)",
+            "CartBR",
+            "board_has_reset",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3d_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker D (origF04): the five UNIF-only boards are
+    /// Rust-backed.  Each legacy board file is a trampoline only, and the
+    /// bridge keeps every handler table entry, the cell registration and the
+    /// reset/restore conditionals.
+    #[test]
+    fn orig_f04_boards_are_rust_backed() {
+        let cases = [
+            ("src/boards/ks7016.cpp", "void UNLKS7016_Init(CartInfo *info)", "P3DRustInit(info, 625)"),
+            ("src/boards/ks7031.cpp", "void UNLKS7031_Init(CartInfo *info)", "P3DRustInit(info, 626)"),
+            ("src/boards/ks7057.cpp", "void UNLKS7057_Init(CartInfo *info)", "P3DRustInit(info, 627)"),
+            ("src/boards/le05.cpp", "void LE05_Init(CartInfo *info)", "P3DRustInit(info, 628)"),
+            ("src/boards/t-262.cpp", "void BMCT262_Init(CartInfo *info)", "P3DRustInit(info, 629)"),
+        ];
+        for (rel, sig, call) in cases {
+            let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+            let legacy = strip_cpp_comments(&text);
+            assert!(
+                legacy.contains(sig),
+                "{rel} must keep the public Init signature {sig}"
+            );
+            assert!(
+                legacy.contains(call),
+                "{rel} must forward to {call}"
+            );
+            for forbidden in [
+                "Sync",
+                "AddExState",
+                "StateRegs",
+                "info->Power",
+                "info->Reset",
+                "GameStateRestore",
+                "SetReadHandler",
+                "SetWriteHandler",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        let bridge = read_code_lines("src/mapper_p3d_rust.cpp");
+        for needle in [
+            "P3DRustInit",
+            "P3DRustPower",
+            "P3DRustReset",
+            "P3DRustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F04_KS7016_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F04_KS7031_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE",
+            "register_cells(init)",
+            "CartBR",
+            "board_has_reset",
+            "board_has_restore",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3d_rust.cpp must contain `{needle}`"
             );
         }
     }

@@ -18,46 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#include "mapinc_bus.h"
-
-static uint8 reg, chr;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REG" },
-	{ &chr, 1, "CHR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg8(0x6000, reg & 3);
-	setprg32(0x8000, ~0);
-	setchr8(chr & 3);
-}
-
-static DECLFW(UNLBBWrite) {
-	if ((A & 0x9000) == 0x8000)
-		reg = chr = V;
-	else
-		chr = V & 1;  // hacky hacky, ProWres simplified FDS conversion 2-in-1 mapper
-	Sync();
-}
-
-static void UNLBBPower(void) {
-	chr = 0;
-	reg = ~0;
-	Sync();
-	SetReadHandler(0x6000, 0x7FFF, CartBR);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, UNLBBWrite);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3d_rust.h"
 
 void UNLBB_Init(CartInfo *info) {
-	info->Power = UNLBBPower;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+    fceu11::P3DRustInit(info, 619);
 }

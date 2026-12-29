@@ -18,46 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#include "mapinc_bus.h"
-
-static uint8 reg, mirr;
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REGS" },
-	{ &mirr, 1, "MIRR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg8r(1, 0x6000, 0);
-	setprg32(0x8000, reg);
-	setchr8(0);
-}
-
-static DECLFW(BMCGS2004Write) {
-	reg = V;
-	Sync();
-}
-
-static void BMCGS2004Power(void) {
-	reg = ~0;
-	Sync();
-	SetReadHandler(0x6000, 0x7FFF, CartBR);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, BMCGS2004Write);
-}
-
-static void BMCGS2004Reset(void) {
-	reg = ~0;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3d_rust.h"
 
 void BMCGS2004_Init(CartInfo *info) {
-	info->Reset = BMCGS2004Reset;
-	info->Power = BMCGS2004Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+    fceu11::P3DRustInit(info, 622);
 }

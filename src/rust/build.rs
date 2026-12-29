@@ -522,6 +522,22 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F14_M117_WRITE 207\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F14_M183_WRITE 208\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F14_UNLTF1201_WRITE 209\n");
+    // P3 batch 2 worker D F03: pre-allocated handler ids 155..=163.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_80013B_WRITE 155\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_AX5705_WRITE 156\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_BB_WRITE 157\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_BS5_WRITE 158\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_EH8813A_WRITE 159\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_EH8813A_READ 160\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_GS2004_WRITE 161\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_GS2013_WRITE 162\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_HP898F_WRITE 163\n");
+    // P3 batch 2 worker D F04: pre-allocated handler ids 164..=168.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_KS7016_WRITE 164\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_KS7031_WRITE 165\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE 166\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE 167\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE 168\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

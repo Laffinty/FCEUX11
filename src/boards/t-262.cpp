@@ -18,56 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#include "mapinc_bus.h"
-
-static uint8 bank, base, lock, mirr, mode;
-static SFORMAT StateRegs[] =
-{
-	{ &bank, 1, "BANK" },
-	{ &base, 1, "BASE" },
-	{ &lock, 1, "LOCK" },
-	{ &mirr, 1, "MIRR" },
-	{ &mode, 1, "MODE" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setchr8(0);
-	setprg16(0x8000, base | bank);
-	setprg16(0xC000, base | (mode ? bank : 7));
-	setmirror(mirr);
-}
-
-static DECLFW(BMCT262Write) {
-	if (!lock) {
-		base = ((A & 0x60) >> 2) | ((A & 0x100) >> 3);
-		mode = A & 0x80;
-		mirr = ((A & 2) >> 1) ^ 1;
-		lock = (A & 0x2000) >> 13;
-	}
-	bank = V & 7;
-	Sync();
-}
-
-static void BMCT262Power(void) {
-	lock = bank = base = mode = 0;
-	Sync();
-	SetWriteHandler(0x8000, 0xFFFF, BMCT262Write);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-}
-
-static void BMCT262Reset(void) {
-	lock = bank = base = mode = 0;
-	Sync();
-}
-
-static void BMCT262Restore(int version) {
-	Sync();
-}
+#include "mapper_p3d_rust.h"
 
 void BMCT262_Init(CartInfo *info) {
-	info->Power = BMCT262Power;
-	info->Reset = BMCT262Reset;
-	GameStateRestore = BMCT262Restore;
-	AddExState(&StateRegs, ~0, 0, 0);
+    fceu11::P3DRustInit(info, 629);
 }
