@@ -600,6 +600,17 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p3_pilot_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 2 worker B direct Rust mapper C ABI gate (origF11 / origF12 /
+    # origF14): cell layout, Power/Reset/Resync plans, write branches, the
+    # frozen handler ids and the 16-byte snapshot body.
+    fceux11_add_test_executable(fceux11_mapper_p3b_migration_test
+        f11qa/boards/mapper_p3b_migration_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3b_migration_test
+             COMMAND fceux11_mapper_p3b_migration_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # UNIF 装载器专项 P1 — the repo's first .unf fixture and the only test of
     # the UNIF load path. The container is synthesised inside the test.
     fceux11_add_test_executable(fceux11_unif_load_test

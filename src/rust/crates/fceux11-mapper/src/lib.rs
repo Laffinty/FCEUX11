@@ -210,6 +210,7 @@ mod tests {
                 "src/mapper_f48_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
                 "src/mapper_mmc3_rust.cpp".to_string(),
+                "src/mapper_p3b_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
             ],
@@ -714,6 +715,7 @@ mod tests {
             "src/mapper_f41_rust.cpp",
             "src/mapper_f47_rust.cpp",
             "src/mapper_f48_rust.cpp",
+            "src/mapper_p3b_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -1218,5 +1220,306 @@ mod tests {
                 "mapper_f41_rust.cpp must contain `{needle}`"
             );
         }
+    }
+
+    /// P3 batch 2 worker B (origF11): mappers 28 / 132 (+ UNIF 22211) / 172 /
+    /// 173 / 216 / 225 / 255 / 228 are Rust-backed.
+    ///
+    /// The five legacy files must be Init trampolines + registration only:
+    /// every Init forwards to F11RustInit(info, <board>) and no legacy
+    /// statics / handlers / AddExState / GameStateRestore survive.  The
+    /// bridge must keep the handler id table, the cell lookup and the four
+    /// read thunks.
+    #[test]
+    fn p3b_origf11_is_rust_backed() {
+        let files: &[(&str, &str, u32)] = &[
+            ("src/boards/28.cpp", "Mapper28_Init", 28),
+            ("src/boards/01-222.cpp", "UNL22211_Init", 132),
+            ("src/boards/01-222.cpp", "Mapper172_Init", 172),
+            ("src/boards/01-222.cpp", "Mapper173_Init", 173),
+            ("src/boards/bonza.cpp", "Mapper216_Init", 216),
+            ("src/boards/225.cpp", "Mapper225_Init", 225),
+            ("src/boards/225.cpp", "Mapper255_Init", 255),
+            ("src/boards/228.cpp", "Mapper228_Init", 228),
+        ];
+        for (rel, init_name, board) in files {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            assert!(
+                legacy.contains(&format!("void {init_name}(CartInfo *info)"))
+                    || legacy.contains(&format!("void {init_name}(CartInfo* info)")),
+                "{rel}: {init_name} must exist"
+            );
+            assert!(
+                legacy.contains(&format!("fceu11::F11RustInit(info, {board});")),
+                "{rel}: {init_name} must forward to F11RustInit(info, {board})"
+            );
+        }
+        for (rel, forbidden) in [
+            ("src/boards/28.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler", "prg_mask_16k",
+                "SyncMirror", "WriteEXP", "WritePRG", "M28Reset", "M28Power",
+            ][..]),
+            ("src/boards/01-222.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "SetWriteHandler", "SetReadHandler", "UNL22211Power",
+                "UNL22211ReadLo", "UNL22211WriteLo", "UNL22211WriteHi",
+            ][..]),
+            ("src/boards/bonza.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "SetWriteHandler", "SetReadHandler", "M216WriteHi",
+                "M216Write5000", "M216Read5000", "prg_reg", "chr_reg",
+            ][..]),
+            ("src/boards/225.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler",
+                "M225Write", "M225LoWrite", "M225LoRead", "M225Power",
+                "M225Reset", "extraRAM",
+            ][..]),
+            ("src/boards/228.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler",
+                "M228Write", "M228RamWrite", "M228RamRead", "M228Reset",
+                "M228Power", "mram", "areg", "vreg",
+            ][..]),
+        ] {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            for token in forbidden {
+                assert!(
+                    !legacy.contains(token),
+                    "{rel} still carries the legacy path (`{token}`)"
+                );
+            }
+        }
+        // Registration stays untouched.
+        let r28 = read_code_lines("src/boards/28.cpp");
+        assert!(r28.contains("MapperEntry{") && r28.contains("&Mapper28_Init"));
+        assert!(r28.contains("Mapper28Cart"));
+        let r132 = read_code_lines("src/boards/01-222.cpp");
+        assert!(r132.contains("&UNL22211_Init") && r132.contains("&Mapper172_Init"));
+        assert!(r132.contains("&Mapper173_Init"));
+        assert!(r132.contains("Mapper132Cart") && r132.contains("Mapper172Cart"));
+        assert!(r132.contains("Mapper173Cart"));
+
+        let bridge = read_code_lines("src/mapper_p3b_rust.cpp");
+        for needle in [
+            "F11RustInit",
+            "F11RustPower",
+            "F11RustReset",
+            "F11RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M28_WRITE_EXP",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M28_WRITE_PRG",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M22211_WRITE_LO",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M22211_WRITE_HI",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M22211_READ_LO",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M216_WRITE_5000",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M216_WRITE_HI",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M216_READ_5000",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M225_WRITE_LO",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M225_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M225_READ_LO",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M228_WRITE_RAM",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M228_READ_RAM",
+            "FCEUX11_MAPPER_HANDLER_P3B_F11_M228_WRITE",
+            "register_cells(init)",
+            "find_cell",
+            "g_f11_is173",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3b_rust.cpp must contain `{needle}`"
+            );
+        }
+        // Reset is installed only on the four legacy boards that had one.
+        assert!(bridge.contains("board == 28 || board == 225 || board == 255 || board == 228"));
+    }
+
+    /// P3 batch 2 worker B (origF12): mappers 31 / 235 / 605 (UNIF 8157) /
+    /// 606 (UNIF 70in1) / 607 (UNIF 70in1B) are Rust-backed.
+    ///
+    /// The four legacy files must be Init trampolines + registration only:
+    /// every Init forwards to F12RustInit(info, <board>) and the legacy
+    /// statics / handlers / AddExState / GameStateRestore are gone.  The
+    /// bridge must keep the handler id table, the cell lookup for the three
+    /// read thunks and the 235 / 605 spec hand-offs.
+    #[test]
+    fn p3b_origf12_is_rust_backed() {
+        let files: &[(&str, &str, u32)] = &[
+            ("src/boards/inlnsf.cpp", "Mapper31_Init", 31),
+            ("src/boards/235.cpp", "Mapper235_Init", 235),
+            ("src/boards/8157.cpp", "UNL8157_Init", 605),
+            ("src/boards/bmc70in1.cpp", "BMC70in1_Init", 606),
+            ("src/boards/bmc70in1.cpp", "BMC70in1B_Init", 607),
+        ];
+        for (rel, init_name, board) in files {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            assert!(
+                legacy.contains(&format!("void {init_name}(CartInfo *info)"))
+                    || legacy.contains(&format!("void {init_name}(CartInfo* info)")),
+                "{rel}: {init_name} must exist"
+            );
+            assert!(
+                legacy.contains(&format!("fceu11::F12RustInit(info, {board});")),
+                "{rel}: {init_name} must forward to F12RustInit(info, {board})"
+            );
+        }
+        for (rel, forbidden) in [
+            ("src/boards/inlnsf.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler", "regs",
+                "M31Write", "M31Power", "StateRestore",
+            ][..]),
+            ("src/boards/235.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler", "cmdreg",
+                "openbus", "unrom", "PRGROMSize", "M235Read", "M235Write",
+                "M235Reset", "M235Power", "M235Restore", "head.ROM_size",
+            ][..]),
+            ("src/boards/8157.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler", "cmdreg",
+                "UNL8157Read", "UNL8157Write", "UNL8157Power",
+                "UNL8157Reset", "UNL8157Restore", "static uint8 reset",
+            ][..]),
+            ("src/boards/bmc70in1.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler",
+                "is_large_banks", "hw_switch", "large_bank", "prg_bank",
+                "chr_bank", "bank_mode", "mirroring", "BMC70in1Read",
+                "BMC70in1Write", "BMC70in1Reset", "BMC70in1Power",
+                "StateRestore",
+            ][..]),
+        ] {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            for token in forbidden {
+                assert!(
+                    !legacy.contains(token),
+                    "{rel} still carries the legacy path (`{token}`)"
+                );
+            }
+        }
+        // Registration stays untouched.
+        let inlnsf = read_code_lines("src/boards/inlnsf.cpp");
+        assert!(inlnsf.contains("MapperEntry{31, \"infiniteneslives-NSF\", &Mapper31_Init"));
+        assert!(inlnsf.contains("Mapper31Cart"));
+
+        let bridge = read_code_lines("src/mapper_p3b_rust.cpp");
+        for needle in [
+            "F12RustInit",
+            "F12RustPower",
+            "F12RustReset",
+            "F12RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3B_F12_M31_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3B_F12_M235_READ",
+            "FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_READ",
+            "FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_READ",
+            "spec.prg_kb = static_cast<uint32_t>(head.ROM_size) * 16u;",
+            "fceu11::g_bus.prg_ptr()[1] != nullptr",
+            "register_cells(init)",
+            "register_cells_f12(init)",
+            "AddExState(&g_f12_cell_table.entries[0], ~0u, 0, nullptr)",
+            "find_cell",
+            "g_f12_ob",
+            "g_f12_creg",
+            "g_f12_rest",
+            "g_f12_bm",
+            "g_f12_dpsw",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3b_rust.cpp must contain `{needle}`"
+            );
+        }
+        // Reset is installed only on the four legacy boards that had one.
+        assert!(bridge.contains("board == 235 || board == 605 || board == 606 || board == 607"));
+    }
+
+    /// P3 batch 2 worker B (origF14): boards 117 / 183 and UNIF TF1201 -> 608.
+    /// The three legacy files must be Init trampolines + registration only:
+    /// every Init forwards to F14RustInit(info, <board>) and the legacy
+    /// statics / handlers / AddExState / GameStateRestore / GameHBIRQHook are
+    /// gone.  The bridge must keep the handler id table, the HBlank hook
+    /// forward and the scanline predicate hand-off.
+    #[test]
+    fn p3b_origf14_is_rust_backed() {
+        let files: &[(&str, &str, u32)] = &[
+            ("src/boards/117.cpp", "Mapper117_Init", 117),
+            ("src/boards/183.cpp", "Mapper183_Init", 183),
+            ("src/boards/tf-1201.cpp", "UNLTF1201_Init", 608),
+        ];
+        for (rel, init_name, board) in files {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            assert!(
+                legacy.contains(&format!("void {init_name}(CartInfo *info)"))
+                    || legacy.contains(&format!("void {init_name}(CartInfo* info)")),
+                "{rel}: {init_name} must exist"
+            );
+            assert!(
+                legacy.contains(&format!("fceu11::F14RustInit(info, {board});")),
+                "{rel}: {init_name} must forward to F14RustInit(info, {board})"
+            );
+        }
+        for (rel, forbidden) in [
+            ("src/boards/117.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler",
+                "GameHBIRQHook", "prgreg", "chrreg", "IRQa", "IRQCount",
+                "IRQLatch", "M117Write", "M117Power", "M117IRQHook",
+                "StateRestore", "Sync",
+            ][..]),
+            ("src/boards/183.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler",
+                "GameHBIRQHook", "IRQCount", "IRQPre", "IRQa", "M183Write",
+                "M183Power", "M183IRQCounter", "SyncPrg", "SyncMirr",
+                "SyncChr", "StateRestore",
+            ][..]),
+            ("src/boards/tf-1201.cpp", &[
+                "StateRegs", "AddExState", "GameStateRestore", "info->Power",
+                "info->Reset", "SetWriteHandler", "SetReadHandler",
+                "GameHBIRQHook", "prg0", "prg1", "mirr", "swap", "IRQCount",
+                "IRQPre", "IRQa", "UNLTF1201Write", "UNLTF1201Power",
+                "UNLTF1201IRQCounter", "SyncPrg", "SyncChr", "StateRestore",
+            ][..]),
+        ] {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            for token in forbidden {
+                assert!(
+                    !legacy.contains(token),
+                    "{rel} still carries the legacy path (`{token}`)"
+                );
+            }
+        }
+        // Registration stays untouched.
+        let m117 = read_code_lines("src/boards/117.cpp");
+        assert!(m117.contains("MapperEntry{117, \"FUTURE MEDIA BOARD\", &Mapper117_Init"));
+        assert!(m117.contains("Mapper117Cart"));
+        let m183 = read_code_lines("src/boards/183.cpp");
+        assert!(m183.contains("MapperEntry{183, \"\", &Mapper183_Init"));
+        assert!(m183.contains("Mapper183Cart"));
+
+        let bridge = read_code_lines("src/mapper_p3b_rust.cpp");
+        for needle in [
+            "F14RustInit",
+            "F14RustPower",
+            "F14RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3B_F14_M117_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3B_F14_M183_WRITE",
+            "FCEUX11_MAPPER_HANDLER_P3B_F14_UNLTF1201_WRITE",
+            "g_hooks.install_hb(&F14RustHBlank)",
+            "fceux11_mapper_event",
+            "g_f14_scanline_lt_240",
+            "scanline_ref() < 240",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3b_rust.cpp must contain `{needle}`"
+            );
+        }
+        // None of the three legacy boards installs a Reset callback.
+        assert!(!bridge.contains("F14RustReset"));
     }
 }

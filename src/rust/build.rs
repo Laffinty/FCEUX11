@@ -469,6 +469,31 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F40_WRITE 225\n");
     // P3 batch 2 pilot F41 (mapper 471): pre-allocated handler id 226.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F41_WRITE 226\n");
+    // P3 batch 2 worker B, origF11 (F09): pre-allocated ids 186..=199.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M28_WRITE_EXP 186\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M28_WRITE_PRG 187\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M22211_WRITE_LO 188\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M22211_WRITE_HI 189\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M22211_READ_LO 190\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M216_WRITE_5000 191\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M216_WRITE_HI 192\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M216_READ_5000 193\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M225_WRITE_LO 194\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M225_WRITE 195\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M225_READ_LO 196\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M228_WRITE_RAM 197\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M228_READ_RAM 198\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F11_M228_WRITE 199\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_M31_WRITE 200\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_M235_WRITE 201\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_M235_READ 202\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_WRITE 203\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_UNL8157_READ 204\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_WRITE 205\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F12_BMC70IN1_READ 206\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F14_M117_WRITE 207\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F14_M183_WRITE 208\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3B_F14_UNLTF1201_WRITE 209\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

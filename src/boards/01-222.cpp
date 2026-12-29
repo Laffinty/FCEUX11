@@ -35,80 +35,27 @@
  *
  */
 
+// P3 batch 2 worker B (origF11): mappers 132 (and UNIF 22211), 172 and 173
+// run on the Rust backend (src/mapper_p3b_rust.cpp ->
+// src/rust/crates/fceux11-mapper/src/boards/f11.rs).  The legacy statics,
+// StateRegs and handlers that used to live here are gone; the three Inits are
+// trampolines kept for the loader tables (ines_bmap.h / unif_bmap.h).
+
 #include "mapinc_bus.h"
 #include "../unif.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 reg[4], cmd, is172, is173;
-static SFORMAT StateRegs[] =
-{
-	{ reg, 4, "REGS" },
-	{ &cmd, 1, "CMD" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg32(0x8000, (reg[2] >> 2) & 1);
-	if (is172)
-		setchr8((((cmd ^ reg[2]) >> 3) & 2) | (((cmd ^ reg[2]) >> 5) & 1));	// 1991 DU MA Racing probably CHR bank sequence is WRONG, so it is possible to
-																			// rearrange CHR banks for normal UNIF board and mapper 172 is unneccessary
-	else
-		setchr8(reg[2] & 3);
-}
-
-static DECLFW(UNL22211WriteLo) {
-//	FCEU_printf("bs %04x %02x\n",A,V);
-	reg[A & 3] = V;
-}
-
-static DECLFW(UNL22211WriteHi) {
-//	FCEU_printf("bs %04x %02x\n",A,V);
-	cmd = V;
-	Sync();
-}
-
-static DECLFR(UNL22211ReadLo) {
-	return (reg[1] ^ reg[2]) | (is173 ? 0x01 : 0x40);
-//	if(reg[3])
-//		return reg[2];
-//	else
-//		return g_cpu.native_layout().DB;
-}
-
-static void UNL22211Power(void) {
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetReadHandler(0x4100, 0x4100, UNL22211ReadLo);
-	SetWriteHandler(0x4100, 0x4103, UNL22211WriteLo);
-	SetWriteHandler(0x8000, 0xFFFF, UNL22211WriteHi);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3b_rust.h"
 
 void UNL22211_Init(CartInfo *info) {
-	is172 = 0;
-	is173 = 0;
-	info->Power = UNL22211Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F11RustInit(info, 132);
 }
 
 void Mapper172_Init(CartInfo *info) {
-	is172 = 1;
-	is173 = 0;
-	info->Power = UNL22211Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F11RustInit(info, 172);
 }
 
 void Mapper173_Init(CartInfo *info) {
-	is172 = 0;
-	is173 = 1;
-	info->Power = UNL22211Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F11RustInit(info, 173);
 }
 
 // v1.8 Phase F incremental.
