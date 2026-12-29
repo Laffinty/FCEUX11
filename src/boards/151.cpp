@@ -18,45 +18,17 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// P3 batch 2 worker A (origF02): mapper 151 runs on the Rust backend
+// (src/mapper_p3a_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f02.rs).
+// The legacy statics, StateRegs and handler that used to live here are gone;
+// Mapper151_Init is a trampoline kept for the loader table.
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 regs[8];
-
-static SFORMAT StateRegs[] =
-{
-	{ regs, 8, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg8(0x8000, regs[0]);
-	setprg8(0xA000, regs[2]);
-	setprg8(0xC000, regs[4]);
-	setprg8(0xE000, ~0);
-	setchr4(0x0000, regs[6]);
-	setchr4(0x1000, regs[7]);
-}
-
-static DECLFW(M151Write) {
-	regs[(A >> 12) & 7] = V;
-	Sync();
-}
-
-static void M151Power(void) {
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M151Write);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3a_rust.h"
 
 void Mapper151_Init(CartInfo *info) {
-	info->Power = M151Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F02RustInit(info, 151);
 }
 
 // v1.8 Phase F: MapperEntryRegister.

@@ -18,74 +18,22 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// P3 batch 2 worker A (origF02): mappers 166 / 167 run on the Rust backend
+// (src/mapper_p3a_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f02.rs).
+// The legacy statics, StateRegs and write handler that used to live here are
+// gone; Mapper166_Init / Mapper167_Init are trampolines kept for the loader
+// table and the registration block is untouched.
+
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 is167, regs[4];
-
-static SFORMAT StateRegs[] =
-{
-	{ regs, 4, "DREG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	int base, bank;
-	base = ((regs[0] ^ regs[1]) & 0x10) << 1;
-	bank = (regs[2] ^ regs[3]) & 0x1f;
-
-	if (regs[1] & 0x08) {
-		bank &= 0xFE;
-		if (is167) {
-			setprg16(0x8000, base + bank + 1);
-			setprg16(0xC000, base + bank + 0);
-		} else {
-			setprg16(0x8000, base + bank + 0);
-			setprg16(0xC000, base + bank + 1);
-		}
-	} else {
-		if (regs[1] & 0x04) {
-			setprg16(0x8000, 0x1F);
-			setprg16(0xC000, base + bank);
-		} else {
-			setprg16(0x8000, base + bank);
-			if (is167)
-				setprg16(0xC000, 0x20);
-			else
-				setprg16(0xC000, 0x07);
-		}
-	}
-	setchr8(0);
-}
-
-static DECLFW(M166Write) {
-	regs[(A >> 13) & 0x03] = V;
-	Sync();
-}
-
-static void M166Power(void) {
-	regs[0] = regs[1] = regs[2] = regs[3] = 0;
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M166Write);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3a_rust.h"
 
 void Mapper166_Init(CartInfo *info) {
-	is167 = 0;
-	info->Power = M166Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F02RustInit(info, 166);
 }
 
 void Mapper167_Init(CartInfo *info) {
-	is167 = 1;
-	info->Power = M166Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F02RustInit(info, 167);
 }
 
 // v1.8 Phase F incremental.

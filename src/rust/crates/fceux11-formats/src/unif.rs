@@ -36,10 +36,10 @@ pub const BMCFLAG_256KCHRR: i32 = 0x10;
 /// legacy boards carry this value.
 pub const UNIF_BOARD_LEGACY: i32 = -1;
 
-/// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
-/// baseline: 158 names = 67 Rust + 91 legacy; the number may only grow as
+/// How many UNIF board names are served by a Rust-backed board (P3 batch 2
+/// worker A: 158 names = 69 Rust + 89 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 67;
+pub const UNIF_RUST_BOARD_COUNT: usize = 69;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -80,7 +80,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("12-IN-1"),
         flags: 0,
-        board_code: -1,
+        board_code: 600,
     },
     UnifBoardInfo {
         name: cstr!("13in1JY110"),
@@ -110,7 +110,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("42in1ResetSwitch"),
         flags: 0,
-        board_code: -1,
+        board_code: 226,
     },
     UnifBoardInfo {
         name: cstr!("43272"),
@@ -1365,7 +1365,7 @@ mod tests {
             if b.board_code >= 0 {
                 covered += 1;
                 assert!(
-                    b.board_code <= 335,
+                    b.board_code <= 629,
                     "{name} carries an implausible board code {}",
                     b.board_code
                 );
@@ -1374,8 +1374,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 67);
-        assert_eq!(UNIF_BOARDS.len() - covered, 91);
+        assert_eq!(covered, 69);
+        assert_eq!(UNIF_BOARDS.len() - covered, 89);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only

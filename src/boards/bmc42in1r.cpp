@@ -19,68 +19,21 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
  * BMC 42-in-1 "reset switch" + "select switch"
- *
  */
 
+// P3 batch 2 worker A (origF02): mappers 226 / 233 run on the Rust backend
+// (src/mapper_p3a_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f02.rs).
+// The legacy statics, StateRegs, Sync and handlers that used to live here are
+// gone; Mapper226_Init / Mapper233_Init are trampolines kept for the loader
+// table.
+
 #include "mapinc_bus.h"
-
-static uint8 isresetbased = 0;
-static uint8 latche[2], reset;
-static SFORMAT StateRegs[] =
-{
-	{ &reset, 1, "RST" },
-	{ latche, 2, "LATC" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	uint8 bank;
-	if (isresetbased)
-		bank = (latche[0] & 0x1f) | (reset << 5) | ((latche[1] & 1) << 6);
-	else
-		bank = (latche[0] & 0x1f) | ((latche[0] & 0x80) >> 2) | ((latche[1] & 1) << 6);
-	if (!(latche[0] & 0x20))
-		setprg32(0x8000, bank >> 1);
-	else{
-		setprg16(0x8000, bank);
-		setprg16(0xC000, bank);
-	}
-	setmirror((latche[0] >> 6) & 1);
-	setchr8(0);
-}
-
-static DECLFW(M226Write) {
-	latche[A & 1] = V;
-	Sync();
-}
-
-static void M226Power(void) {
-	latche[0] = latche[1] = reset = 0;
-	Sync();
-	SetWriteHandler(0x8000, 0xFFFF, M226Write);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3a_rust.h"
 
 void Mapper226_Init(CartInfo *info) {
-	isresetbased = 0;
-	info->Power = M226Power;
-	AddExState(&StateRegs, ~0, 0, 0);
-	GameStateRestore = StateRestore;
-}
-
-static void M233Reset(void) {
-	reset ^= 1;
-	Sync();
+	fceu11::F02RustInit(info, 226);
 }
 
 void Mapper233_Init(CartInfo *info) {
-	isresetbased = 1;
-	info->Power = M226Power;
-	info->Reset = M233Reset;
-	AddExState(&StateRegs, ~0, 0, 0);
-	GameStateRestore = StateRestore;
+	fceu11::F02RustInit(info, 233);
 }

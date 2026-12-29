@@ -375,6 +375,18 @@ pub const HANDLER_P3_F40_WRITE: u8 = 225;
 /// legacy Write.  Globally pre-allocated id 226; additive.
 pub const HANDLER_P3_F41_WRITE: u8 = 226;
 
+// origF02 family (P3 batch 2 worker A): boards 151 / 166 / 167 / 206 / 226 /
+// 233 / 230 / 244 / 354 / UNIF 600.  The contiguous additive block 147..=154
+// (one write id per legacy Init body); 0..=146 and 225..=226 never move.
+pub const HANDLER_F02_M151_WRITE: u8 = 147;
+pub const HANDLER_F02_M166_WRITE: u8 = 148;
+pub const HANDLER_F02_M206_WRITE: u8 = 149;
+pub const HANDLER_F02_M226_WRITE: u8 = 150;
+pub const HANDLER_F02_M230_WRITE: u8 = 151;
+pub const HANDLER_F02_M244_WRITE: u8 = 152;
+pub const HANDLER_F02_M354_WRITE: u8 = 153;
+pub const HANDLER_F02_M12IN1_WRITE: u8 = 154;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1129,6 +1141,40 @@ mod tests {
     }
 
 
+    /// P3 batch 2 worker A (origF02): the eight write handler ids form the
+    /// frozen additive block 147..=154, disjoint from every earlier id.
+    #[test]
+    fn the_f02_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F02_M151_WRITE, 147);
+        assert_eq!(HANDLER_F02_M166_WRITE, 148);
+        assert_eq!(HANDLER_F02_M206_WRITE, 149);
+        assert_eq!(HANDLER_F02_M226_WRITE, 150);
+        assert_eq!(HANDLER_F02_M230_WRITE, 151);
+        assert_eq!(HANDLER_F02_M244_WRITE, 152);
+        assert_eq!(HANDLER_F02_M354_WRITE, 153);
+        assert_eq!(HANDLER_F02_M12IN1_WRITE, 154);
+        assert_eq!(HANDLER_F48_M188_EXTDEV_READ, 146);
+        let ids = [
+            HANDLER_F02_M151_WRITE,
+            HANDLER_F02_M166_WRITE,
+            HANDLER_F02_M206_WRITE,
+            HANDLER_F02_M226_WRITE,
+            HANDLER_F02_M230_WRITE,
+            HANDLER_F02_M244_WRITE,
+            HANDLER_F02_M354_WRITE,
+            HANDLER_F02_M12IN1_WRITE,
+        ];
+        let n = ids.len();
+        let mut sorted = ids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), n, "F02 handler ids must not collide");
+        for id in ids {
+            assert!(id >= 147, "F02 ids start after the frozen 146");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1496,6 +1542,14 @@ mod tests {
                 "FCEUX11_MAPPER_HANDLER_P3_F41_WRITE",
                 HANDLER_P3_F41_WRITE as u32,
             ),
+            ("FCEUX11_MAPPER_HANDLER_F02_M151_WRITE", HANDLER_F02_M151_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F02_M166_WRITE", HANDLER_F02_M166_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F02_M206_WRITE", HANDLER_F02_M206_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F02_M226_WRITE", HANDLER_F02_M226_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F02_M230_WRITE", HANDLER_F02_M230_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F02_M244_WRITE", HANDLER_F02_M244_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F02_M354_WRITE", HANDLER_F02_M354_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE", HANDLER_F02_M12IN1_WRITE as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

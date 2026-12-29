@@ -210,6 +210,7 @@ mod tests {
                 "src/mapper_f48_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
                 "src/mapper_mmc3_rust.cpp".to_string(),
+                "src/mapper_p3a_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
             ],
@@ -714,6 +715,7 @@ mod tests {
             "src/mapper_f41_rust.cpp",
             "src/mapper_f47_rust.cpp",
             "src/mapper_f48_rust.cpp",
+            "src/mapper_p3a_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -1216,6 +1218,74 @@ mod tests {
             assert!(
                 bridge.contains(needle),
                 "mapper_f41_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker A (origF02): every legacy source is a trampoline
+    /// forwarding to F02RustInit(info, <board>), and the shared P3A bridge
+    /// keeps the eight write handler ids, the cell registration and the
+    /// mapper 354 chr_kb hand-off.
+    #[test]
+    fn the_p3a_f02_boards_are_rust_backed() {
+        let cases: [(&str, &str, &str); 10] = [
+            ("src/boards/151.cpp", "void Mapper151_Init(CartInfo *info)", "F02RustInit(info, 151)"),
+            ("src/boards/subor.cpp", "void Mapper166_Init(CartInfo *info)", "F02RustInit(info, 166)"),
+            ("src/boards/subor.cpp", "void Mapper167_Init(CartInfo *info)", "F02RustInit(info, 167)"),
+            ("src/boards/206.cpp", "void Mapper206_Init(CartInfo *info)", "F02RustInit(info, 206)"),
+            ("src/boards/bmc42in1r.cpp", "void Mapper226_Init(CartInfo *info)", "F02RustInit(info, 226)"),
+            ("src/boards/bmc42in1r.cpp", "void Mapper233_Init(CartInfo *info)", "F02RustInit(info, 233)"),
+            ("src/boards/230.cpp", "void Mapper230_Init(CartInfo *info)", "F02RustInit(info, 230)"),
+            ("src/boards/244.cpp", "void Mapper244_Init(CartInfo *info)", "F02RustInit(info, 244)"),
+            ("src/boards/354.cpp", "void Mapper354_Init(CartInfo *info)", "F02RustInit(info, 354)"),
+            ("src/boards/12in1.cpp", "void BMC12IN1_Init(CartInfo *info)", "F02RustInit(info, 600)"),
+        ];
+        for (rel, sig, call) in cases {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            let init = legacy
+                .find(sig)
+                .unwrap_or_else(|| panic!("{sig} must still exist in {rel}"));
+            let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+            let body_end = legacy[body_start..]
+                .find("\n}")
+                .map(|i| body_start + i)
+                .unwrap();
+            let body = &legacy[body_start..body_end];
+            assert!(
+                body.contains(call),
+                "{rel} must be a {call} trampoline: {body}"
+            );
+            for forbidden in [
+                "static uint8", "StateRegs", "AddExState", "GameStateRestore",
+                "info->Power", "info->Reset", "Sync", "SetReadHandler",
+                "SetWriteHandler", "setprg", "setchr", "setmirror",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        let bridge = read_code_lines("src/mapper_p3a_rust.cpp");
+        for needle in [
+            "F02RustInit",
+            "F02RustPower",
+            "F02RustReset",
+            "F02RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_F02_M151_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F02_M166_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F02_M206_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F02_M226_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F02_M230_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F02_M244_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F02_M354_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE",
+            "register_cells(init)",
+            "spec.chr_kb =",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3a_rust.cpp must contain `{needle}`"
             );
         }
     }

@@ -260,6 +260,16 @@ static_assert(FCEUX11_MAPPER_HANDLER_P3_F40_WRITE == 225, "FCEUX11_MAPPER_HANDLE
 // P3 batch 2 pilot F41 (mapper 471): pre-allocated handler id 226.
 static_assert(FCEUX11_MAPPER_HANDLER_P3_F41_WRITE == 226, "FCEUX11_MAPPER_HANDLER_P3_F41_WRITE must stay 226");
 
+// P3 batch 2 worker A origF02: frozen additive handler ids 147..=154.
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M151_WRITE == 147, "FCEUX11_MAPPER_HANDLER_F02_M151_WRITE must stay 147");
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M166_WRITE == 148, "FCEUX11_MAPPER_HANDLER_F02_M166_WRITE must stay 148");
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M206_WRITE == 149, "FCEUX11_MAPPER_HANDLER_F02_M206_WRITE must stay 149");
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M226_WRITE == 150, "FCEUX11_MAPPER_HANDLER_F02_M226_WRITE must stay 150");
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M230_WRITE == 151, "FCEUX11_MAPPER_HANDLER_F02_M230_WRITE must stay 151");
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M244_WRITE == 152, "FCEUX11_MAPPER_HANDLER_F02_M244_WRITE must stay 152");
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M354_WRITE == 153, "FCEUX11_MAPPER_HANDLER_F02_M354_WRITE must stay 153");
+static_assert(FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE == 154, "FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE must stay 154");
+
 // `Plan::ops` is generated with a literal length (the per-crate header loses
 // the `#define`), so this is what ties it to MAX_PLAN_OPS on the C++ side.
 constexpr size_t kPlanOpsInHeader =

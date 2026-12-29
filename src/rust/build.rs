@@ -467,6 +467,15 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F40_WRITE 225\n");
     // P3 batch 2 pilot F41 (mapper 471): pre-allocated handler id 226.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F41_WRITE 226\n");
+    // P3 batch 2 worker A origF02: frozen additive handler ids 147..=154.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M151_WRITE 147\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M166_WRITE 148\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M206_WRITE 149\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M226_WRITE 150\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M230_WRITE 151\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M244_WRITE 152\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M354_WRITE 153\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE 154\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.
