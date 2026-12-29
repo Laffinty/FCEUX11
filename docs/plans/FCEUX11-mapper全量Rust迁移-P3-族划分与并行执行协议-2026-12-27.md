@@ -137,6 +137,7 @@
 - 30 个 UNIF 名称需要新 sentinel 板码；3 个名称复用 iNES 板码（132 / 226 / 221）。
 - 候选源码需要 op 26 SetChr2r（mapper 77）；该 op 已在 r4 前置中实现并有门禁。
 - 逐族清单、handler 预留与锚手段见 docs/plans/FCEUX11-mapper全量Rust迁移-P3-第2批执行基线-2026-12-29.md。
+- ⚠️ **族号是生成器每次重算的局部编号**；锚/测试文件名必须使用原始协议族号稳定键 `origFxx`（如 `golden_origF02_fingerprint.txt`），不得使用当前重算的 F 编号，避免后续重生成漂移。
 
 ---
 

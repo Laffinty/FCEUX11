@@ -45,6 +45,8 @@ P3 第 2 批 = **低风险无锚族的锚先行**，不是直接迁移。
 
 ## 二、锚先行分组（4 个 detached worker）
 
+⚠️ **稳定键规则**：生成器重算会重编号族号；本批所有锚/测试文件名使用原始协议族号 `origFxx`，例如 `golden_origF02_fingerprint.txt`、`mapper_origF02_anchor_test.cpp`。当前生成器族号只写在交付文档的映射表里，不作为文件名。
+
 | Worker | 族（原 → 当前） | 文件数 / 无锚 | 锚手段 |
 |---|---|---:|---|
 | A | F02→F01、F06→F06、F07→F07 | 17 / 12 | iNES byte-diff 或族指纹；UNIF 名称走族指纹 |
