@@ -39,7 +39,7 @@ pub const UNIF_BOARD_LEGACY: i32 = -1;
 /// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
 /// baseline: 158 names = 67 Rust + 91 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 72;
+pub const UNIF_RUST_BOARD_COUNT: usize = 73;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -440,7 +440,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("NovelDiamond9999999in1"),
         flags: 0,
-        board_code: -1,
+        board_code: 614,
     },
     UnifBoardInfo {
         name: cstr!("OneBus"),
@@ -1374,8 +1374,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 72);
-        assert_eq!(UNIF_BOARDS.len() - covered, 86);
+        assert_eq!(covered, 73);
+        assert_eq!(UNIF_BOARDS.len() - covered, 85);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only

@@ -63,6 +63,11 @@ void F44RustInit(CartInfo* info, uint32_t board);
 void F44RustPower(void);
 void F44RustStateRestore(int version);
 
+/// origF45: UNIF NovelDiamond9999999in1 (src/boards/novel.cpp, board code 614).
+void F45RustInit(CartInfo* info, uint32_t board);
+void F45RustPower(void);
+void F45RustStateRestore(int version);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3C_RUST_H

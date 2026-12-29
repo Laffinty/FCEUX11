@@ -17,34 +17,14 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
+// P3 batch 2 worker C (origF45): UNIF NovelDiamond9999999in1 (board code 614)
+// runs on the Rust backend (src/rust/crates/fceux11-mapper/src/boards/f45.rs;
+// bridge src/mapper_p3c_rust.cpp).  The legacy body that used to live here is
+// gone; Init is a trampoline.
 
 #include "mapinc_bus.h"
-
-static uint8 latch;
-
-static void DoNovel(void) {
-	setprg32(0x8000, latch & 3);
-	setchr8(latch & 7);
-}
-
-static DECLFW(NovelWrite) {
-	latch = A & 0xFF;
-	DoNovel();
-}
-
-static void NovelReset(void) {
-	SetWriteHandler(0x8000, 0xFFFF, NovelWrite);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	setprg32(0x8000, 0);
-	setchr8(0);
-}
-
-static void NovelRestore(int version) {
-	DoNovel();
-}
+#include "mapper_p3c_rust.h"
 
 void Novel_Init(CartInfo *info) {
-	AddExState(&latch, 1, 0, "L1");
-	info->Power = NovelReset;
-	GameStateRestore = NovelRestore;
+	fceu11::F45RustInit(info, 614);
 }

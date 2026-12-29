@@ -20,6 +20,7 @@ use crate::boards::f20::F20;
 use crate::boards::f21::F21;
 use crate::boards::f43::F43;
 use crate::boards::f44::F44;
+use crate::boards::f45::F45;
 use crate::boards::f40::F40;
 use crate::boards::f41::F41;
 use crate::boards::f47::F47;
@@ -1024,6 +1025,56 @@ impl MapperBoard for F44 {
     }
 }
 
+impl MapperBoard for F45 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F45::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F45::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F45::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F45::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F45::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F45::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F45::state_cells_mut(self))
+    }
+}
+
 impl MapperBoard for F40 {
     fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
         F40::power_into(self, plan)
@@ -1242,6 +1293,11 @@ fn create_f44(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F44::new(*spec)?))
 }
 
+/// P3 batch 2 worker C (origF45): UNIF-only NovelDiamond9999999in1 (board code 614).
+fn create_f45(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F45::new(*spec)?))
+}
+
 /// P3 batch 2 pilot (origF40): mapper 222 is a single-board family.
 fn create_f40(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F40::new(*spec)?))
@@ -1344,6 +1400,11 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::f44::owns_board,
         create: create_f44,
     },
+    Family {
+        name: "f45",
+        owns: crate::boards::f45::owns_board,
+        create: create_f45,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -1389,7 +1450,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f19", "f20", "f21", "f43", "f44"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f19", "f20", "f21", "f43", "f44", "f45"]
         );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
@@ -1487,6 +1548,11 @@ mod tests {
         assert!(!(FAMILIES[17].owns)(0));
         assert!(!(FAMILIES[17].owns)(612));
         assert!(!(FAMILIES[17].owns)(614));
+        // P3 batch 2 worker C (origF45): UNIF-only NovelDiamond9999999in1 (614).
+        assert!((FAMILIES[18].owns)(614));
+        assert!(!(FAMILIES[18].owns)(0));
+        assert!(!(FAMILIES[18].owns)(613));
+        assert!(!(FAMILIES[18].owns)(615));
     }
 
     #[test]
@@ -1562,6 +1628,11 @@ mod tests {
         assert_eq!(f44.state_len(), 16);
         let mut f44 = f44;
         assert!(f44.cells_mut().is_some());
+        let f45 = create_board(&spec(614)).unwrap();
+        assert_eq!(f45.state_len(), crate::boards::f45::STATE_LEN);
+        assert_eq!(f45.state_len(), 16);
+        let mut f45 = f45;
+        assert!(f45.cells_mut().is_some());
     }
 
     #[test]

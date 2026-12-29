@@ -494,6 +494,8 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F43_READ 227\n");
     // P3 batch 2 worker C F44 (UNIF DREAMTECH01): pre-allocated handler id 228.
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F44_WRITE 228\n");
+    // P3 batch 2 worker C F45 (UNIF NovelDiamond9999999in1): pre-allocated handler id 229.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F45_WRITE 229\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

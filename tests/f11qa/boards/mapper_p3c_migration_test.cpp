@@ -1500,6 +1500,77 @@ void abi_check_f44() {
     fceux11_mapper_close(init.ctx);
 }
 
+// P3 batch 2 worker C (origF45): UNIF NovelDiamond9999999in1 (board 614).
+void abi_check_f45() {
+    printf("\n--- direct ABI: origF45 (UNIF NovelDiamond9999999in1) ---\n");
+    Plan plan;
+
+    MapperSpec s;
+    std::memset(&s, 0, sizeof(s));
+    s.board = 614;
+    s.mapper_number = 0;
+    s.prg_banks_16k = 8;
+    s.chr_banks_8k = 8;
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    check(fceux11_mapper_create(&s, &init) == 0, "F45/614: create rc");
+    check(init.ctx != nullptr, "F45/614: ctx non-null");
+    check(init.cell_count == 1, "F45/614: one ex-state cell");
+    if (init.cell_count == 1 && init.cells) {
+        check(init.cells[0].tag && std::strcmp(init.cells[0].tag, "L1") == 0,
+              "F45/614: cell tag L1");
+        check(init.cells[0].len == 1, "F45/614: cell len L1 = 1");
+    }
+    check(fceux11_mapper_begin(init.ctx, &plan) == 0 && plan.len == 0,
+          "F45/614: begin plan is empty (no Init mapping)");
+
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, "F45/614: power rc");
+    check(plan.len == 4, "F45/614: power plan has 4 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F45_WRITE, 0x8000, 0xFFFF,
+             "F45/614: install write 229 at 8000-FFFF");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+             "F45/614: install CartBR read 8000-FFFF");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0,
+             "F45/614: setprg32(0x8000, 0)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F45/614: setchr8(0)");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 0,
+          "F45/614: L1 = 0 after power");
+
+    check(fceux11_mapper_write(init.ctx, 0x8005, 0xEE, 0, &plan) == 0,
+          "F45/614: write $8005 0xEE rc");
+    check(plan.len == 2, "F45/614: write emits 2 DoNovel ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 1,
+             "F45/614: DoNovel setprg32(0x8000, A & 3 = 1)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 5,
+             "F45/614: DoNovel setchr8(A & 7 = 5)");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 0x05,
+          "F45/614: L1 = A & 0xFF = 5");
+
+    check(fceux11_mapper_write(init.ctx, 0x80FF, 0x00, 0, &plan) == 0,
+          "F45/614: write $80FF 0x00 rc");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 0xFF,
+          "F45/614: L1 = A & 0xFF = 0xFF");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 3,
+             "F45/614: DoNovel setprg32(0x8000, 0xFF & 3 = 3)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 7,
+             "F45/614: DoNovel setchr8(0xFF & 7 = 7)");
+
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 2,
+          "F45/614: resync plan = 2 DoNovel ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 3,
+             "F45/614: resync setprg32(0x8000, 3)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 7,
+             "F45/614: resync setchr8(7)");
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+          "F45/614: reset plan is empty (no legacy Reset)");
+    check(snap_mapper(init, "F45/614") == 0u,
+          "F45/614: snapshot mapper_number = 0 (UNIF)");
+    fceux11_mapper_close(init.ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1525,6 +1596,7 @@ int main(int argc, char** argv) {
     abi_check_f21();
     abi_check_f43();
     abi_check_f44();
+    abi_check_f45();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);

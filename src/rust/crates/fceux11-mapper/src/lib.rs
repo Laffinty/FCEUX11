@@ -1591,4 +1591,54 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker C (origF45): UNIF NovelDiamond9999999in1 (board code
+    /// 614) is Rust-backed.  novel.cpp must be a trampoline only
+    /// (Novel_Init forwards to F45RustInit(info, 614)); the legacy latch,
+    /// DoNovel, write handler and Restore hook are gone.  The bridge keeps the
+    /// single write thunk (handler 229), the cell registration and the phase
+    /// thunks.
+    #[test]
+    fn noveldiamond_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/novel.cpp"));
+        let needle = "void Novel_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("Novel_Init must still exist in novel.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F45RustInit(info, 614)"),
+            "Novel_Init must be an F45RustInit(info, 614) trampoline: {body}"
+        );
+        for forbidden in [
+            "latch", "DoNovel", "NovelWrite", "NovelReset", "NovelRestore",
+            "setprg32", "setchr8", "SetReadHandler", "SetWriteHandler",
+            "AddExState", "GameStateRestore", "info->Power", "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "novel.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F45RustInit",
+            "F45RustPower",
+            "F45RustStateRestore",
+            "F45Write",
+            "FCEUX11_MAPPER_HANDLER_P3_F45_WRITE",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }

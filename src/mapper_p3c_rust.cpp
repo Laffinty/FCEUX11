@@ -382,6 +382,47 @@ void F44Write(uint32_t A, uint8_t V) {
     forward_write_f44(A, V, FCEUX11_MAPPER_HANDLER_P3_F44_WRITE);
 }
 
+// ---------------------------------------------------------------------------
+// origF45 (UNIF NovelDiamond9999999in1 board 614)
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_state_f45;
+Plan g_plan_f45{};
+
+void F45Write(uint32_t A, uint8_t V);
+
+const fceu11::mapper_exec::WriteHandlerEntry kF45Writes[] = {
+    {FCEUX11_MAPPER_HANDLER_P3_F45_WRITE, F45Write},
+};
+
+fceu11::mapper_exec::Env make_env_f45() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_state_f45, "mapper p3c f45 rust", nullptr, 0, kF45Writes,
+        sizeof(kF45Writes) / sizeof(kF45Writes[0]));
+}
+
+void forward_write_f45(uint32_t A, uint8_t V, uint8_t handler_id) {
+    if (!g_state_f45.ctx) {
+        FCEU_PrintError("mapper p3c f45 rust: write without a context (handler %u)",
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    const int rc = fceux11_mapper_write(g_state_f45.ctx, A, V, 0, &g_plan_f45);
+    if (rc != 0) {
+        FCEU_PrintError("mapper p3c f45 rust: write failed (%d, handler %u)", rc,
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_plan_f45.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_plan_f45, make_env_f45());
+}
+
+void F45Write(uint32_t A, uint8_t V) {
+    forward_write_f45(A, V, FCEUX11_MAPPER_HANDLER_P3_F45_WRITE);
+}
+
 }  // namespace
 
 void fceu11::F19RustInit(CartInfo* info, uint32_t board) {
@@ -652,4 +693,42 @@ void fceu11::F44RustStateRestore(int version) {
     (void)version;
     mapper_bridge::apply_resync(g_state_f44, "mapper p3c f44 rust",
                                 make_env_f44());
+}
+
+void fceu11::F45RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_state_f45);
+
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_state_f45, spec, "mapper p3c f45 rust",
+                                       &init)) {
+        return;
+    }
+
+    // Ex-state cell: L1(1), registered in legacy order.
+    mapper_bridge::register_cells(init);
+
+    // Legacy Novel_Init has no Init-phase mapping; begin is empty.
+    if (!mapper_bridge::apply_begin(g_state_f45, "mapper p3c f45 rust",
+                                    make_env_f45())) {
+        return;
+    }
+
+    if (info) {
+        info->Power = F45RustPower;
+        // No Reset / Close: legacy Novel_Init sets neither.
+    }
+    GameStateRestore = F45RustStateRestore;
+}
+
+void fceu11::F45RustPower(void) {
+    mapper_bridge::apply_power(g_state_f45, "mapper p3c f45 rust", make_env_f45());
+}
+
+void fceu11::F45RustStateRestore(int version) {
+    (void)version;
+    mapper_bridge::apply_resync(g_state_f45, "mapper p3c f45 rust",
+                                make_env_f45());
 }
