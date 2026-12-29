@@ -375,6 +375,11 @@ pub const HANDLER_P3_F40_WRITE: u8 = 225;
 /// legacy Write.  Globally pre-allocated id 226; additive.
 pub const HANDLER_P3_F41_WRITE: u8 = 226;
 
+/// Handler id for origF19 (P3 batch 2 worker C) $8000-$FFFF write -
+/// legacy MWrite (181/185) / BMC13in1JY110Write (UNIF 13in1JY110, board
+/// 609).  Globally pre-allocated id 210; additive.
+pub const HANDLER_P3_F19_WRITE: u8 = 210;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1128,6 +1133,20 @@ mod tests {
         }
     }
 
+    /// P3 batch 2 worker C (origF19): the mapper 181/185/13in1JY110 write
+    /// handler uses the pre-allocated id 210.
+    #[test]
+    fn the_p3_worker_c_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_P3_F19_WRITE, 210);
+        let ids = [HANDLER_P3_F19_WRITE];
+        let mut seen = std::collections::HashSet::new();
+        for id in ids {
+            assert!(seen.insert(id), "worker C handler id {id} is duplicated");
+            assert!(id >= 210, "worker C ids start at the pre-allocated 210");
+            assert!(id <= u8::MAX, "handler ids are u8");
+        }
+    }
+
 
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
@@ -1495,6 +1514,10 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F41_WRITE",
                 HANDLER_P3_F41_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F19_WRITE",
+                HANDLER_P3_F19_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

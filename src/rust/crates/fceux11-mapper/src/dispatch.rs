@@ -15,6 +15,7 @@ use crate::boards::addrlatch::AddrLatch;
 use crate::boards::f01::F01;
 use crate::boards::f05::F05;
 use crate::boards::f15::F15;
+use crate::boards::f19::F19;
 use crate::boards::f40::F40;
 use crate::boards::f41::F41;
 use crate::boards::f47::F47;
@@ -764,6 +765,57 @@ impl MapperBoard for F48 {
     }
 }
 
+impl MapperBoard for F19 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F19::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F19::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F19::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F19::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F19::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F19::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        let dummy_len = self.dummy_len();
+        BoardMeta {
+            wram: self.dummy_ptr(),
+            wram_len: dummy_len as u32,
+            wram_enabled: dummy_len != 0,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F19::state_cells_mut(self))
+    }
+}
+
 impl MapperBoard for F40 {
     fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
         F40::power_into(self, plan)
@@ -955,6 +1007,12 @@ fn create_f48(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
 }
 
 
+/// P3 batch 2 worker C (origF19): iNES 181 / 185 and UNIF 13in1JY110
+/// (board code 609).
+fn create_f19(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F19::new(*spec)?))
+}
+
 /// P3 batch 2 pilot (origF40): mapper 222 is a single-board family.
 fn create_f40(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F40::new(*spec)?))
@@ -1032,6 +1090,11 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::f41::owns_board,
         create: create_f41,
     },
+    Family {
+        name: "f19",
+        owns: crate::boards::f19::owns_board,
+        create: create_f19,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -1077,7 +1140,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f19"]
         );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
@@ -1144,6 +1207,13 @@ mod tests {
         assert!(!(FAMILIES[12].owns)(0));
         assert!(!(FAMILIES[12].owns)(222));
         assert!(!(FAMILIES[12].owns)(470));
+        // P3 batch 2 worker C (origF19): iNES 181 / 185 + UNIF 13in1JY110 (609).
+        for b in [181u32, 185, 609] {
+            assert!((FAMILIES[13].owns)(b), "F19 must own board {b}");
+        }
+        assert!(!(FAMILIES[13].owns)(0));
+        assert!(!(FAMILIES[13].owns)(180));
+        assert!(!(FAMILIES[13].owns)(610));
     }
 
     #[test]
@@ -1188,6 +1258,13 @@ mod tests {
         assert_eq!(f41.state_len(), 16);
         let mut f41 = f41;
         assert!(f41.cells_mut().is_some());
+        for b in [181u32, 185, 609] {
+            let f19 = create_board(&spec(b)).unwrap();
+            assert_eq!(f19.state_len(), crate::boards::f19::STATE_LEN, "board {b}");
+            assert_eq!(f19.state_len(), 16);
+            let mut f19 = f19;
+            assert!(f19.cells_mut().is_some());
+        }
     }
 
     #[test]

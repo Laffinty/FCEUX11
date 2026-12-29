@@ -1,0 +1,44 @@
+/* FCE Ultra - NES/Famicom Emulator
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+// mapper_p3c_rust.h -- P3 batch 2 worker C family bridges (origF19 / origF20 /
+// origF21 / origF43 / origF44 / origF45 / origF46 / origF49) on the Rust
+// backend.
+//
+// One header / one translation unit (mapper_p3c_rust.cpp) covers the eight
+// worker C families; each family keeps its own BridgeState and handler table
+// inside the .cpp.  This header only declares the entry points the legacy
+// board trampolines call and the phase thunks installed on CartInfo.
+
+#ifndef FCEUX11_MAPPER_P3C_RUST_H
+#define FCEUX11_MAPPER_P3C_RUST_H
+
+#include <cstdint>
+
+struct CartInfo;
+
+namespace fceu11 {
+
+/// origF19: iNES 181 / 185 (src/boards/185.cpp) and UNIF 13in1JY110
+/// (src/boards/bmc13in1jy110.cpp, board code 609).
+void F19RustInit(CartInfo* info, uint32_t board);
+void F19RustPower(void);
+void F19RustClose(void);
+void F19RustStateRestore(int version);
+
+}  // namespace fceu11
+
+#endif  // FCEUX11_MAPPER_P3C_RUST_H

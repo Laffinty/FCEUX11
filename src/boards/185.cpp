@@ -18,95 +18,22 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
  */
+// P3 batch 2 worker C (origF19): mapper 181 / 185 run on the Rust backend
+// (src/rust/crates/fceux11-mapper/src/boards/f19.rs; bridge
+// src/mapper_p3c_rust.cpp).  The legacy file statics, Sync and handlers that
+// used to live here are gone; both Init functions are trampolines and the two
+// MapperEntryRegister rows below stay untouched.
 
 #include "mapinc_bus.h"
+#include "mapper_p3c_rust.h"
 #include "simple_carts.h"          // v1.8 Phase F
 
-static uint8 *DummyCHR = NULL;
-static FceuMallocPtr DummyCHR_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint8 datareg;
-static void (*Sync)(void);
-
-
-static SFORMAT StateRegs[] =
-{
-	{ &datareg, 1, "DREG" },
-	{ 0 }
-};
-
-//   on    off
-//1  0x0F, 0xF0 - Bird Week
-//2  0x33, 0x00 - B-Wings
-//3  0x11, 0x00 - Mighty Bomb Jack
-//4  0x22, 0x20 - Sansuu 1 Nen, Sansuu 2 Nen
-//5  0xFF, 0x00 - Sansuu 3 Nen
-//6  0x21, 0x13 - Spy vs Spy
-//7  0x20, 0x21 - Seicross
-
-static void Sync185(void) {
-	// little dirty eh? ;_)
-	if ((datareg & 3) && (datareg != 0x13)) // 1, 2, 3, 4, 5, 6
-		setchr8(0);
-	else
-		setchr8r(0x10, 0);
-}
-
-static void Sync181(void) {
-	if (!(datareg & 1))                   // 7
-		setchr8(0);
-	else
-		setchr8r(0x10, 0);
-}
-
-static DECLFW(MWrite) {
-	datareg = V;
-	Sync();
-}
-
-static void MPower(void) {
-	datareg = 0;
-	Sync();
-	setprg16(0x8000, 0);
-	setprg16(0xC000, ~0);
-	SetWriteHandler(0x8000, 0xFFFF, MWrite);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-}
-
-static void MClose(void) {
-	DummyCHR_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	DummyCHR = nullptr;
-}
-
-static void MRestore(int version) {
-	Sync();
-}
-
 void Mapper185_Init(CartInfo *info) {
-	Sync = Sync185;
-	info->Power = MPower;
-	info->Close = MClose;
-	GameStateRestore = MRestore;
-	DummyCHR_owner = FCEU_gmalloc_unique(8192);  // v0.3.6: RAII-wrapped
-	DummyCHR = DummyCHR_owner.get();
-	int x;
-	for (x = 0; x < 8192; x++)
-		DummyCHR[x] = 0xff;
-	SetupCartCHRMapping(0x10, DummyCHR, 8192, 0);
-	AddExState(StateRegs, ~0, 0, 0);
+	fceu11::F19RustInit(info, 185);
 }
 
 void Mapper181_Init(CartInfo *info) {
-	Sync = Sync181;
-	info->Power = MPower;
-	info->Close = MClose;
-	GameStateRestore = MRestore;
-	DummyCHR_owner = FCEU_gmalloc_unique(8192);  // v0.3.6: RAII-wrapped
-	DummyCHR = DummyCHR_owner.get();
-	int x;
-	for (x = 0; x < 8192; x++)
-		DummyCHR[x] = 0xff;
-	SetupCartCHRMapping(0x10, DummyCHR, 8192, 0);
-	AddExState(StateRegs, ~0, 0, 0);
+	fceu11::F19RustInit(info, 181);
 }
 
 // v1.8 Phase F incremental.

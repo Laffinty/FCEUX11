@@ -210,6 +210,7 @@ mod tests {
                 "src/mapper_f48_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
                 "src/mapper_mmc3_rust.cpp".to_string(),
+                "src/mapper_p3c_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
             ],
@@ -714,6 +715,7 @@ mod tests {
             "src/mapper_f41_rust.cpp",
             "src/mapper_f47_rust.cpp",
             "src/mapper_f48_rust.cpp",
+            "src/mapper_p3c_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -1216,6 +1218,93 @@ mod tests {
             assert!(
                 bridge.contains(needle),
                 "mapper_f41_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 worker C (origF19): iNES 181 / 185 and UNIF 13in1JY110 are
+    /// Rust-backed.
+    ///
+    /// 185.cpp must be a trampoline only: Mapper181_Init / Mapper185_Init
+    /// forward to F19RustInit(info, 181/185) and the legacy statics and
+    /// handlers are gone; the MapperEntryRegister rows stay.  bmc13in1jy110.cpp
+    /// must forward to F19RustInit(info, 609) with its legacy state gone.  The
+    /// bridge must keep the handler id 210 write thunk, the dummy-CHR begin
+    /// plan and the cell registration.
+    #[test]
+    fn mapper181_185_and_13in1_are_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/185.cpp"));
+        for (fname, board) in [("Mapper181_Init", 181u32), ("Mapper185_Init", 185u32)] {
+            let needle = format!("void {fname}(CartInfo *info)");
+            let init = legacy
+                .find(&needle)
+                .unwrap_or_else(|| panic!("{fname} must still exist in 185.cpp"));
+            let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+            let body_end = legacy[body_start..]
+                .find("\n}")
+                .map(|i| body_start + i)
+                .unwrap();
+            let body = &legacy[body_start..body_end];
+            assert!(
+                body.contains(&format!("F19RustInit(info, {board})")),
+                "{fname} must be an F19RustInit(info, {board}) trampoline: {body}"
+            );
+        }
+        for forbidden in [
+            "DummyCHR", "datareg", "Sync181", "Sync185", "MWrite", "MPower",
+            "MClose", "MRestore", "StateRegs", "AddExState",
+            "SetupCartCHRMapping", "FCEU_gmalloc", "info->Power", "info->Close",
+            "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "185.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{181, \"\", &Mapper181_Init"));
+        assert!(legacy.contains("MapperEntry{185, \"\", &Mapper185_Init"));
+        assert!(legacy.contains("Mapper181Cart"));
+        assert!(legacy.contains("Mapper185Cart"));
+
+        let legacy =
+            strip_cpp_comments(&read_code_lines("src/boards/bmc13in1jy110.cpp"));
+        let init = legacy
+            .find("void BMC13in1JY110_Init(CartInfo *info)")
+            .expect("BMC13in1JY110_Init must still exist in bmc13in1jy110.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F19RustInit(info, 609)"),
+            "BMC13in1JY110_Init must be an F19RustInit(info, 609) trampoline: {body}"
+        );
+        for forbidden in [
+            "bank_mode", "bank_value", "prgb", "StateRegs", "AddExState",
+            "GameStateRestore", "info->Power", "BMC13in1JY110Write",
+            "BMC13in1JY110Power",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "bmc13in1jy110.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F19RustInit",
+            "F19RustPower",
+            "F19RustStateRestore",
+            "F19RustClose",
+            "FCEUX11_MAPPER_HANDLER_P3_F19_WRITE",
+            "register_cells(init)",
+            "apply_begin",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
             );
         }
     }
