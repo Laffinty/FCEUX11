@@ -18,68 +18,14 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// P3 batch 2 worker B (origF11): mapper 228 runs on the Rust backend
+// (src/mapper_p3b_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f11.rs).
+// The legacy statics, StateRegs and handlers that used to live here are gone;
+// Mapper228_Init is a trampoline kept for the loader table (ines_bmap.h).
+
 #include "mapinc_bus.h"
-
-static uint8 mram[4], vreg;
-static uint16 areg;
-
-static SFORMAT StateRegs[] =
-{
-	{ mram, 4, "MRAM" },
-	{ &areg, 2, "AREG" },
-	{ &vreg, 1, "VREG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	uint32 prgl, prgh, page = (areg >> 7) & 0x3F;
-	if ((page & 0x30) == 0x30)
-		page -= 0x10;
-	prgl = prgh = (page << 1) + (((areg >> 6) & 1) & ((areg >> 5) & 1));
-	prgh += ((areg >> 5) & 1) ^ 1;
-
-	setmirror(((areg >> 13) & 1) ^ 1);
-	setprg16(0x8000,prgl);
-	setprg16(0xc000,prgh);
-	setchr8(((vreg & 0x3) | ((areg & 0xF) << 2)));
-}
-
-static DECLFW(M228RamWrite) {
-	mram[A & 3] = V & 0x0F;
-}
-
-static DECLFR(M228RamRead) {
-	return mram[A & 3];
-}
-
-static DECLFW(M228Write) {
-	areg = A;
-	vreg = V;
-	Sync();
-}
-
-static void M228Reset(void) {
-	areg = 0x8000;
-	vreg = 0;
-	memset(mram, 0, sizeof(mram));
-	Sync();
-}
-
-static void M228Power(void) {
-	M228Reset();
-	SetReadHandler(0x5000,0x5FFF,M228RamRead);
-	SetWriteHandler(0x5000,0x5FFF,M228RamWrite);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M228Write);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3b_rust.h"
 
 void Mapper228_Init(CartInfo *info) {
-	info->Reset = M228Reset;
-	info->Power = M228Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F11RustInit(info, 228);
 }

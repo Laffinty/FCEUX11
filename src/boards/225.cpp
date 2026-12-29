@@ -28,77 +28,18 @@
 
 /* 2020-2-20 - merge mapper 255, re-implement extra RAM */
 
+// P3 batch 2 worker B (origF11): mappers 225 and 255 run on the Rust backend
+// (src/mapper_p3b_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f11.rs).
+// The legacy statics, StateRegs and handlers that used to live here are gone;
+// both Inits are trampolines kept for the loader table (ines_bmap.h).
+
 #include "mapinc_bus.h"
-
-static uint8 extraRAM[4], prg, mode, chr, mirr;
-
-static SFORMAT StateRegs[] =
-{
-	{ extraRAM, 4, "PROT" },
-	{ &prg, 1, "PRG" },
-	{ &chr, 1, "CHR" },
-	{ &mode, 1, "MODE" },
-	{ &mirr, 1, "MIRR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	if (mode) {
-		setprg16(0x8000, prg);
-		setprg16(0xC000, prg);
-	}
-	else
-		setprg32(0x8000, prg >> 1);
-	setchr8(chr);
-	setmirror(mirr ^ 1);
-}
-
-static DECLFW(M225Write) {
-	uint8 bank = (A >> 14) & 1;
-	mirr = (A >> 13) & 1;
-	mode = (A >> 12) & 1;
-	chr = (A & 0x3f) | (bank << 6);
-	prg = ((A >> 6) & 0x3f) | (bank << 6);
-	Sync();
-}
-
-static DECLFW(M225LoWrite) {
-	/* e.g. 115-in-1 [p1][!] CRC32 0xb39d30b4 */
-	if (A & 0x800) extraRAM[A & 3] = V & 0x0F;
-}
-
-static DECLFR(M225LoRead) {
-	if (A & 0x800) return extraRAM[A & 3];
-	return g_cpu.native_layout().DB;
-}
-
-static void M225Power(void) {
-	prg = 0;
-	mode = 0;
-	Sync();
-	SetReadHandler(0x5000, 0x5fff, M225LoRead);
-	SetWriteHandler(0x5000, 0x5fff, M225LoWrite);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M225Write);
-}
-
-static void M225Reset(void) {
-	prg = 0;
-	mode = 0;
-	Sync();
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3b_rust.h"
 
 void Mapper225_Init(CartInfo *info) {
-	info->Reset = M225Reset;
-	info->Power = M225Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F11RustInit(info, 225);
 }
 
 void Mapper255_Init(CartInfo *info) {
-	Mapper225_Init(info);
+	fceu11::F11RustInit(info, 255);
 }
