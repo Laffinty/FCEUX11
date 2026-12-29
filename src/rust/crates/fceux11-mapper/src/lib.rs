@@ -205,6 +205,7 @@ mod tests {
                 "src/mapper_f05_rust.cpp".to_string(),
                 "src/mapper_f15_rust.cpp".to_string(),
                 "src/mapper_f40_rust.cpp".to_string(),
+                "src/mapper_f41_rust.cpp".to_string(),
                 "src/mapper_f47_rust.cpp".to_string(),
                 "src/mapper_f48_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
@@ -710,6 +711,7 @@ mod tests {
             "src/mapper_vrc6_rust.cpp",
             "src/mapper_f01_rust.cpp",
             "src/mapper_f40_rust.cpp",
+            "src/mapper_f41_rust.cpp",
             "src/mapper_f47_rust.cpp",
             "src/mapper_f48_rust.cpp",
         ] {
@@ -1158,6 +1160,62 @@ mod tests {
             assert!(
                 bridge.contains(needle),
                 "mapper_f40_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 2 pilot (origF41): mapper 471 is Rust-backed.
+    ///
+    /// 471.cpp must be a trampoline + registration only: Mapper471_Init
+    /// forwards to F41RustInit(info, 471) and the legacy latch/Sync/Write/
+    /// Reset/Power/StateRestore/HBHook/AddExState are gone.  The registration
+    /// and the Mapper471Cart factory stay untouched.  The bridge must keep the
+    /// handler id 226 write thunk, the HBlank hook, the Reset thunk and the
+    /// single-cell registration.
+    #[test]
+    fn mapper471_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/471.cpp"));
+        let init = legacy
+            .find("void Mapper471_Init(CartInfo *info)")
+            .expect("Mapper471_Init must still exist in 471.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F41RustInit(info, 471)"),
+            "Mapper471_Init must be an F41RustInit(info, 471) trampoline: {body}"
+        );
+        for forbidden in [
+            "static uint32 latch", "static void Sync", "static DECLFW(Write)",
+            "static void Reset", "static void Power", "static void StateRestore",
+            "static void HBHook", "AddExState", "GameStateRestore",
+            "GameHBIRQHook", "info->Power", "info->Reset",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "471.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        // The registration and factory stay untouched.
+        assert!(legacy.contains("MapperEntry{471, \"Impact Soft IM1\", &Mapper471_Init"));
+        assert!(legacy.contains("Mapper471Cart"));
+        let bridge = read_code_lines("src/mapper_f41_rust.cpp");
+        for needle in [
+            "F41RustInit",
+            "F41RustPower",
+            "F41RustReset",
+            "F41RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F41_WRITE",
+            "FCEUX11_MAPPER_EVENT_HBLANK",
+            "install_hb",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_f41_rust.cpp must contain `{needle}`"
             );
         }
     }

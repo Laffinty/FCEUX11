@@ -429,6 +429,135 @@ void abi_check_f40() {
     fceux11_mapper_close(init.ctx);
 }
 
+/// The 4-byte little-endian LATC cell contents (0xDEADBEEF when absent).
+uint32_t latch_of(const MapperInit& init) {
+    if (!init.cells || init.cell_count < 1 || !init.cells[0].ptr ||
+        init.cells[0].len < 4) {
+        return 0xDEADBEEFu;
+    }
+    const uint8_t* p = init.cells[0].ptr;
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) |
+           (static_cast<uint32_t>(p[3]) << 24);
+}
+
+void abi_check_f41() {
+    printf("\n--- direct ABI: origF41 (mapper 471) ---\n");
+    MapperSpec s;
+    std::memset(&s, 0, sizeof(s));
+    s.board = 471;
+    s.mapper_number = 471;
+    s.prg_banks_16k = 8;
+    s.chr_banks_8k = 8;
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    check(fceux11_mapper_create(&s, &init) == 0, "F41: create rc");
+    check(init.ctx != nullptr, "F41: ctx non-null");
+    check(init.cell_count == 1, "F41: one ex-state cell");
+    if (init.cell_count == 1 && init.cells) {
+        check(init.cells[0].tag &&
+                  std::strcmp(init.cells[0].tag, "LATC") == 0,
+              "F41: cell tag LATC");
+        check(init.cells[0].len == 4, "F41: cell len 4");
+    }
+
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, "F41: power rc");
+    check(plan.len == 4, "F41: power plan has 4 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+             "F41: power install CartBR read");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F41_WRITE, 0x8000, 0xFFFF,
+             "F41: power install write handler 226 (0x8000-0xFFFF)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0,
+             "F41: power Reset setprg32(0x8000, 0)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F41: power Reset setchr8(0)");
+    check(latch_of(init) == 0u, "F41: latch = 0 after power");
+
+    // Write $8000: IrqEnd first, latch = full address (V ignored), Sync.
+    check(fceux11_mapper_write(init.ctx, 0x8000, 0xA5, 0, &plan) == 0,
+          "F41: write $8000 rc");
+    check(plan.len == 3, "F41: write plan = IrqEnd + 2 Sync ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_IRQ_END, 1, 0, 0,
+             "F41: write emits IrqEnd(1) first");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0x8000,
+             "F41: Sync setprg32(0x8000, 0x8000)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0x8000,
+             "F41: Sync setchr8(0x8000)");
+    check(latch_of(init) == 0x8000u, "F41: latch = 0x8000 (V ignored)");
+
+    // Every address in the window latches its full 16-bit value.
+    const uint32_t addrs[] = {0x8001u, 0x803Fu, 0x8040u, 0x80FFu,
+                              0x8100u, 0xFF00u, 0xFFFFu};
+    for (uint32_t addr : addrs) {
+        const std::string tag = "F41: full-address latch 0x" +
+            std::to_string(addr);
+        if (fceux11_mapper_write(init.ctx, addr, 0x00, 0, &plan) != 0) {
+            check(false, tag + " write rc");
+            continue;
+        }
+        check(plan.len == 3 && plan.ops[1].kind == FCEUX11_MAPPER_OP_SETPRG32 &&
+                  plan.ops[1].a == 0x8000 && plan.ops[1].b == addr &&
+                  plan.ops[2].kind == FCEUX11_MAPPER_OP_SETCHR8 &&
+                  plan.ops[2].b == addr,
+              tag + " plan");
+        check(latch_of(init) == addr, tag + " cell");
+    }
+
+    // HBlank always asserts the IRQ line and leaves the latch alone.
+    check(fceux11_mapper_event(init.ctx, FCEUX11_MAPPER_EVENT_HBLANK, 0, 0,
+                               &plan) == 0 && plan.len == 1,
+          "F41: HBlank emits one op");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_IRQ_BEGIN, 1, 0, 0,
+             "F41: HBlank IrqBegin(1)");
+    check(latch_of(init) == 0xFFFFu, "F41: HBlank leaves latch 0xFFFF");
+
+    // Reset: latch = 0; Sync(); no IRQ ops (the IRQ line is preserved).
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, "F41: reset rc");
+    check(plan.len == 2, "F41: reset plan = 2 Sync ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0,
+             "F41: reset setprg32(0x8000, 0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F41: reset setchr8(0)");
+    bool reset_has_irq = false;
+    for (uint32_t i = 0; i < plan.len; ++i) {
+        if (plan.ops[i].kind == FCEUX11_MAPPER_OP_IRQ_END ||
+            plan.ops[i].kind == FCEUX11_MAPPER_OP_IRQ_BEGIN) {
+            reset_has_irq = true;
+        }
+    }
+    check(!reset_has_irq, "F41: reset emits no IRQ ops (IRQ line untouched)");
+    check(latch_of(init) == 0u, "F41: reset clears latch");
+
+    // Resync (GameStateRestore): Sync() for the current latch only.
+    check(fceux11_mapper_write(init.ctx, 0x8010, 0x00, 0, &plan) == 0,
+          "F41: write $8010 rc");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 2,
+          "F41: resync plan = 2 Sync ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0x8010,
+             "F41: resync setprg32(0x8000, 0x8010)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0x8010,
+             "F41: resync setchr8(0x8010)");
+    check(latch_of(init) == 0x8010u, "F41: resync leaves latch 0x8010");
+
+    uint8_t snap[16];
+    std::memset(snap, 0xAA, sizeof(snap));
+    const uint32_t n = fceux11_mapper_snapshot(init.ctx, snap, sizeof(snap));
+    check(n == 16, "F41: snapshot length is 16");
+    if (n == 16) {
+        const uint32_t m = static_cast<uint32_t>(snap[0]) |
+                           (static_cast<uint32_t>(snap[1]) << 8) |
+                           (static_cast<uint32_t>(snap[2]) << 16) |
+                           (static_cast<uint32_t>(snap[3]) << 24);
+        check(m == 471u, "F41: snapshot mapper_number = 471");
+    }
+    fceux11_mapper_close(init.ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -490,6 +619,7 @@ int main(int argc, char** argv) {
     }
 
     abi_check_f40();
+    abi_check_f41();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);
