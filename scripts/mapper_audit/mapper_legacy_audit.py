@@ -623,7 +623,7 @@ def classify(f):
 # 容量需求
 # --------------------------------------------------------------------------
 FRAMEWORK = {
-    "handler_id_used_max": 101,
+    "handler_id_used_max": 231,
     "handler_id_cap": 255,
     "max_cells": 24,
     "max_plan_ops": 32,
@@ -861,18 +861,18 @@ def write_outputs(res, outdir):
 # --------------------------------------------------------------------------
 # 与主计划 r3 读数对表（外部参照）
 # --------------------------------------------------------------------------
-# P3 batch 1 + P3-2B pilot rebase (2026-12-29): batch 1 retired 23 iNES
-# faces / 3 UNIF names / 21 legacy files; the pilot then moved origF40 (222)
-# and origF41 (471), retiring 2 more iNES faces / Init definitions / legacy
-# files (ines_rust 119 -> 121, init_rust 153 -> 155, legacy files 120 -> 118,
-# legacy lines 20498 -> 20318).  P2 history stays in the P2 delivery note;
-# this table tracks the current tree.
+# P3 batch 2 rebase (2026-12-29): after the pilot (origF40/origF41) the four
+# P3-2B workers moved origF11/F12/F14 (B), origF02/F06/F07 (A), origF03/F04 (D)
+# and origF19/F20/F21/F43-F49 (C) to the Rust backend: ines_rust 121 -> 151,
+# unif_rust 67 -> 100, init_rust 155 -> 215, registered legacy Init 173 -> 113,
+# legacy files 118 -> 65, legacy lines 20318 -> 15506.  P2 history stays in the
+# P2 delivery note; this table tracks the current tree.
 PLAN_BASELINE = {
-    "ines_total": 235, "ines_rust": 121, "ines_legacy": 114,
-    "unif_total": 158, "unif_rust": 67, "unif_legacy": 91,
-    "init_total": 341, "init_rust": 155, "init_legacy": 186,
-    "registered_legacy_init": 173, "unregistered_legacy_init": 13,
-    "legacy_files_registered": 118, "legacy_lines_registered": 20318,
+    "ines_total": 235, "ines_rust": 151, "ines_legacy": 84,
+    "unif_total": 158, "unif_rust": 100, "unif_legacy": 58,
+    "init_total": 341, "init_rust": 215, "init_legacy": 126,
+    "registered_legacy_init": 113, "unregistered_legacy_init": 13,
+    "legacy_files_registered": 65, "legacy_lines_registered": 15506,
 }
 
 
