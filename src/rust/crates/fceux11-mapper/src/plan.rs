@@ -122,6 +122,9 @@ pub enum OpKind {
     /// `setchr2r(aux /*chip*/, a /*addr*/, b /*bank*/)` — chip-selectable
     /// 2 KiB CHR mapping. Added by P3 batch 2 prep (mapper 77); additive.
     SetChr2r = 26,
+    /// `setprg2r(aux /*chip*/, a /*addr*/, b /*bank*/)` — chip-selectable
+    /// 2 KiB PRG mapping. Added by P3 batch 2 (origF04); additive.
+    SetPrg2r = 27,
 }
 
 /// Handler id for the shared C++ `CartBR` read handler.
@@ -516,6 +519,11 @@ impl PlanOp {
     pub const fn set_chr2r(chip: u8, addr: u32, bank: u32) -> Self {
         Self::new(OpKind::SetChr2r, chip, addr, bank)
     }
+
+    /// Op kind 27: `setprg2r(chip, addr, bank)`.
+    pub const fn set_prg2r(chip: u8, addr: u32, bank: u32) -> Self {
+        Self::new(OpKind::SetPrg2r, chip, addr, bank)
+    }
 }
 
 /// A fixed-capacity plan. `len` ops are meaningful; the tail is zeroed.
@@ -656,6 +664,8 @@ mod tests {
         assert_eq!(OpKind::SetPrg32r as u8, 25);
         // P3 batch 2 prep: kind 26 (chip-selectable CHR2).
         assert_eq!(OpKind::SetChr2r as u8, 26);
+        // P3 batch 2: kind 27 (chip-selectable PRG2).
+        assert_eq!(OpKind::SetPrg2r as u8, 27);
     }
 
     /// P1-4: the field packing of the five ops the framework could not express
@@ -757,6 +767,21 @@ mod tests {
                    (OpKind::SetChr2r as u8, 0xFF, 0xFFFF_FFFF, 0xDEAD_BEEF));
     }
 
+    /// P3 batch 2: op kind 27 (chip-selectable PRG2).
+    ///
+    /// aux = chip, a = CPU address, b = 2 KiB bank.
+    #[test]
+    fn p3_batch2_prg2r_op_encoding_is_frozen() {
+        let op = PlanOp::set_prg2r(3, 0xA000, 0x15);
+        assert_eq!(op.kind, OpKind::SetPrg2r as u8);
+        assert_eq!(op.aux, 3);
+        assert_eq!(op.a, 0xA000);
+        assert_eq!(op.b, 0x15);
+        let full = PlanOp::set_prg2r(0xFF, 0xFFFF_FFFF, 0xDEAD_BEEF);
+        assert_eq!((full.kind, full.aux, full.a, full.b),
+                   (OpKind::SetPrg2r as u8, 0xFF, 0xFFFF_FFFF, 0xDEAD_BEEF));
+    }
+
     /// The kinds must be exactly 1..=N with no gaps and no duplicates.
     ///
     /// The per-value assertions above pin each number; this one catches a new
@@ -791,10 +816,11 @@ mod tests {
             OpKind::SetPrg16r,
             OpKind::SetPrg32r,
             OpKind::SetChr2r,
+            OpKind::SetPrg2r,
         ];
         let mut seen: Vec<u8> = all.iter().map(|k| *k as u8).collect();
         seen.sort_unstable();
-        assert_eq!(seen, (1u8..=26).collect::<Vec<u8>>());
+        assert_eq!(seen, (1u8..=27).collect::<Vec<u8>>());
     }
 
     /// `MAX_PLAN_OPS` headroom (MMC3 framework expansion P1-a, Q3 = a).
@@ -1182,6 +1208,7 @@ mod tests {
             ("FCEUX11_MAPPER_OP_SETPRG16R", OpKind::SetPrg16r as u32),
             ("FCEUX11_MAPPER_OP_SETPRG32R", OpKind::SetPrg32r as u32),
             ("FCEUX11_MAPPER_OP_SETCHR2R", OpKind::SetChr2r as u32),
+            ("FCEUX11_MAPPER_OP_SETPRG2R", OpKind::SetPrg2r as u32),
             ("FCEUX11_MAPPER_MEM_WRAM", MEM_WRAM as u32),
             ("FCEUX11_MAPPER_MEM_CELL_BASE", MEM_CELL_BASE as u32),
             ("FCEUX11_MAPPER_MEM_CHR0", MEM_CHR0 as u32),
