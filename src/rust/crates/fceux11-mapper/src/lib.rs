@@ -1289,4 +1289,76 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker A (origF06): every legacy source is a trampoline
+    /// forwarding to F06RustInit(info, <board>), and the shared P3A bridge
+    /// keeps the fifteen handler ids, the read/write thunk tables and the
+    /// 193 / 221 / 234 / 603 Reset selection.
+    #[test]
+    fn the_p3a_f06_boards_are_rust_backed() {
+        let cases: [(&str, &str, &str); 8] = [
+            ("src/boards/175.cpp", "void Mapper175_Init(CartInfo *info)", "F06RustInit(info, 175)"),
+            ("src/boards/193.cpp", "void Mapper193_Init(CartInfo *info)", "F06RustInit(info, 193)"),
+            ("src/boards/n625092.cpp", "void UNLN625092_Init(CartInfo *info)", "F06RustInit(info, 221)"),
+            ("src/boards/232.cpp", "void Mapper232_Init(CartInfo *info)", "F06RustInit(info, 232)"),
+            ("src/boards/234.cpp", "void Mapper234_Init(CartInfo *info)", "F06RustInit(info, 234)"),
+            ("src/boards/ac-08.cpp", "void AC08_Init(CartInfo *info)", "F06RustInit(info, 601)"),
+            ("src/boards/bmc64in1nr.cpp", "void BMC64in1nr_Init(CartInfo *info)", "F06RustInit(info, 602)"),
+            ("src/boards/ks7010.cpp", "void UNLKS7010_Init(CartInfo *info)", "F06RustInit(info, 603)"),
+        ];
+        for (rel, sig, call) in cases {
+            let legacy = strip_cpp_comments(&read_code_lines(rel));
+            let init = legacy
+                .find(sig)
+                .unwrap_or_else(|| panic!("{sig} must still exist in {rel}"));
+            let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+            let body_end = legacy[body_start..]
+                .find("\n}")
+                .map(|i| body_start + i)
+                .unwrap();
+            let body = &legacy[body_start..body_end];
+            assert!(
+                body.contains(call),
+                "{rel} must be a {call} trampoline: {body}"
+            );
+            for forbidden in [
+                "static uint8", "StateRegs", "AddExState", "GameStateRestore",
+                "info->Power", "info->Reset", "Sync", "SetReadHandler",
+                "SetWriteHandler", "setprg", "setchr", "setmirror",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        let bridge = read_code_lines("src/mapper_p3a_rust.cpp");
+        for needle in [
+            "F06RustInit",
+            "F06RustPower",
+            "F06RustReset",
+            "F06RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_F06_M175_READ",
+            "FCEUX11_MAPPER_HANDLER_F06_M175_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_F06_M175_WRITE2",
+            "FCEUX11_MAPPER_HANDLER_F06_M193_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_CMD",
+            "FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_BANK",
+            "FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_BANK",
+            "FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_PREG",
+            "FCEUX11_MAPPER_HANDLER_F06_M234_READ_BANK",
+            "FCEUX11_MAPPER_HANDLER_F06_M234_READ_PREG",
+            "FCEUX11_MAPPER_HANDLER_F06_AC08_MIRR",
+            "FCEUX11_MAPPER_HANDLER_F06_AC08_WRITE",
+            "FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO",
+            "FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI",
+            "FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3a_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }

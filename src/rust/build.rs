@@ -476,6 +476,22 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M244_WRITE 152\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M354_WRITE 153\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE 154\n");
+    // P3 batch 2 worker A origF06: frozen additive handler ids 169..=183.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M175_READ 169\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M175_WRITE1 170\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M175_WRITE2 171\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M193_WRITE 172\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_CMD 173\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_BANK 174\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_BANK 175\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_PREG 176\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M234_READ_BANK 177\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_M234_READ_PREG 178\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_AC08_MIRR 179\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_AC08_WRITE 180\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO 181\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI 182\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE 183\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

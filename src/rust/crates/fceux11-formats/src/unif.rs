@@ -5,7 +5,8 @@
 //! name→hardware-flags mapping (CHR-RAM size, forced mirroring, etc.).
 //!
 //! P1-5 adds the board code to every entry: the iNES mapper number or the
-//! UNIF-only sentinel (300..=335) the board's Init registers under when the
+//! UNIF-only sentinel (300..=335, plus the P3 batch 2 reserved 600..=629) the
+//! board's Init registers under when the
 //! board is Rust-backed, or `UNIF_BOARD_LEGACY` (-1) for a board still on
 //! the legacy C++ implementation.  This makes Rust the single owner of the
 //! name → {flags, board code} map; the C++ loader (`src/unif.cpp`) prefers
@@ -37,9 +38,9 @@ pub const BMCFLAG_256KCHRR: i32 = 0x10;
 pub const UNIF_BOARD_LEGACY: i32 = -1;
 
 /// How many UNIF board names are served by a Rust-backed board (P3 batch 2
-/// worker A: 158 names = 69 Rust + 89 legacy; the number may only grow as
+/// worker A: 158 names = 73 Rust + 85 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 69;
+pub const UNIF_RUST_BOARD_COUNT: usize = 73;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -125,7 +126,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("64in1NoRepeat"),
         flags: 0,
-        board_code: -1,
+        board_code: 602,
     },
     UnifBoardInfo {
         name: cstr!("70in1"),
@@ -170,7 +171,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("AC08"),
         flags: 0,
-        board_code: -1,
+        board_code: 601,
     },
     UnifBoardInfo {
         name: cstr!("ANROM"),
@@ -325,7 +326,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("KS7010"),
         flags: 0,
-        board_code: -1,
+        board_code: 603,
     },
     UnifBoardInfo {
         name: cstr!("KS7012"),
@@ -410,7 +411,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("N625092"),
         flags: 0,
-        board_code: -1,
+        board_code: 221,
     },
     UnifBoardInfo {
         name: cstr!("NROM"),
@@ -1374,8 +1375,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 69);
-        assert_eq!(UNIF_BOARDS.len() - covered, 89);
+        assert_eq!(covered, 73);
+        assert_eq!(UNIF_BOARDS.len() - covered, 85);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
@@ -1408,6 +1409,11 @@ mod tests {
         assert_eq!(lookup_code("VRC7"), UNIF_BOARD_LEGACY);
         // mapper 90 P2-1: TEK90 shares Mapper90_Init and moved to Rust.
         assert_eq!(lookup_code("TEK90"), 90);
+        // P3 batch 2 worker A (origF06): the F06 UNIF names carry their board codes.
+        assert_eq!(lookup_code("N625092"), 221);
+        assert_eq!(lookup_code("AC08"), 601);
+        assert_eq!(lookup_code("64in1NoRepeat"), 602);
+        assert_eq!(lookup_code("KS7010"), 603);
     }
 
     /// Layout lock for the C++ struct (the generated header declares the

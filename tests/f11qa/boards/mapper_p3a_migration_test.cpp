@@ -336,11 +336,350 @@ void abi_check_f02() {
     }
 }
 
+void abi_check_f06() {
+    std::printf("\n--- direct ABI: origF06 ---\n");
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+
+    // 175
+    {
+        MapperSpec s = make_spec(175, 175);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/175: create rc");
+        const ExpectedCell cells[] = {{"REG", 1}, {"MIRR", 1}};
+        check_cells(init, cells, 2, "F06/175");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/175: power rc");
+        check(plan.len == 8, "F06/175: power plan = 3 windows + 5 Sync");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_F06_M175_READ, 0x8000, 0xFFFF,
+                 "F06/175: power install read 169");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_M175_WRITE1, 0x8000, 0x8000,
+                 "F06/175: power install write 170");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_M175_WRITE2, 0xA000, 0xA000,
+                 "F06/175: power install write 171");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F06/175: power chr8(0)");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+                 "F06/175: power prg16(0x8000, 0)");
+        check_op(plan, 7, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/175: power mirror = 1");
+        check(fceux11_mapper_write(init.ctx, 0x8000, 0x04, 0, &plan) == 0 &&
+                  plan.len == 3,
+              "F06/175: 0x8000 write delay path = 3 ops");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F06/175: mirror = ((4 & 4) >> 2) ^ 1 = 0");
+        check(fceux11_mapper_write(init.ctx, 0xA000, 0x05, 0, &plan) == 0 &&
+                  plan.len == 3,
+              "F06/175: 0xA000 write delay path = 3 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 5,
+                 "F06/175: chr8(reg)");
+        check(fceux11_mapper_read(init.ctx, 0xFFFC, 0, &plan) == 0 &&
+                  plan.len == 5,
+              "F06/175: 0xFFFC read re-syncs = 5 ops");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 5,
+                 "F06/175: read prg16(0x8000, 5)");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F06/175: reset plan empty");
+        check_snapshot(init.ctx, 175, "F06/175");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // 193
+    {
+        MapperSpec s = make_spec(193, 193);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/193: create rc");
+        const ExpectedCell cells[] = {{"CMD", 1}, {"MIRR", 1}, {"BANK", 1}, {"REGS", 8}};
+        check_cells(init, cells, 4, "F06/193");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/193: power rc");
+        check(plan.len == 11, "F06/193: power plan = 8 Sync + 3 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/193: mirror = MIRR ^ 1");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_SETCHR4, 0, 0x0000, 0,
+                 "F06/193: chr4(0, regs[0] >> 2)");
+        check_op(plan, 8, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_M193_WRITE, 0x6000, 0x6003,
+                 "F06/193: install write 172");
+        check_op(plan, 9, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+                 "F06/193: install CartBR read");
+        check_op(plan, 10, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_CART_BW, 0x8000, 0xFFFF,
+                 "F06/193: install CartBW write");
+        check(fceux11_mapper_write(init.ctx, 0x6001, 0x40, 0, &plan) == 0 &&
+                  plan.len == 8,
+              "F06/193: 0x6001 write emits 8 Sync ops");
+        check(init.cells && init.cells[3].ptr && init.cells[3].ptr[1] == 0x40,
+              "F06/193: REGS[1] latched");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_SETCHR2, 0, 0x1000, 0x20,
+                 "F06/193: chr2(0x1000, regs[1] >> 1)");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F06/193: reset plan empty");
+        check_snapshot(init.ctx, 193, "F06/193");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // 221 (UNIF N625092)
+    {
+        MapperSpec s = make_spec(221, 221);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/221: create rc");
+        const ExpectedCell cells[] = {{"CMD", 2}, {"BANK", 2}};
+        check_cells(init, cells, 2, "F06/221");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/221: power rc");
+        check(plan.len == 7, "F06/221: power plan = 4 Sync + 3 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/221: power mirror = 1");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+                 "F06/221: power prg16(0x8000, 0)");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_CMD, 0x8000, 0xBFFF,
+                 "F06/221: install write 173");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_BANK, 0xC000, 0xFFFF,
+                 "F06/221: install write 174");
+        check(fceux11_mapper_write(init.ctx, 0xC005, 0, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F06/221: 0xC005 bank write");
+        check(init.cells && init.cells[1].ptr && init.cells[1].ptr[0] == 5 &&
+                  init.cells[1].ptr[1] == 0,
+              "F06/221: BANK cell latched 5 (u16 LE)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 5,
+                 "F06/221: prg16(0x8000, 5)");
+        check(fceux11_mapper_write(init.ctx, 0x8006, 0, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F06/221: 0x8006 cmd write");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 5,
+                 "F06/221: branch prg16(0x8000, 5)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 5,
+                 "F06/221: branch prg16(0xC000, 5)");
+        check(fceux11_mapper_write(init.ctx, 0x80F8, 0, 0, &plan) == 0 &&
+                  plan.len == 2,
+              "F06/221: 0x80F8 special write = 2 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+                 "F06/221: special prg16(0x8000, ass=0)");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F06/221: reset clears CMD/BANK without Sync");
+        check(fceux11_mapper_write(init.ctx, 0x80F8, 0, 0, &plan) == 0 &&
+                  plan.len == 2,
+              "F06/221: 0x80F8 after reset = 2 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 1,
+                 "F06/221: reset bumped ass to 1");
+        check_snapshot(init.ctx, 221, "F06/221");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // 232
+    {
+        MapperSpec s = make_spec(232, 232);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/232: create rc");
+        const ExpectedCell cells[] = {{"BANK", 1}, {"PREG", 1}};
+        check_cells(init, cells, 2, "F06/232");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/232: power rc");
+        check(plan.len == 6, "F06/232: power plan = 3 Sync + 3 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+                 "F06/232: power prg16(0x8000, 0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 3,
+                 "F06/232: power prg16(0xC000, 3)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_BANK, 0x8000, 0xBFFF,
+                 "F06/232: install write 175");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_PREG, 0xC000, 0xFFFF,
+                 "F06/232: install write 176");
+        check(fceux11_mapper_write(init.ctx, 0x8000, 0x18, 0, &plan) == 0 &&
+                  plan.len == 3,
+              "F06/232: 0x8000 bank write");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 12,
+                 "F06/232: bbank = 12");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 15,
+                 "F06/232: prg16(0xC000, 15)");
+        check(fceux11_mapper_write(init.ctx, 0xC000, 0x02, 0, &plan) == 0 &&
+                  plan.len == 3,
+              "F06/232: 0xC000 preg write");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 14,
+                 "F06/232: prg16(0x8000, 12 | 2)");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F06/232: reset plan empty");
+        check_snapshot(init.ctx, 232, "F06/232");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // 234
+    {
+        MapperSpec s = make_spec(234, 234);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/234: create rc");
+        const ExpectedCell cells[] = {{"BANK", 1}, {"PREG", 1}};
+        check_cells(init, cells, 2, "F06/234");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/234: power rc");
+        check(plan.len == 6, "F06/234: power plan = 3 Sync + 3 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0,
+                 "F06/234: power prg32(0x8000, 0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/234: power mirror = 1");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_F06_M234_READ_BANK, 0xFF80, 0xFF9F,
+                 "F06/234: install read 177");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_F06_M234_READ_PREG, 0xFFE8, 0xFFF7,
+                 "F06/234: install read 178");
+        check(fceux11_mapper_read(init.ctx, 0xFF80, 0x41, &plan) == 0 &&
+                  plan.len == 3,
+              "F06/234: 0xFF80 read latches BANK");
+        check(init.cells && init.cells[0].ptr && init.cells[0].ptr[0] == 0x41,
+              "F06/234: BANK cell latched");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0,
+                 "F06/234: bank&0x40 prg32(0x8000, 0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/234: mirror = (0x41 >> 7) ^ 1");
+        check(fceux11_mapper_read(init.ctx, 0xFF80, 0x00, &plan) == 0 &&
+                  plan.len == 0,
+              "F06/234: BANK latch is one-shot while non-zero");
+        check(fceux11_mapper_read(init.ctx, 0xFFE8, 0x37, &plan) == 0 &&
+                  plan.len == 3,
+              "F06/234: 0xFFE8 read latches PREG");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 1,
+                 "F06/234: prg32(0x8000, (0x41 & 0xE) | 1)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 3,
+                 "F06/234: chr8((preg >> 4) & 7)");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 3,
+              "F06/234: reset clears BANK/PREG and syncs");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/234: reset mirror = 1");
+        check_snapshot(init.ctx, 234, "F06/234");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // 601 (UNIF AC08)
+    {
+        MapperSpec s = make_spec(601, 601);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/601: create rc");
+        const ExpectedCell cells[] = {{"REG", 1}, {"MIRR", 1}};
+        check_cells(init, cells, 2, "F06/601");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/601: power rc");
+        check(plan.len == 7, "F06/601: power plan = 4 Sync + 3 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0,
+                 "F06/601: power prg8(0x6000, 0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG32R, 1, 0x8000, 0,
+                 "F06/601: power setprg32r(1, 0x8000, 0)");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_AC08_MIRR, 0x4025, 0x4025,
+                 "F06/601: install write 179");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_AC08_WRITE, 0x8000, 0xFFFF,
+                 "F06/601: install write 180");
+        check(fceux11_mapper_write(init.ctx, 0x4025, 0x08, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F06/601: 0x4025 write syncs");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F06/601: mirror = ((8 >> 3) & 1) ^ 1 = 0");
+        check(fceux11_mapper_write(init.ctx, 0x4025, 0x00, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F06/601: 0x4025 clear write syncs");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/601: mirror = ((0 >> 3) & 1) ^ 1 = 1");
+        check(fceux11_mapper_write(init.ctx, 0x8001, 0x1F, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F06/601: 0x8001 write syncs");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0x0F,
+                 "F06/601: reg = (V >> 1) & 0xF = 0x0F");
+        check(fceux11_mapper_write(init.ctx, 0x8000, 0xFF, 0, &plan) == 0 &&
+                  plan.len == 4,
+              "F06/601: 0x8000 write syncs");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0x0F,
+                 "F06/601: reg = V & 0xF = 0x0F");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F06/601: reset plan empty");
+        check_snapshot(init.ctx, 601, "F06/601");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // 602 (UNIF 64-in-1 no-repeat)
+    {
+        MapperSpec s = make_spec(602, 602);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/602: create rc");
+        const ExpectedCell cells[] = {{"REGS", 4}};
+        check_cells(init, cells, 1, "F06/602");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/602: power rc");
+        check(plan.len == 7, "F06/602: power plan = 4 Sync + 3 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 7,
+                 "F06/602: power prg16(0x8000, 7)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/602: power mirror = MI_V");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO, 0x5000, 0x5003,
+                 "F06/602: install write 181");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI, 0x8000, 0xFFFF,
+                 "F06/602: install write 182");
+        check(fceux11_mapper_write(init.ctx, 0x5000, 0x07, 0, &plan) == 0 &&
+                  plan.len == 3,
+              "F06/602: 0x5000 write syncs");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7,
+                 "F06/602: prg16(0xC000, 7)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/602: mirror = MI_V");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 3,
+                 "F06/602: chr8((0x07 >> 1) & 3)");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F06/602: reset plan empty");
+        check_snapshot(init.ctx, 602, "F06/602");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // 603 (UNIF KS7010)
+    {
+        MapperSpec s = make_spec(603, 603);
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F06/603: create rc");
+        const ExpectedCell cells[] = {{"PREG", 4}, {"CREG", 1}, {"MIRR", 1}};
+        check_cells(init, cells, 3, "F06/603");
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F06/603: power rc");
+        check(plan.len == 11, "F06/603: power plan = 7 Sync + 4 windows");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0,
+                 "F06/603: power prg8(0x6000, 0)");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0x0C,
+                 "F06/603: power chr8(0x0C)");
+        check_op(plan, 10, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE, 0x4020, 0xFFFF,
+                 "F06/603: install write 183");
+        check(fceux11_mapper_write(init.ctx, 0x4020, 0x55, 0, &plan) == 0 &&
+                  plan.len == 0,
+              "F06/603: non-0x4025 write is ignored");
+        check(fceux11_mapper_write(init.ctx, 0x4025, 0x00, 0, &plan) == 0 &&
+                  plan.len == 7,
+              "F06/603: 0x4025 write syncs");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F06/603: mirror = ((0 >> 3) & 1) ^ 1 = 1");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 7,
+              "F06/603: reset bumps PREG[0] and syncs");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 1,
+                 "F06/603: prg8(0x6000, preg[0])");
+        check_snapshot(init.ctx, 603, "F06/603");
+        fceux11_mapper_close(init.ctx);
+    }
+}
+
 }  // namespace
 
 int main() {
-    std::printf("=== P3 batch 2 worker A migration gate (origF02) ===\n");
+    std::printf("=== P3 batch 2 worker A migration gate (origF02 / origF06) ===\n");
     abi_check_f02();
+    abi_check_f06();
     std::printf("Passed %d / Failed %d\n", g_pass, g_fail);
     std::printf("RESULT: %s\n", g_fail == 0 ? "PASSED" : "FAILED");
     return g_fail == 0 ? 0 : 1;

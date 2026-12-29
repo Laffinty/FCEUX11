@@ -387,6 +387,26 @@ pub const HANDLER_F02_M244_WRITE: u8 = 152;
 pub const HANDLER_F02_M354_WRITE: u8 = 153;
 pub const HANDLER_F02_M12IN1_WRITE: u8 = 154;
 
+// origF06 family (P3 batch 2 worker A): boards 175 / 193 / 221 / 232 / 234
+// and UNIF sentinels 601 (AC08) / 602 (BMC 64-in-1 no-repeat) / 603 (KS7010).
+// The contiguous additive block 169..=183 (15 ids: 3 read + 12 write);
+// 0..=154 and 225..=226 never move.
+pub const HANDLER_F06_M175_READ: u8 = 169;
+pub const HANDLER_F06_M175_WRITE1: u8 = 170;
+pub const HANDLER_F06_M175_WRITE2: u8 = 171;
+pub const HANDLER_F06_M193_WRITE: u8 = 172;
+pub const HANDLER_F06_M221_WRITE_CMD: u8 = 173;
+pub const HANDLER_F06_M221_WRITE_BANK: u8 = 174;
+pub const HANDLER_F06_M232_WRITE_BANK: u8 = 175;
+pub const HANDLER_F06_M232_WRITE_PREG: u8 = 176;
+pub const HANDLER_F06_M234_READ_BANK: u8 = 177;
+pub const HANDLER_F06_M234_READ_PREG: u8 = 178;
+pub const HANDLER_F06_AC08_MIRR: u8 = 179;
+pub const HANDLER_F06_AC08_WRITE: u8 = 180;
+pub const HANDLER_F06_BMC64_WRITE_LO: u8 = 181;
+pub const HANDLER_F06_BMC64_WRITE_HI: u8 = 182;
+pub const HANDLER_F06_KS7010_WRITE: u8 = 183;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1175,6 +1195,53 @@ mod tests {
         }
     }
 
+    /// P3 batch 2 worker A (origF06): the fifteen handler ids form the frozen
+    /// additive block 169..=183, disjoint from every earlier id.
+    #[test]
+    fn the_f06_handler_ids_are_frozen_and_disjoint() {
+        assert_eq!(HANDLER_F06_M175_READ, 169);
+        assert_eq!(HANDLER_F06_M175_WRITE1, 170);
+        assert_eq!(HANDLER_F06_M175_WRITE2, 171);
+        assert_eq!(HANDLER_F06_M193_WRITE, 172);
+        assert_eq!(HANDLER_F06_M221_WRITE_CMD, 173);
+        assert_eq!(HANDLER_F06_M221_WRITE_BANK, 174);
+        assert_eq!(HANDLER_F06_M232_WRITE_BANK, 175);
+        assert_eq!(HANDLER_F06_M232_WRITE_PREG, 176);
+        assert_eq!(HANDLER_F06_M234_READ_BANK, 177);
+        assert_eq!(HANDLER_F06_M234_READ_PREG, 178);
+        assert_eq!(HANDLER_F06_AC08_MIRR, 179);
+        assert_eq!(HANDLER_F06_AC08_WRITE, 180);
+        assert_eq!(HANDLER_F06_BMC64_WRITE_LO, 181);
+        assert_eq!(HANDLER_F06_BMC64_WRITE_HI, 182);
+        assert_eq!(HANDLER_F06_KS7010_WRITE, 183);
+        assert_eq!(HANDLER_F02_M12IN1_WRITE, 154);
+        let ids = [
+            HANDLER_F06_M175_READ,
+            HANDLER_F06_M175_WRITE1,
+            HANDLER_F06_M175_WRITE2,
+            HANDLER_F06_M193_WRITE,
+            HANDLER_F06_M221_WRITE_CMD,
+            HANDLER_F06_M221_WRITE_BANK,
+            HANDLER_F06_M232_WRITE_BANK,
+            HANDLER_F06_M232_WRITE_PREG,
+            HANDLER_F06_M234_READ_BANK,
+            HANDLER_F06_M234_READ_PREG,
+            HANDLER_F06_AC08_MIRR,
+            HANDLER_F06_AC08_WRITE,
+            HANDLER_F06_BMC64_WRITE_LO,
+            HANDLER_F06_BMC64_WRITE_HI,
+            HANDLER_F06_KS7010_WRITE,
+        ];
+        let n = ids.len();
+        let mut sorted = ids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), n, "F06 handler ids must not collide");
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(*id, 169 + i as u8, "F06 ids are the frozen block 169..=183");
+        }
+    }
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1550,6 +1617,21 @@ mod tests {
             ("FCEUX11_MAPPER_HANDLER_F02_M244_WRITE", HANDLER_F02_M244_WRITE as u32),
             ("FCEUX11_MAPPER_HANDLER_F02_M354_WRITE", HANDLER_F02_M354_WRITE as u32),
             ("FCEUX11_MAPPER_HANDLER_F02_M12IN1_WRITE", HANDLER_F02_M12IN1_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M175_READ", HANDLER_F06_M175_READ as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M175_WRITE1", HANDLER_F06_M175_WRITE1 as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M175_WRITE2", HANDLER_F06_M175_WRITE2 as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M193_WRITE", HANDLER_F06_M193_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_CMD", HANDLER_F06_M221_WRITE_CMD as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M221_WRITE_BANK", HANDLER_F06_M221_WRITE_BANK as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_BANK", HANDLER_F06_M232_WRITE_BANK as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M232_WRITE_PREG", HANDLER_F06_M232_WRITE_PREG as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M234_READ_BANK", HANDLER_F06_M234_READ_BANK as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_M234_READ_PREG", HANDLER_F06_M234_READ_PREG as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_AC08_MIRR", HANDLER_F06_AC08_MIRR as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_AC08_WRITE", HANDLER_F06_AC08_WRITE as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_LO", HANDLER_F06_BMC64_WRITE_LO as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_BMC64_WRITE_HI", HANDLER_F06_BMC64_WRITE_HI as u32),
+            ("FCEUX11_MAPPER_HANDLER_F06_KS7010_WRITE", HANDLER_F06_KS7010_WRITE as u32),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
             ("FCEUX11_MAPPER_EVENT_HBLANK", crate::events::EVENT_HBLANK),

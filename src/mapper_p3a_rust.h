@@ -41,6 +41,12 @@ void F02RustPower(void);
 void F02RustReset(void);
 void F02RustStateRestore(int version);
 
+/// origF06 family entry point (board code selects the legacy Init body).
+void F06RustInit(CartInfo* info, uint32_t board);
+void F06RustPower(void);
+void F06RustReset(void);
+void F06RustStateRestore(int version);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3A_RUST_H

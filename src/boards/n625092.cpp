@@ -18,78 +18,16 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
  * 700in1 and 400in1 carts
- *
  */
 
+// P3 batch 2 worker A (origF06): UNIF N625092 (700-in-1 / 400-in-1) runs on the Rust backend
+// (src/mapper_p3a_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/f06.rs).
+// The legacy statics, StateRegs, Sync and handlers that used to live here are
+// gone; the Init entry point is a trampoline kept for the loader table.
 
 #include "mapinc_bus.h"
-
-static uint16 cmd, bank;
-
-static SFORMAT StateRegs[] =
-{
-	{ &cmd, 2, "CMD" },
-	{ &bank, 2, "BANK" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setmirror((cmd & 1) ^ 1);
-	setchr8(0);
-	if (cmd & 2) {
-		if (cmd & 0x100) {
-			setprg16(0x8000, ((cmd & 0xfc) >> 2) | bank);
-			setprg16(0xC000, ((cmd & 0xfc) >> 2) | 7);
-		} else {
-			setprg16(0x8000, ((cmd & 0xfc) >> 2) | (bank & 6));
-			setprg16(0xC000, ((cmd & 0xfc) >> 2) | ((bank & 6) | 1));
-		}
-	} else {
-		setprg16(0x8000, ((cmd & 0xfc) >> 2) | bank);
-		setprg16(0xC000, ((cmd & 0xfc) >> 2) | bank);
-	}
-}
-
-static uint16 ass = 0;
-
-static DECLFW(UNLN625092WriteCommand) {
-	cmd = A;
-	if (A == 0x80F8) {
-		setprg16(0x8000, ass);
-		setprg16(0xC000, ass);
-	} else {
-		Sync();
-	}
-}
-
-static DECLFW(UNLN625092WriteBank) {
-	bank = A & 7;
-	Sync();
-}
-
-static void UNLN625092Power(void) {
-	cmd = 0;
-	bank = 0;
-	Sync();
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xBFFF, UNLN625092WriteCommand);
-	SetWriteHandler(0xC000, 0xFFFF, UNLN625092WriteBank);
-}
-
-static void UNLN625092Reset(void) {
-	cmd = 0;
-	bank = 0;
-	ass++;
-	FCEU_printf("%04x\n", ass);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3a_rust.h"
 
 void UNLN625092_Init(CartInfo *info) {
-	info->Reset = UNLN625092Reset;
-	info->Power = UNLN625092Power;
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::F06RustInit(info, 221);
 }
