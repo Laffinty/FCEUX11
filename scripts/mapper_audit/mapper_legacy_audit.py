@@ -1071,24 +1071,38 @@ def anchor_inventory(res):
     """把每个「已注册 legacy Init」对上现存的金标资产，产出缺口清单。
 
     口径（写死，便于复核）：
-      * byte-diff 锚 = Rust 侧 mapper_byte_diff.rs 的 176 条 case（每条一个
-        fixtures/golden_mapper/<name>.bin 冻结指纹）。
+      * byte-diff 锚 = Rust 侧 `runner/mapper_cases/*.rs` 的 case 表（A1 拆分后
+        的 176 条，每条一个 fixtures/golden_mapper/<name>.bin 冻结指纹）。
+      * 族级 `golden_<族>_fingerprint.txt` 是 P3 族门禁的独立锚，**不**计入本
+        legacy 文件缺口分母（否则会把已迁族的族锚误算成逐板 byte-diff 锚）。
       * 匹配键：iNES 用 'mapper<号>' 与板文件名词干；UNIF 用板名归一化 + 板文件名词干。
         匹配不上就算「无锚」——宁可误报缺口，不可漏报。
     """
     fx = os.path.join(REPO_ROOT, "tests", "fixtures")
-    bd = os.path.join(REPO_ROOT, "src", "rust", "crates", "f11qa", "src",
-                      "runner", "mapper_byte_diff.rs")
+    # P3 protocol A1 split the 176-case table out of mapper_byte_diff.rs into
+    # runner/mapper_cases/*.rs.  Read the split modules (and keep the old file
+    # as a fallback for pre-A1 trees); the old single-file scan silently saw
+    # zero cases after A1 and inflated every anchor gap.
+    case_dir = os.path.join(REPO_ROOT, "src", "rust", "crates", "f11qa", "src",
+                             "runner", "mapper_cases")
+    legacy_table = os.path.join(REPO_ROOT, "src", "rust", "crates", "f11qa", "src",
+                                "runner", "mapper_byte_diff.rs")
+    case_paths = []
+    if os.path.isdir(case_dir):
+        case_paths = [os.path.join(case_dir, n)
+                      for n in sorted(os.listdir(case_dir)) if n.endswith(".rs")]
+    elif os.path.exists(legacy_table):
+        case_paths = [legacy_table]
     cases = {}
-    if os.path.exists(bd):
-        txt = read_text(bd)
-        for m in re.finditer(
+    case_entries = 0
+    for path in case_paths:
+        txt = read_text(path)
+        matches = list(re.finditer(
                 r'RomMapperCase\s*\{\s*filename:\s*"([^"]+)"\.into\(\),\s*name:\s*"([^"]+)"'
-                r'\.into\(\),\s*frames:\s*(\d+)\s*\}', txt, re.S):
+                r'\.into\(\),\s*frames:\s*(\d+)\s*\}', txt, re.S))
+        for m in matches:
             cases.setdefault(m.group(2), {"file": m.group(1), "frames": int(m.group(3))})
-        case_entries = len(re.findall(
-                r'RomMapperCase\s*\{\s*filename:\s*"[^"]+"\.into\(\),\s*name:\s*"[^"]+"'
-                r'\.into\(\),\s*frames:\s*\d+\s*\}', txt, re.S))
+        case_entries += len(matches)
 
     gdir = os.path.join(fx, "golden_mapper")
     goldens = set()

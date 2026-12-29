@@ -298,6 +298,8 @@ fn merge_headers(
     // P3 batch 1: chip-selectable PRG16 / PRG32 mapping (F05 supervision).
     output.push_str("#define FCEUX11_MAPPER_OP_SETPRG16R 24\n");
     output.push_str("#define FCEUX11_MAPPER_OP_SETPRG32R 25\n");
+    // P3 batch 2 prep: chip-selectable 2 KiB CHR mapping (mapper 77).
+    output.push_str("#define FCEUX11_MAPPER_OP_SETCHR2R 26\n");
     output.push_str("#define FCEUX11_MAPPER_MEM_WRAM 0\n");
     output.push_str("#define FCEUX11_MAPPER_MEM_CELL_BASE 1\n");
     output.push_str("#define FCEUX11_MAPPER_MEM_CHR0 254\n");

@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 前置加性框架：op 24/25 `SetPrg16r` / `SetPrg32r`（门禁 `mapper_op_prg16r32r_test`）；ABI 版本/布局不变；`mapper_legacy_audit.py` 基线 rebase（self-test 6/6）。
   - 门禁：构建 EXIT=0 · `ctest -LE perf` 86/86 · mapper 316/0 · formats 171/0 · f11qa 185/0 · license 694/58 · UNIF 158/67/0 · 变异体 73/73 闭合。
 
+- **mapper 全量 Rust 迁移 · P3 第 2 批前置（2026-12-29；未改版本号）**：
+  - 审计锚盘点改为读取 A1 拆分后的 `runner/mapper_cases/*.rs`（当前无锚 65；旧口径 69 已由变异验证）；P3 协议 r4 / 族表 CSV 刷新为 61 族。
+  - 新增加性 op 26 `SetChr2r`（mapper 77 / 第 2 批需要）与门禁 `mapper_op_chr2r_test`；handler 147..231 保守预留，30 个 sentinel 板码预留 600..629（不提前写入 `unif.rs`）。
+  - 第 2 批执行基线：18 族 / 55 文件 / 42 真实无锚，锚先行 4 个 detached worker；主树 ctest 87/87 · mapper 317/0 · 审计 self-test 6/6。
+
 ### Known limitations
 
 - **mapper 5（MMC5）及其 UNIF 板名（EKROM / ELROM / ETROM / EWROM）不迁 Rust**（mapper 全量 Rust 迁移 P2 试点结论，2026-12-27）：当前框架不可表达——savestate chunk 展开 38 个超过 `MAX_CELLS = 24`、`mmc5_bg_vpage` / `mmc5_spr_vpage` 指针表无对应 op、`FFCEUX_PPURead/Write` + `ppu_rendering` 硬调 `MMC5_hb` + `MMC5Hack*` 全局是 PPU 热路径反向耦合（证据见 `docs/plans/FCEUX11-mapper全量Rust迁移-P2-0-试点可表达性预勘察-2026-12-27.md` §五）。行为保持 legacy C++ 实现不变。

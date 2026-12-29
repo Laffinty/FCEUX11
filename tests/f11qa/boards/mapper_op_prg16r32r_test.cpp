@@ -164,10 +164,10 @@ int main() {
           "kind 25 masks the bank against the chip size");
 
     // A default-initialised plan still rejects an unknown kind: the op table
-    // stayed closed, only 24 / 25 were added.
-    apply_one(raw_op(26, 0, 0x8000, 0), env);
+    // stayed closed, only 24 / 25 / 26 were added.
+    apply_one(raw_op(27, 0, 0x8000, 0), env);
     check(g_plan_errors == 1 && fceu11::mapper_exec::init_failed(),
-          "op kind 26 is still an unknown op (hard error)");
+          "op kind 27 is still an unknown op (hard error)");
 
     fceu11::Kill();
 
