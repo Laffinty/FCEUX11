@@ -541,6 +541,22 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_unif_load_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch-2 worker D — the seven UNIF-only families (origF03/origF04/
+    # origF43/origF44/origF45/origF46/origF49, 18 legacy boards) against the
+    # per-family behavioural fingerprints captured from the legacy
+    # implementation before migration (tests/fixtures/
+    # golden_origFxx_fingerprint.txt).  Each board runs in its own child
+    # process; the probe header is a listed dependency so a probe edit
+    # rebuilds the test target.
+    fceux11_add_test_executable(fceux11_mapper_p3d_anchor_test
+        f11qa/boards/mapper_p3d_anchor_test.cpp
+        f11qa/boards/mapper_p3d_anchor_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3d_anchor_test
+             COMMAND fceux11_mapper_p3d_anchor_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # P1-5a -- the UNIF board table end to end: every name of the C++ loader
     # table resolves in the Rust table, the Rust board code of each migrated
     # board equals the registry number its Init resolves to (sentinels

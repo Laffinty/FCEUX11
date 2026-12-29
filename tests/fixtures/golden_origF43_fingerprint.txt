@@ -1,0 +1,16 @@
+# UNIF-only family origF43 behavioural fingerprint v1 (P3 batch-2 worker D anchor)
+# captured from the legacy implementation (HEAD 72fb9e7) before migration
+# one line per step: <scenario>_<label> <snapshot>
+# p= 20 CPU pages $6000-$FFFF as chip:offset into the probe PRG chips (or ----)
+# c= 8 PPU pages $0000-$1FFF as chip:offset into the probe CHR chip
+# m= 4 nametable pages (0/1/x) + PPUNTARAM; i= IRQlow & (IQFCOUNT|IQEXT)
+# x= PRG chip metadata for chips 00/01/10 (size:ram:masks)
+# r= bytes read through installed read handlers (-- when default)
+# s= probe spy log of writes to $4011/$4015 (none when empty)
+# k= AddExState records in registration order (tag:len:payload/head:tail)
+steps 5
+  rt01_hooks_init power=1;reset=0;close=0;restore=0;cpu=0;hb=0;hb2=0;ppu=0;w=000000000000000000000000000000;r=0000000000000;x=00:200000:0:3ff:1ff:ff:7f:3f,01:200000:0:3ff:1ff:ff:7f:3f,10:-
+  rt01_hooks_power w=000000000000000000000000000000;r=0000000000011
+  rt01_power p=----,----,----,----,00:000000,00:000800,00:001000,00:001800,00:002000,00:002800,00:003000,00:003800,00:000000,00:000800,00:001000,00:001800,00:002000,00:002800,00:003000,00:003800;c=00:000000,00:000400,00:000000,00:000400,00:000000,00:000400,00:000000,00:000400;m=xxxx00;i=0000;x=00:200000:0:3ff:1ff:ff:7f:3f,01:200000:0:3ff:1ff:ff:7f:3f,10:-;r=00,00,9c,1d,4a,cb;s=none
+  rt01_state_power p=----,----,----,----,00:000000,00:000800,00:001000,00:001800,00:002000,00:002800,00:003000,00:003800,00:000000,00:000800,00:001000,00:001800,00:002000,00:002800,00:003000,00:003800;c=00:000000,00:000400,00:000000,00:000400,00:000000,00:000400,00:000000,00:000400;m=xxxx00;i=0000;x=00:200000:0:3ff:1ff:ff:7f:3f,01:200000:0:3ff:1ff:ff:7f:3f,10:-;r=00,00,9c,1d,4a,cb;s=none;k=NONE
+  rt01_weak_reads p=----,----,----,----,00:000000,00:000800,00:001000,00:001800,00:002000,00:002800,00:003000,00:003800,00:000000,00:000800,00:001000,00:001800,00:002000,00:002800,00:003000,00:003800;c=00:000000,00:000400,00:000000,00:000400,00:000000,00:000400,00:000000,00:000400;m=xxxx00;i=0000;x=00:200000:0:3ff:1ff:ff:7f:3f,01:200000:0:3ff:1ff:ff:7f:3f,10:-;r=00,00,9c,1d,4a,cb;s=none;w=f6fbf7f2
