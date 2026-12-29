@@ -1,7 +1,7 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · P3 族划分与并行执行协议
 
-> **状态：P3 第 1 批已完成（r3）· 第 2 批锚先行已完成（r5）· 本协议 r4 为第 2 批派活基线**
-> 计划主线：docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md（r19）
+> **状态：P3 第 1 批已完成（r3）· 第 2 批锚先行已完成（r5）· P3-2B pilot 已完成（r6）· 本协议 r6 为剩余 16 族迁移基线**
+> 计划主线：docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md（r20）
 > 事实底座：docs/plans/FCEUX11-mapper全量Rust迁移-P0-逐板矩阵.md + 当前生成器族表
 > 族划分生成器：scripts/mapper_audit/mapper_legacy_audit.py --families（可复跑，族表不是手搓的）
 > 记录日期：2026-12-29 · 基线：main @ d310223
@@ -41,15 +41,15 @@
 
 | 项 | 读数 |
 |---|---:|
-| 族数 | **61**（最大 **8** 板/族） |
-| 风险分布 | 低 **18** · 中 **12** · 中高 **6** · 高 **25** |
-| 无锚板合计 | **65**（当前生成器口径；P0 历史基线为 64） |
+| 族数 | **59**（最大 **8** 板/族） |
+| 风险分布 | 低 **16** · 中 **12** · 中高 **6** · 高 **25** |
+| 无锚板合计 | **63**（当前生成器口径；P0 历史基线为 64） |
 | **UNIF-only 族**（成员无 iNES 号，只有 UNIF 板名） | **8** | ⚠️ 这 8 族**不能走 iNES 夹具路线**（全仓 0 个 `.unf` 夹具）⇒ 它们的锚**只能**是「Rust ↔ legacy 同进程对照」的族级冻结指纹（外部 MMC3 计划的 `golden_extmmc3_fingerprint.txt` 就是这条路） |
 
 **风险判据**：含 `C1-cpu-tick`（每指令热路径）⇒ **高**；含 `C2-audio` / `C4-periph` ⇒ **高**；
 纯 `C4-*` / `C3-*` ⇒ **中高**；纯 `B-*`（只需框架扩容）⇒ **中**；无能力成因 ⇒ **低**。
 
-### 1.3 族表（r4 当前树，生成器实跑）
+### 1.3 族表（r6 当前树，生成器实跑）
 
 | 族 | 风险 | 板文件（成员） | iNES 号 | IRQ | 档 | 能力成因 | handler/cells/plan | 锚缺口 |
 |---|---|---|---|---|---|---|---|---:|
@@ -89,31 +89,29 @@
 | **F34** | 高 | 69.cpp | 69 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:NSF | 7/3/0 | 0 |
 | **F35** | 高 | vrc6.cpp | 26 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:VRC6 | 4/3/0 | 0 |
 | **F36** | 高 | vrc7.cpp | 85 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:VRC7 | 3/3/0 | 0 |
-| **F37** | 低 | 222.cpp | 222 | hblank | A | - | 2/2/1 | 1 板无锚 |
-| **F38** | 低 | 471.cpp | 471 | hblank | A | - | 2/3/0 | 1 板无锚 |
-| **F39** | 中 | 164.cpp | 162,163,164 | hblank | B | B-cheat-cell | 6/5/0 | 0 |
-| **F40** | 低 | rt-01.cpp | - | none | A | - | 1/2/6 | 1 板无锚 |
-| **F41** | 低 | dream.cpp | - | none | A | - | 2/3/1 | 1 板无锚 |
-| **F42** | 低 | novel.cpp | - | none | A | - | 2/3/2 | 1 板无锚 |
-| **F43** | 低 | malee.cpp | - | none | A | - | 2/3/4 | 1 板无锚 |
-| **F44** | 低 | sb-2000.cpp | - | none | A | - | 4/3/0 | 1 板无锚 |
-| **F45** | 中 | 112.cpp | 112 | none | B | B-cheat-cell | 3/3/2 | 0 |
-| **F46** | 中 | ks7037.cpp | - | none | B | B-cheat-cell, B-op9-mirrorw | 3/4/0 | 1 板无锚 |
-| **F47** | 中 | pec-586.cpp | 257 | none | B | B-cheat-cell | 5/3/0 | 1 板无锚 |
-| **F48** | 中 | 190.cpp | 190 | none | B | B-cheat-cell | 5/5/1 | 0 |
-| **F49** | 中 | 32.cpp | 32 | none | B | B-cheat-cell | 6/3/0 | 0 |
-| **F50** | 中 | 186.cpp | 186 | none | B | B-cheat-cell | 6/3/1 | 0 |
-| **F51** | 中 | 68.cpp | 68 | none | B | B-cheat-cell | 9/3/0 | 0 |
-| **F52** | 中 | sachen.cpp | 133,136,137,138,139,141,143,145,146,147,148,149,150,160,243 | none | B | B-op9-mirrorw | 11/23/4 | 0 |
-| **F53** | 中高 | datalatch.cpp | 218 | none | C | C4-mirroring, C4-nt-map | 1/2/1 | 1 板无锚 |
-| **F54** | 中高 | 96.cpp | 96 | none | C | C3-ppu-hook | 2/2/0 | 0 |
-| **F55** | 中高 | mmc2and4.cpp | 9,10 | none | C | B-cheat-cell, C3-ppu-hook | 3/3/0 | 1 板无锚 |
-| **F56** | 中高 | inx007t.cpp | 470 | none | C | C4-mirroring | 3/4/0 | 1 板无锚 |
-| **F57** | 中高 | 80.cpp | 80,95,207 | none | C | C3-ppu-hook | 5/2/0 | 0 |
-| **F58** | 中高 | dance2000.cpp | - | none | C | B-cheat-cell, C3-ppu-hook | 4/3/0 | 1 板无锚 |
-| **F59** | 高 | cheapocabra.cpp | 111 | none | C | B-op10-ntamem, C4-nt-map, C4-periph:flash | 4/4/0 | 0 |
-| **F60** | 高 | unrom512.cpp | 30 | none | C | C4-mirroring, C4-periph:cfi,flash | 3/10/0 | 0 |
-| **F61** | 高 | mmc5.cpp | 5 | none | C | B-cheat-cell, C2-audio:MMC5, C4-ppu-io | 7/8/0 | 0 |
+| **F37** | 中 | 164.cpp | 162,163,164 | hblank | B | B-cheat-cell | 6/5/0 | 0 |
+| **F38** | 低 | rt-01.cpp | - | none | A | - | 1/2/6 | 1 板无锚 |
+| **F39** | 低 | dream.cpp | - | none | A | - | 2/3/1 | 1 板无锚 |
+| **F40** | 低 | novel.cpp | - | none | A | - | 2/3/2 | 1 板无锚 |
+| **F41** | 低 | malee.cpp | - | none | A | - | 2/3/4 | 1 板无锚 |
+| **F42** | 低 | sb-2000.cpp | - | none | A | - | 4/3/0 | 1 板无锚 |
+| **F43** | 中 | 112.cpp | 112 | none | B | B-cheat-cell | 3/3/2 | 0 |
+| **F44** | 中 | ks7037.cpp | - | none | B | B-cheat-cell, B-op9-mirrorw | 3/4/0 | 1 板无锚 |
+| **F45** | 中 | pec-586.cpp | 257 | none | B | B-cheat-cell | 5/3/0 | 1 板无锚 |
+| **F46** | 中 | 190.cpp | 190 | none | B | B-cheat-cell | 5/5/1 | 0 |
+| **F47** | 中 | 32.cpp | 32 | none | B | B-cheat-cell | 6/3/0 | 0 |
+| **F48** | 中 | 186.cpp | 186 | none | B | B-cheat-cell | 6/3/1 | 0 |
+| **F49** | 中 | 68.cpp | 68 | none | B | B-cheat-cell | 9/3/0 | 0 |
+| **F50** | 中 | sachen.cpp | 133,136,137,138,139,141,143,145,146,147,148,149,150,160,243 | none | B | B-op9-mirrorw | 11/23/4 | 0 |
+| **F51** | 中高 | datalatch.cpp | 218 | none | C | C4-mirroring, C4-nt-map | 1/2/1 | 1 板无锚 |
+| **F52** | 中高 | 96.cpp | 96 | none | C | C3-ppu-hook | 2/2/0 | 0 |
+| **F53** | 中高 | mmc2and4.cpp | 9,10 | none | C | B-cheat-cell, C3-ppu-hook | 3/3/0 | 1 板无锚 |
+| **F54** | 中高 | inx007t.cpp | 470 | none | C | C4-mirroring | 3/4/0 | 1 板无锚 |
+| **F55** | 中高 | 80.cpp | 80,95,207 | none | C | C3-ppu-hook | 5/2/0 | 0 |
+| **F56** | 中高 | dance2000.cpp | - | none | C | B-cheat-cell, C3-ppu-hook | 4/3/0 | 1 板无锚 |
+| **F57** | 高 | cheapocabra.cpp | 111 | none | C | B-op10-ntamem, C4-nt-map, C4-periph:flash | 4/4/0 | 0 |
+| **F58** | 高 | unrom512.cpp | 30 | none | C | C4-mirroring, C4-periph:cfi,flash | 3/10/0 | 0 |
+| **F59** | 高 | mmc5.cpp | 5 | none | C | B-cheat-cell, C2-audio:MMC5, C4-ppu-io | 7/8/0 | 0 |
 
 > 机器可读版：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分.csv`（逐板一行：族 / 风险 / 文件 / iNES 号 / UNIF 板名 / IRQ / 档 / 容量需求 / 能力成因）。
 > 重新生成：
@@ -126,18 +124,19 @@
 
 | 批次 | 族 | 理由 |
 |---|---|---|
-| **第 1 批** | ✅ 已完成（r3）：F01 / F05 / F15 / F47 / F48 | 低风险、有锚、非 UNIF-only；已全部合并 |
-| **第 2 批** | 低风险无锚 18 族（当前 F01 / F02 / F03 / F06 / F07 / F09 / F10 / F12 / F16 / F17 / F18 / F37 / F38 / F40 / F41 / F42 / F43 / F44） | 先补锚（可并行），锚到位再迁；详见 P3 第 2 批执行基线文档 |
-| **第 3 批** | 风险「中 / 中高」 | 需先有对应框架能力（op 9/10、op 22/23、CheatRam 扩 cell 已具备） |
-| **第 4 批** | 风险「高」（C1 tick / C2 音频 / C4 外设） | 依赖 P1-1 / P1-2 接线完成，且必须逐板做性能与 parity 复核 |
+| **第 1 批** | ✅ 已完成（r3） | 低风险、有锚、非 UNIF-only；已全部合并 |
+| **第 2 批·锚先行** | ✅ 已完成（r5） | 18 族 / 55 文件 / 42 真实无锚；4 个组级锚门禁已合入 |
+| **第 2 批·pilot** | ✅ 已完成（r6） | origF40/F41（222/471）已迁 Rust；主树 ctest 92/92 |
+| **第 2 批·剩余迁移** | 16 族（稳定键 origF02/F03/F04/F06/F07/F11/F12/F14/F19/F20/F21/F43/F44/F45/F46/F49） | 锚已齐；按迁移基线分 4 组 |
+| **第 3 批** | 风险「中 / 中高」 | 需先有对应框架能力（已具备） |
+| **第 4 批** | 风险「高」 | C1 tick / C2 音频 / C4 外设 |
 
-### 1.5 第 2 批执行基线（r4）
+### 1.5 第 2 批迁移基线（r6）
 
-- 18 族 / 55 个 legacy 板文件 / 42 个真实无锚文件；锚先行阶段 3–4 个 detached worker。
-- 30 个 UNIF 名称需要新 sentinel 板码；3 个名称复用 iNES 板码（132 / 226 / 221）。
-- 候选源码需要 op 26 SetChr2r（mapper 77）；该 op 已在 r4 前置中实现并有门禁。
-- 逐族清单、handler 预留与锚手段见 docs/plans/FCEUX11-mapper全量Rust迁移-P3-第2批执行基线-2026-12-29.md。
-- ⚠️ **族号是生成器每次重算的局部编号**；锚/测试文件名必须使用原始协议族号稳定键 `origFxx`（如 `golden_origF02_fingerprint.txt`），不得使用当前重算的 F 编号，避免后续重生成漂移。
+- 剩余 16 族 / 55 文件 / 42 真实无锚；锚已由 P3-2A 冻结，迁移不得重捕获。
+- handler 225/226 已被 pilot 消耗；剩余预留仍为 147..224 与 227..231。
+- sentinel 600..629 仍只预留，不提前写 unif.rs。
+- 详见 docs/plans/FCEUX11-mapper全量Rust迁移-P3-第2批迁移基线-2026-12-29.md。
 
 ---
 
@@ -179,12 +178,10 @@
 | 资源 | 现状 | 需求上限 | 裁决 |
 |---|---|---:|---|
 | **op kind** | 已实装 1..26（26 = SetChr2r） | 下一号 27 | agent 提交需求清单，集成者按编号顺序发放 |
-| **handler id** | 已用 0..146（硬上限 255，aux: u8） | 第 2 批保守上界 85；预留 147..231，缓冲 232..255 | 撞号 = 静默错配，必须集中分配 |
-| **板码（board code）** | iNES 235 / UNIF 158；sentinel 300..335 已满 | 第 2 批 30 个新 sentinel；建议预留 600..629 | 3 个 UNIF 名称复用 132 / 226 / 221；迁移时再写 unif.rs |
+| **handler id** | 已用 0..226（硬上限 255，aux: u8） | 剩余迁移预留 147..224、227..231；缓冲 232..255 | 撞号 = 静默错配，必须集中分配 |
+| **板码（board code）** | iNES 235 / UNIF 158；sentinel 300..335 已满 | 剩余 30 个 sentinel 预留 600..629 | 3 个 UNIF 名称复用 132 / 226 / 221；迁移时再写 unif.rs |
 
-> **op kind 与 handler id 是本项目里最容易被并行毁掉的东西**：两个 agent 各自申请
-> 同一个编号，合并后两个语义挤在一个编号上 ⇒ 运行时静默走错分支。
-> 第 2 批的 sentinel 只做预留，不提前写入 unif.rs，避免把尚未迁移的板误标成 Rust 覆盖。
+> op kind 与 handler id 是全局稀缺资源；剩余 sentinel 只预留，不提前写入 unif.rs。
 
 ---
 
@@ -309,6 +306,13 @@ agent 提交（各自 detached HEAD 的两个 commit）
 | A7 | 刷新族表 CSV / 协议 r4 / 第 2 批执行基线 | ✅ 本次完成 |
 | A8 | 30 个 sentinel 板码只预留、不提前写 unif.rs | ✅ 预留 600..629；迁移时逐族落表 |
 
+### 7.2 r6 前置（已完成）
+
+| # | 动作 | 状态 |
+|---|---|---|
+| A9 | P3-2B pilot origF40/F41 迁移 | ✅ 已完成；handler 225/226，锚原样通过 |
+| A10 | pilot 后刷新族表/协议/迁移基线 | ✅ 本次完成（59 族 / 低 16） |
+
 ## 八、与主计划的关系
 
 - 主计划 §四 的**阶段编排与出口判据不变** —— 并行是**编排内部的执行方式**，不改变任何出口判据。
@@ -322,6 +326,7 @@ agent 提交（各自 detached HEAD 的两个 commit）
 
 | 轮次 | 日期 | 内容 |
 |---|---|---|
+| **r6** | **2026-12-29** | **P3-2B pilot 完成并刷新剩余迁移基线**：origF40/F41（222/471）迁 Rust，handler 225/226；主树构建 EXIT=0 · ctest **92/92** · mapper **340/0** · formats 171/0 · f11qa 185/0 · license 698/58 · UNIF 67/0 · 审计基线 rebase 后 self-test 6/6；生成器刷新为 59 族 / 低 16 / 无锚 63，剩余 16 族按稳定键进入迁移。 |
 | **r5** | **2026-12-29** | **P3-2A 锚先行完成**：4 个 detached worker 交付 18 族 / 55 文件 / 42 真实无锚的 legacy 冻结锚（1758 步、1806 断言、14/14 变异）；4 个组级锚门禁合入 `main`，主树 ctest **91/91**；未迁板、未改产品源码/handler/op/sentinel。下一阶段 = P3-2B 迁移，先做 `origF40/F41` pilot。 |
 | **r4** | **2026-12-29** | **第 2 批派活基线刷新**：A1 拆分后的审计锚盘点修复（读取 mapper_cases/*.rs）；当前生成器 61 族 / 低 18 / 无锚 65；第 2 批 18 族 / 55 文件 / 42 真实无锚；op 26 SetChr2r 前置；handler 147..231 保守预留；30 个 sentinel 预留 600..629（3 个 UNIF 名称复用 132/226/221）；worktree 改为 detached、交付改为锚提交 + 迁移提交。 |
 | **r3** | **2026-12-29** | **P3 第 1 批执行完成（F01 / F05 / F15 / F47 / F48）**：按 §1.4 选「低风险 ∧ 锚缺口 0 ∧ 非 UNIF-only」五族，4+1 个 worker 在 detached worktree 并行（未建分支），各自先 legacy 捕获族级指纹再迁移 → 集成者 5 个 `--no-ff` 合并。新增加性 op **24/25**（SetPrg16r/SetPrg32r，F05 supervision 需要；执行器 + 测试）；handler id **113..=146** 按族分块发放；UNIF 覆盖 64→67；主树构建 EXIT=0 · ctest **86/86** · mapper 316/0 · formats 171/0 · f11qa 185/0 · license 694/58 · 审计自检 6/6 · 变异体 73/73。下一空闲 handler id **147**、op kind **26**。逐族细账见各族 `docs/plans/agent/Fxx.md` 与 `docs/plans/FCEUX11-mapper全量Rust迁移-P3-第一批收口-2026-12-29.md`。 |

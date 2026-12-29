@@ -857,20 +857,18 @@ def write_outputs(res, outdir):
 # --------------------------------------------------------------------------
 # 与主计划 r3 读数对表（外部参照）
 # --------------------------------------------------------------------------
-# P3 batch 1 rebase (2026-12-29): five low-risk families moved to Rust-backed
-# Init trampolines -- F01 (62/71/72/75/79/88+154/108/120), F05
-# (27/36/41/46/51/53/57/170 + UNIF CC-21/Supervision16in1), F15
-# (33/48/91/116 + UNIF SL12), F47 (168), F48 (188).  That is 23 iNES faces /
-# 23 Init definitions / 3 UNIF names / 21 legacy file bodies retired
-# (ines_rust +23, unif_rust +3, init_rust +23, legacy files -21, legacy lines
-# -2064).  P2-0/P2-1/P2-2 history stays in the P2 delivery note; this table
-# tracks the current tree.
+# P3 batch 1 + P3-2B pilot rebase (2026-12-29): batch 1 retired 23 iNES
+# faces / 3 UNIF names / 21 legacy files; the pilot then moved origF40 (222)
+# and origF41 (471), retiring 2 more iNES faces / Init definitions / legacy
+# files (ines_rust 119 -> 121, init_rust 153 -> 155, legacy files 120 -> 118,
+# legacy lines 20498 -> 20318).  P2 history stays in the P2 delivery note;
+# this table tracks the current tree.
 PLAN_BASELINE = {
-    "ines_total": 235, "ines_rust": 119, "ines_legacy": 116,
+    "ines_total": 235, "ines_rust": 121, "ines_legacy": 114,
     "unif_total": 158, "unif_rust": 67, "unif_legacy": 91,
-    "init_total": 341, "init_rust": 153, "init_legacy": 188,
-    "registered_legacy_init": 175, "unregistered_legacy_init": 13,
-    "legacy_files_registered": 120, "legacy_lines_registered": 20498,
+    "init_total": 341, "init_rust": 155, "init_legacy": 186,
+    "registered_legacy_init": 173, "unregistered_legacy_init": 13,
+    "legacy_files_registered": 118, "legacy_lines_registered": 20318,
 }
 
 
