@@ -405,6 +405,21 @@ pub const HANDLER_P3_F03_GS2013_WRITE: u8 = 162;
 /// origF03 (hp898f) handler id 163; globally pre-allocated 155..=163.
 pub const HANDLER_P3_F03_HP898F_WRITE: u8 = 163;
 
+/// origF04 (KS7016) handler id 164; globally pre-allocated 164..=168.
+pub const HANDLER_P3_F04_KS7016_WRITE: u8 = 164;
+
+/// origF04 (KS7031) handler id 165; globally pre-allocated 164..=168.
+pub const HANDLER_P3_F04_KS7031_WRITE: u8 = 165;
+
+/// origF04 (KS7057) handler id 166; globally pre-allocated 164..=168.
+pub const HANDLER_P3_F04_KS7057_WRITE: u8 = 166;
+
+/// origF04 (LE05) handler id 167; globally pre-allocated 164..=168.
+pub const HANDLER_P3_F04_LE05_WRITE: u8 = 167;
+
+/// origF04 (T-262) handler id 168; globally pre-allocated 164..=168.
+pub const HANDLER_P3_F04_T262_WRITE: u8 = 168;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1202,6 +1217,33 @@ mod tests {
         }
     }
 
+    /// P3 batch 2 worker D (origF04): the five handler ids of the five
+    /// UNIF-only boards use the pre-allocated 164..=168 block and are
+    /// pairwise disjoint.
+    #[test]
+    fn the_p3_f04_handler_ids_are_frozen_and_disjoint() {
+        let ids = [
+            HANDLER_P3_F04_KS7016_WRITE,
+            HANDLER_P3_F04_KS7031_WRITE,
+            HANDLER_P3_F04_KS7057_WRITE,
+            HANDLER_P3_F04_LE05_WRITE,
+            HANDLER_P3_F04_T262_WRITE,
+        ];
+        for (i, want) in (164u8..=168).enumerate() {
+            assert_eq!(ids[i], want, "F04 handler id slot {i}");
+        }
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                assert_ne!(ids[i], ids[j], "F04 handler ids must be disjoint");
+            }
+        }
+        assert_eq!(HANDLER_P3_F04_KS7016_WRITE, 164);
+        assert_eq!(HANDLER_P3_F04_T262_WRITE, 168);
+        for id in ids {
+            assert!(id >= 164 && id <= 168, "F04 ids stay inside 164..=168");
+        }
+    }
+
 
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
@@ -1606,6 +1648,26 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F03_HP898F_WRITE",
                 HANDLER_P3_F03_HP898F_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F04_KS7016_WRITE",
+                HANDLER_P3_F04_KS7016_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F04_KS7031_WRITE",
+                HANDLER_P3_F04_KS7031_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE",
+                HANDLER_P3_F04_KS7057_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE",
+                HANDLER_P3_F04_LE05_WRITE as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE",
+                HANDLER_P3_F04_T262_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

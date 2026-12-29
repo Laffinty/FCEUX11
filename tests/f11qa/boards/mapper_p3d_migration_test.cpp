@@ -15,8 +15,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 // mapper_p3d_migration_test.cpp -- P3 batch 2 worker D migration gate for
-// origF03 (current F02): the eight UNIF-only boards 617..=624
-// (80013-B, AX5705, BB, BS-5, EH8813A, GS-2004, GS-2013, HP898F).
+// origF03 (eight UNIF-only boards 617..=624: 80013-B, AX5705, BB, BS-5,
+// EH8813A, GS-2004, GS-2013, HP898F) and origF04 (five UNIF-only boards
+// 625..=629: KS7016, KS7031, KS7057, LE05, T-262).
 //
 // Direct Rust mapper C ABI leg: create / cells / power / write / reset /
 // resync / snapshot are called directly and the returned plans, cells and
@@ -649,11 +650,389 @@ void test_hp898f() {
     fceux11_mapper_close(init.ctx);
 }
 
+// ---------------------------------------------------------------------------
+// 625: KS7016 (PREG)
+// ---------------------------------------------------------------------------
+void test_ks7016() {
+    const std::string who = "F04/KS7016";
+    printf("\n--- direct ABI: %s (625) ---\n", who.c_str());
+    MapperInit init = create_board(625, who);
+    if (!init.ctx) return;
+    const char* tags[] = {"PREG"};
+    const uint32_t lens[] = {1};
+    check_cells(init, tags, lens, 1, who);
+
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    check(plan.len == 8, who + ": power plan has 8 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 8,
+             who + ": power setprg8(0x6000, 8)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0xC,
+             who + ": power setprg8(0x8000, 0xC)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0xD,
+             who + ": power setprg8(0xA000, 0xD)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0xE,
+             who + ": power setprg8(0xC000, 0xE)");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xF,
+             who + ": power setprg8(0xE000, 0xF)");
+    check_op(plan, 5, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             who + ": power setchr8(0)");
+    check_op(plan, 6, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0xFFFF,
+             who + ": power install CartBR read");
+    check_op(plan, 7, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F04_KS7016_WRITE, 0x8000, 0xFFFF,
+             who + ": power install write handler 164");
+    check_cell_u8(init, 0, 0, 8, who + ": PREG = 8 after power");
+
+    // $D973: A & 0xD943 == 0xD943, mask (A & 0x30) == 0x30 -> preg = 8|3.
+    write_ok(init, plan, 0xD973, 0x00, who + ": $D973");
+    check(plan.len == 6, who + ": $D973 plan = Sync (6 ops)");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0x0B,
+             who + ": $D973 setprg8(0x6000, 0x0B)");
+    check_cell_u8(init, 0, 0, 0x0B, who + ": PREG = 0x0B");
+
+    // $D947: mask 0 -> preg = (A >> 2) & 0xF = 1.
+    write_ok(init, plan, 0xD947, 0x00, who + ": $D947");
+    check(plan.len == 6, who + ": $D947 plan = Sync (6 ops)");
+    check_cell_u8(init, 0, 0, 1, who + ": PREG = 1");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 1,
+             who + ": $D947 setprg8(0x6000, 1)");
+
+    // $D903: mask 0 -> preg = 8|3.
+    write_ok(init, plan, 0xD903, 0x00, who + ": $D903");
+    check(plan.len == 6, who + ": $D903 plan = Sync (6 ops)");
+    check_cell_u8(init, 0, 0, 0x0B, who + ": PREG = 0x0B");
+
+    // $D933: & 0xD943 == 0xD903, mask 0x30 -> preg = 8 | ((A>>2)&3) = 8.
+    write_ok(init, plan, 0xD933, 0x00, who + ": $D933");
+    check_cell_u8(init, 0, 0, 8, who + ": PREG = 8");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 8,
+             who + ": $D933 setprg8(0x6000, 8)");
+
+    // Unmatched address: empty plan, no state change.
+    write_ok(init, plan, 0x8000, 0x55, who + ": $8000");
+    check(plan.len == 0, who + ": $8000 is an empty plan");
+    check_cell_u8(init, 0, 0, 8, who + ": PREG unchanged by $8000");
+
+    // Legacy installs no Reset: empty plan, no state change.
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 0, who + ": reset plan is empty (no legacy Reset)");
+    check_cell_u8(init, 0, 0, 8, who + ": PREG unchanged by reset");
+
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 6,
+          who + ": resync plan = Sync (6 ops)");
+    check_snapshot(init, 625, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+// ---------------------------------------------------------------------------
+// 626: KS7031 (REGS[4])
+// ---------------------------------------------------------------------------
+void test_ks7031() {
+    const std::string who = "F04/KS7031";
+    printf("\n--- direct ABI: %s (626) ---\n", who.c_str());
+    MapperInit init = create_board(626, who);
+    if (!init.ctx) return;
+    const char* tags[] = {"REGS"};
+    const uint32_t lens[] = {4};
+    check_cells(init, tags, lens, 1, who);
+
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    check(plan.len == 23, who + ": power plan has 23 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x6000, 0,
+             who + ": power setprg2r(0x6000, 0)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x7800, 0,
+             who + ": power setprg2r(0x7800, 0)");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x8000, 15,
+             who + ": power setprg2r(0x8000, 15)");
+    check_op(plan, 19, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0xF800, 0,
+             who + ": power setprg2r(0xF800, 0)");
+    check_op(plan, 20, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             who + ": power setchr8(0)");
+    check_op(plan, 21, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0xFFFF,
+             who + ": power install CartBR read");
+    check_op(plan, 22, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F04_KS7031_WRITE, 0x8000, 0xFFFF,
+             who + ": power install write handler 165");
+
+    // $8000 -> index 0.
+    write_ok(init, plan, 0x8000, 0x07, who + ": $8000");
+    check(plan.len == 21, who + ": $8000 plan = Sync (21 ops)");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x6000, 7,
+             who + ": $8000 setprg2r(0x6000, 7)");
+    check_cell_u8(init, 0, 0, 7, who + ": REGS[0] = 7");
+    // $9000 -> index 2.
+    write_ok(init, plan, 0x9000, 0x09, who + ": $9000");
+    check_cell_u8(init, 0, 2, 9, who + ": REGS[2] = 9");
+    // $F800 -> index 3.
+    write_ok(init, plan, 0xF800, 0x0B, who + ": $F800");
+    check_cell_u8(init, 0, 3, 0x0B, who + ": REGS[3] = 0x0B");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x7800, 0x0B,
+             who + ": $F800 setprg2r(0x7800, 0x0B)");
+
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 0, who + ": reset plan is empty (no legacy Reset)");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 21,
+          who + ": resync plan = Sync (21 ops)");
+    check_snapshot(init, 626, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+// ---------------------------------------------------------------------------
+// 627: KS7057 (PRG[8], MIRR)
+// ---------------------------------------------------------------------------
+void test_ks7057() {
+    const std::string who = "F04/KS7057";
+    printf("\n--- direct ABI: %s (627) ---\n", who.c_str());
+    MapperInit init = create_board(627, who);
+    if (!init.ctx) return;
+    const char* tags[] = {"PRG", "MIRR"};
+    const uint32_t lens[] = {8, 1};
+    check_cells(init, tags, lens, 2, who);
+
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    check(plan.len == 14, who + ": power plan has 14 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x6000, 0,
+             who + ": power setprg2r(0x6000, 0)");
+    check_op(plan, 7, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x9800, 0,
+             who + ": power setprg2r(0x9800, 0)");
+    check_op(plan, 8, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0xD,
+             who + ": power setprg8(0xA000, 0xD)");
+    check_op(plan, 9, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7,
+             who + ": power setprg16(0xC000, 7)");
+    check_op(plan, 10, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             who + ": power setchr8(0)");
+    check_op(plan, 11, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+             who + ": power setmirror(0)");
+    check_op(plan, 12, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0xFFFF,
+             who + ": power install CartBR read");
+    check_op(plan, 13, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE, 0x8000, 0xFFFF,
+             who + ": power install write handler 166");
+
+    // Mirror write: $8000 -> mirror = V & 1.
+    write_ok(init, plan, 0x8000, 0x03, who + ": $8000");
+    check(plan.len == 12, who + ": $8000 plan = Sync (12 ops)");
+    check_op(plan, 11, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+             who + ": $8000 setmirror(1)");
+    check_cell_u8(init, 1, 0, 1, who + ": MIRR = 1");
+
+    // $B000 low nibble / $B001 high nibble -> PRG[0].
+    write_ok(init, plan, 0xB000, 0x05, who + ": $B000");
+    check_cell_u8(init, 0, 0, 0x05, who + ": PRG[0] = 0x05");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x8000, 0x05,
+             who + ": $B000 setprg2r(0x8000, 0x05)");
+    write_ok(init, plan, 0xB001, 0x03, who + ": $B001");
+    check_cell_u8(init, 0, 0, 0x35, who + ": PRG[0] = 0x35");
+
+    // $C002 / $C003 -> PRG[3].
+    write_ok(init, plan, 0xC002, 0x01, who + ": $C002");
+    write_ok(init, plan, 0xC003, 0x02, who + ": $C003");
+    check_cell_u8(init, 0, 3, 0x21, who + ": PRG[3] = 0x21");
+    check_op(plan, 7, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x9800, 0x21,
+             who + ": $C003 setprg2r(0x9800, 0x21)");
+
+    // $D000 / $D001 -> PRG[4]; $E002 / $E003 -> PRG[7].
+    write_ok(init, plan, 0xD000, 0x0A, who + ": $D000");
+    write_ok(init, plan, 0xD001, 0x04, who + ": $D001");
+    check_cell_u8(init, 0, 4, 0x4A, who + ": PRG[4] = 0x4A");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x6000, 0x4A,
+             who + ": $D001 setprg2r(0x6000, 0x4A)");
+    write_ok(init, plan, 0xE002, 0x0F, who + ": $E002");
+    write_ok(init, plan, 0xE003, 0x0F, who + ": $E003");
+    check_cell_u8(init, 0, 7, 0xFF, who + ": PRG[7] = 0xFF");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0x7800, 0xFF,
+             who + ": $E003 setprg2r(0x7800, 0xFF)");
+
+    // Unmatched address: empty plan, no Sync.
+    write_ok(init, plan, 0xA000, 0x77, who + ": $A000");
+    check(plan.len == 0, who + ": $A000 is an empty plan");
+
+    // Reset = Sync only (state preserved).
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 12, who + ": reset plan = Sync (12 ops)");
+    check_op(plan, 11, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+             who + ": reset setmirror(1)");
+    check_cell_u8(init, 0, 0, 0x35, who + ": PRG[0] preserved by reset");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 12,
+          who + ": resync plan = Sync (12 ops)");
+    check_snapshot(init, 627, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+// ---------------------------------------------------------------------------
+// 628: LE05 (CHR)
+// ---------------------------------------------------------------------------
+void test_le05() {
+    const std::string who = "F04/LE05";
+    printf("\n--- direct ABI: %s (628) ---\n", who.c_str());
+    MapperInit init = create_board(628, who);
+    if (!init.ctx) return;
+    const char* tags[] = {"CHR"};
+    const uint32_t lens[] = {1};
+    check_cells(init, tags, lens, 1, who);
+
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    check(plan.len == 12, who + ": power plan has 12 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0xE000, 0,
+             who + ": power setprg2r(0xE000, 0)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG2R, 0, 0xF800, 0,
+             who + ": power setprg2r(0xF800, 0)");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG8R, 1, 0x6000, 3,
+             who + ": power setprg8r(1, 0x6000, 3)");
+    check_op(plan, 5, FCEUX11_MAPPER_OP_SETPRG8R, 1, 0x8000, 0,
+             who + ": power setprg8r(1, 0x8000, 0)");
+    check_op(plan, 6, FCEUX11_MAPPER_OP_SETPRG8R, 1, 0xA000, 1,
+             who + ": power setprg8r(1, 0xA000, 1)");
+    check_op(plan, 7, FCEUX11_MAPPER_OP_SETPRG8R, 1, 0xC000, 2,
+             who + ": power setprg8r(1, 0xC000, 2)");
+    check_op(plan, 8, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             who + ": power setchr8(0)");
+    check_op(plan, 9, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+             who + ": power setmirror(MI_V)");
+    check_op(plan, 10, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0xFFFF,
+             who + ": power install CartBR read");
+    check_op(plan, 11, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE, 0x8000, 0xFFFF,
+             who + ": power install write handler 167");
+
+    write_ok(init, plan, 0x8000, 0x03, who + ": $8000");
+    check(plan.len == 10, who + ": $8000 plan = Sync (10 ops)");
+    check_cell_u8(init, 0, 0, 3, who + ": CHR = 3");
+    check_op(plan, 8, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 1,
+             who + ": $8000 setchr8(3 & 1)");
+    write_ok(init, plan, 0xFFFF, 0x02, who + ": $FFFF");
+    check_cell_u8(init, 0, 0, 2, who + ": CHR = 2");
+    check_op(plan, 8, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             who + ": $FFFF setchr8(2 & 1)");
+
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 0, who + ": reset plan is empty (no legacy Reset)");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 10,
+          who + ": resync plan = Sync (10 ops)");
+    check_snapshot(init, 628, who);
+    fceux11_mapper_close(init.ctx);
+}
+
+// ---------------------------------------------------------------------------
+// 629: T-262 (BANK, BASE, LOCK, MIRR, MODE)
+// ---------------------------------------------------------------------------
+void test_t262() {
+    const std::string who = "F04/T-262";
+    printf("\n--- direct ABI: %s (629) ---\n", who.c_str());
+    MapperInit init = create_board(629, who);
+    if (!init.ctx) return;
+    const char* tags[] = {"BANK", "BASE", "LOCK", "MIRR", "MODE"};
+    const uint32_t lens[] = {1, 1, 1, 1, 1};
+    check_cells(init, tags, lens, 5, who);
+
+    Plan plan;
+    std::memset(&plan, 0, sizeof(plan));
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, who + ": power rc");
+    check(plan.len == 6, who + ": power plan has 6 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             who + ": power setchr8(0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+             who + ": power setprg16(0x8000, 0)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7,
+             who + ": power setprg16(0xC000, 7)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+             who + ": power setmirror(0)");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE, 0x8000, 0xFFFF,
+             who + ": power install write handler 168");
+    check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0x8000 + 0x7FFF,
+             who + ": power install CartBR read");
+
+    // Unlocked write at $A3A2, V=5: base=0x28, mode=0x80, mirr=0, lock=1.
+    write_ok(init, plan, 0xA3A2, 0x05, who + ": $A3A2");
+    check(plan.len == 4, who + ": $A3A2 plan = Sync (4 ops)");
+    check_cell_u8(init, 0, 0, 5, who + ": BANK = 5");
+    check_cell_u8(init, 1, 0, 0x28, who + ": BASE = 0x28");
+    check_cell_u8(init, 2, 0, 1, who + ": LOCK = 1");
+    check_cell_u8(init, 3, 0, 0, who + ": MIRR = 0");
+    check_cell_u8(init, 4, 0, 0x80, who + ": MODE = 0x80");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             who + ": $A3A2 setchr8(0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0x2D,
+             who + ": $A3A2 setprg16(0x8000, 0x28|5)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0x2D,
+             who + ": $A3A2 setprg16(0xC000, 0x28|5)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+             who + ": $A3A2 setmirror(0)");
+
+    // Locked write: only BANK updates; Sync still runs.
+    write_ok(init, plan, 0x8000, 0x02, who + ": $8000 locked");
+    check_cell_u8(init, 0, 0, 2, who + ": BANK = 2");
+    check_cell_u8(init, 1, 0, 0x28, who + ": BASE held by LOCK");
+    check_cell_u8(init, 2, 0, 1, who + ": LOCK = 1");
+    check_cell_u8(init, 4, 0, 0x80, who + ": MODE held by LOCK");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0x2A,
+             who + ": $8000 setprg16(0x8000, 0x28|2)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0x2A,
+             who + ": $8000 setprg16(0xC000, 0x28|2)");
+
+    // Reset clears lock/bank/base/mode (mirr untouched), Sync.
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0, who + ": reset rc");
+    check(plan.len == 4, who + ": reset plan = Sync (4 ops)");
+    check_cell_u8(init, 0, 0, 0, who + ": BANK = 0 after reset");
+    check_cell_u8(init, 1, 0, 0, who + ": BASE = 0 after reset");
+    check_cell_u8(init, 2, 0, 0, who + ": LOCK = 0 after reset");
+    check_cell_u8(init, 4, 0, 0, who + ": MODE = 0 after reset");
+    check_cell_u8(init, 3, 0, 0, who + ": MIRR preserved by reset");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7,
+             who + ": reset setprg16(0xC000, 7)");
+
+    // Mode 0 write at $8000 with V=6: base=0, mode=0, mirr=1, lock=0.
+    write_ok(init, plan, 0x8000, 0x06, who + ": $8000 mode 0");
+    check_cell_u8(init, 1, 0, 0, who + ": BASE = 0");
+    check_cell_u8(init, 4, 0, 0, who + ": MODE = 0");
+    check_cell_u8(init, 3, 0, 1, who + ": MIRR = 1");
+    check_cell_u8(init, 2, 0, 0, who + ": LOCK = 0");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 6,
+             who + ": $8000 setprg16(0x8000, 6)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 7,
+             who + ": $8000 setprg16(0xC000, 7)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+             who + ": $8000 setmirror(1)");
+
+    // $A180 with V=1: base=0x20, mode=0x80, mirr=1, lock=1.
+    write_ok(init, plan, 0xA180, 0x01, who + ": $A180");
+    check_cell_u8(init, 0, 0, 1, who + ": BANK = 1");
+    check_cell_u8(init, 1, 0, 0x20, who + ": BASE = 0x20");
+    check_cell_u8(init, 2, 0, 1, who + ": LOCK = 1");
+    check_cell_u8(init, 3, 0, 1, who + ": MIRR = 1");
+    check_cell_u8(init, 4, 0, 0x80, who + ": MODE = 0x80");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0x21,
+             who + ": $A180 setprg16(0x8000, 0x20|1)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0x21,
+             who + ": $A180 setprg16(0xC000, 0x20|1)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+             who + ": $A180 setmirror(1)");
+
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 4,
+          who + ": resync plan = Sync (4 ops)");
+    check_snapshot(init, 629, who);
+    fceux11_mapper_close(init.ctx);
+}
+
 }  // namespace
 
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== mapper P3 batch 2 migration: origF03 (boards 617..624) ===\n");
+    printf("=== mapper P3 batch 2 migration: origF03 (617..624) + origF04 (625..629) ===\n");
     test_80013b();
     test_ax5705();
     test_bb();
@@ -662,6 +1041,11 @@ int main() {
     test_gs2004();
     test_gs2013();
     test_hp898f();
+    test_ks7016();
+    test_ks7031();
+    test_ks7057();
+    test_le05();
+    test_t262();
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);
     printf("RESULT: %s\n", g_fail == 0 ? "PASSED" : "FAILED");

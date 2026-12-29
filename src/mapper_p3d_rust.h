@@ -15,9 +15,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 // mapper_p3d_rust.h -- P3 batch 2 worker D Rust-backed UNIF-only families
-// (origF03 / current F02: boards 617..=624).
+// (origF03: boards 617..=624; origF04: boards 625..=629).
 //
-// The Rust side (boards/f03.rs) owns every legacy StateRegs cell, the mapping
+// The Rust side (boards/f03.rs, boards/f04.rs) owns every legacy StateRegs cell, the mapping
 // plans, the write decisions and the reset/resync plans.  This bridge only
 // does the engine wiring: the CartInfo Power/Reset pointers, the
 // GameStateRestore trampoline, the handler table entries and the EH8813A read

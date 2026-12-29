@@ -21,42 +21,8 @@
  *
  */
 
-#include "mapinc_bus.h"
-
-static uint8 chr;
-static SFORMAT StateRegs[] =
-{
-	{ &chr, 1, "CHR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg2r(0, 0xE000, 0);
-	setprg2r(0, 0xE800, 0);
-	setprg2r(0, 0xF000, 0);
-	setprg2r(0, 0xF800, 0);
-
-	setprg8r(1, 0x6000, 3);
-	setprg8r(1, 0x8000, 0);
-	setprg8r(1, 0xA000, 1);
-	setprg8r(1, 0xC000, 2);
-
-	setchr8(chr & 1);
-	setmirror(MI_V);
-}
-
-static DECLFW(LE05Write) {
-	chr = V;
-	Sync();
-}
-
-static void LE05Power(void) {
-	Sync();
-	SetReadHandler(0x6000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, LE05Write);
-}
+#include "mapper_p3d_rust.h"
 
 void LE05_Init(CartInfo *info) {
-	info->Power = LE05Power;
-	AddExState(&StateRegs, ~0, 0, 0);
+    fceu11::P3DRustInit(info, 628);
 }

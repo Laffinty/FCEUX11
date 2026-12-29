@@ -479,6 +479,12 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_GS2004_WRITE 161\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_GS2013_WRITE 162\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F03_HP898F_WRITE 163\n");
+    // P3 batch 2 worker D F04: pre-allocated handler ids 164..=168.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_KS7016_WRITE 164\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_KS7031_WRITE 165\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE 166\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE 167\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE 168\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

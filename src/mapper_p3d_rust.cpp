@@ -15,26 +15,31 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 // mapper_p3d_rust.cpp -- P3 batch 2 worker D Rust-backed UNIF-only families
-// (origF03 / current F02: boards 617..=624).
+// (origF03: boards 617..=624; origF04: boards 625..=629).
 //
 // This file is the one translation unit that calls the mapper C ABI for the
-// eight origF03 boards.  Everything that decides mapping state lives in
-// src/rust/crates/fceux11-mapper/src/boards/f03.rs; this bridge only:
+// thirteen origF03 / origF04 boards.  Everything that decides mapping state
+// lives in src/rust/crates/fceux11-mapper/src/boards/f03.rs and f04.rs; this
+// bridge only:
 //
 //   * registers the per-board ex-state cells in legacy StateRegs order;
-//   * forwards each board's write window (handler ids 155..=163) to
+//   * forwards each board's write window (handler ids 155..=168) to
 //     fceux11_mapper_write;
 //   * implements EH8813A's read handler (id 160) by reading the Rust-owned
 //     ADRL/HWMO cells and calling CartBR on the redirected address;
 //   * exposes the shared Power / Reset / StateRestore phase thunks.  Reset is
-//     installed only for the boards whose legacy Init sets info->Reset.
+//     installed only for the boards whose legacy Init sets info->Reset, and
+//     GameStateRestore only for the boards whose legacy Init installs one.
 //
-// Handler id allocation (global, pre-allocated 155..=163):
+// Handler id allocation (global, pre-allocated 155..=168):
 //   155 P3_F03_80013B_WRITE   156 P3_F03_AX5705_WRITE
 //   157 P3_F03_BB_WRITE       158 P3_F03_BS5_WRITE
 //   159 P3_F03_EH8813A_WRITE  160 P3_F03_EH8813A_READ
 //   161 P3_F03_GS2004_WRITE   162 P3_F03_GS2013_WRITE
 //   163 P3_F03_HP898F_WRITE
+//   164 P3_F04_KS7016_WRITE   165 P3_F04_KS7031_WRITE
+//   166 P3_F04_KS7057_WRITE   167 P3_F04_LE05_WRITE
+//   168 P3_F04_T262_WRITE
 
 #include "mapper_p3d_rust.h"
 #include "mapper_rust_bridge.h"
@@ -77,9 +82,23 @@ bool board_has_reset(uint32_t board) {
     case 622u:  // GS-2004
     case 623u:  // GS-2013
     case 624u:  // HP898F
+    case 627u:  // KS7057
+    case 629u:  // T-262
         return true;
     default:
         return false;
+    }
+}
+
+// Whether the legacy Init of this board installs GameStateRestore.
+// Every origF03 board installs one; origF04 KS7057 / LE05 do not.
+bool board_has_restore(uint32_t board) {
+    switch (board) {
+    case 627u:  // KS7057
+    case 628u:  // LE05
+        return false;
+    default:
+        return true;
     }
 }
 
@@ -97,6 +116,11 @@ void P3DRustEh8813aWrite(uint32_t A, uint8_t V);
 void P3DRustGs2004Write(uint32_t A, uint8_t V);
 void P3DRustGs2013Write(uint32_t A, uint8_t V);
 void P3DRustHp898fWrite(uint32_t A, uint8_t V);
+void P3DRustKs7016Write(uint32_t A, uint8_t V);
+void P3DRustKs7031Write(uint32_t A, uint8_t V);
+void P3DRustKs7057Write(uint32_t A, uint8_t V);
+void P3DRustLe05Write(uint32_t A, uint8_t V);
+void P3DRustT262Write(uint32_t A, uint8_t V);
 
 const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_P3_F03_80013B_WRITE, P3DRust80013bWrite},
@@ -107,6 +131,11 @@ const fceu11::mapper_exec::WriteHandlerEntry kWrites[] = {
     {FCEUX11_MAPPER_HANDLER_P3_F03_GS2004_WRITE, P3DRustGs2004Write},
     {FCEUX11_MAPPER_HANDLER_P3_F03_GS2013_WRITE, P3DRustGs2013Write},
     {FCEUX11_MAPPER_HANDLER_P3_F03_HP898F_WRITE, P3DRustHp898fWrite},
+    {FCEUX11_MAPPER_HANDLER_P3_F04_KS7016_WRITE, P3DRustKs7016Write},
+    {FCEUX11_MAPPER_HANDLER_P3_F04_KS7031_WRITE, P3DRustKs7031Write},
+    {FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE, P3DRustKs7057Write},
+    {FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE, P3DRustLe05Write},
+    {FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE, P3DRustT262Write},
 };
 
 fceu11::mapper_exec::Env make_env() noexcept {
@@ -158,6 +187,21 @@ void P3DRustGs2013Write(uint32_t A, uint8_t V) {
 void P3DRustHp898fWrite(uint32_t A, uint8_t V) {
     forward_write(A, V, FCEUX11_MAPPER_HANDLER_P3_F03_HP898F_WRITE);
 }
+void P3DRustKs7016Write(uint32_t A, uint8_t V) {
+    forward_write(A, V, FCEUX11_MAPPER_HANDLER_P3_F04_KS7016_WRITE);
+}
+void P3DRustKs7031Write(uint32_t A, uint8_t V) {
+    forward_write(A, V, FCEUX11_MAPPER_HANDLER_P3_F04_KS7031_WRITE);
+}
+void P3DRustKs7057Write(uint32_t A, uint8_t V) {
+    forward_write(A, V, FCEUX11_MAPPER_HANDLER_P3_F04_KS7057_WRITE);
+}
+void P3DRustLe05Write(uint32_t A, uint8_t V) {
+    forward_write(A, V, FCEUX11_MAPPER_HANDLER_P3_F04_LE05_WRITE);
+}
+void P3DRustT262Write(uint32_t A, uint8_t V) {
+    forward_write(A, V, FCEUX11_MAPPER_HANDLER_P3_F04_T262_WRITE);
+}
 
 // Legacy EH8813ARead:
 //   if (addrlatch & 0x40) A = (A & 0xFFF0) + hw_mode;
@@ -189,8 +233,8 @@ void fceu11::P3DRustInit(CartInfo* info, uint32_t board) {
         return;
     }
 
-    // Per-board legacy StateRegs order is created by boards/f03.rs; register
-    // the cells in that order.
+    // Per-board legacy StateRegs order is created by boards/f03.rs / f04.rs;
+    // register the cells in that order.
     mapper_bridge::register_cells(init);
 
     if (board == 621u) {
@@ -204,7 +248,11 @@ void fceu11::P3DRustInit(CartInfo* info, uint32_t board) {
             info->Reset = P3DRustReset;
         }
     }
-    GameStateRestore = P3DRustStateRestore;
+    // Legacy only installs GameStateRestore for some of the origF04 boards;
+    // keep the engine global untouched otherwise.
+    if (board_has_restore(board)) {
+        GameStateRestore = P3DRustStateRestore;
+    }
 }
 
 void fceu11::P3DRustPower(void) {
