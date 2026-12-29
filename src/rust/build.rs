@@ -475,6 +475,19 @@ fn merge_headers(
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_M77_WRITE 211\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE 212\n");
     output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ 213\n");
+    // P3 batch 2 worker C F21 (iNES 103 + UNIF KS7030): pre-allocated ids
+    // 214..=224.
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0 214\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1 215\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0 216\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1 217\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2 218\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0 219\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1 220\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0 221\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1 222\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0 223\n");
+    output.push_str("#define FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1 224\n");
     output.push_str("#define FCEUX11_MAPPER_MAX_PLAN_OPS 32\n");
     output.push_str("#define FCEUX11_MAPPER_ABI_REVISION 7\n");
     // P1-d events and hook variant ids.

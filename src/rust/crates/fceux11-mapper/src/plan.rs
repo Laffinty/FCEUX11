@@ -394,6 +394,31 @@ pub const HANDLER_P3_F20_GHOST_WRITE: u8 = 212;
 /// the CPU data bus).  Globally pre-allocated id 213; additive.
 pub const HANDLER_P3_F20_GHOST_READ: u8 = 213;
 
+// origF21 (P3 batch 2 worker C): iNES 103 + UNIF KS7030 (board code 611).
+// Pre-allocated ids 214..=224; additive.
+/// iNES 103 RAM write `$6000-$7FFF` (legacy M103RamWrite0).
+pub const HANDLER_P3_F21_M103_RAM_WRITE0: u8 = 214;
+/// iNES 103 RAM write `$B800-$D7FF` (legacy M103RamWrite1).
+pub const HANDLER_P3_F21_M103_RAM_WRITE1: u8 = 215;
+/// iNES 103 register write `$8000-$8FFF` -> reg0 = V & 0xf (M103Write0).
+pub const HANDLER_P3_F21_M103_WRITE0: u8 = 216;
+/// iNES 103 register write `$E000-$EFFF` -> reg1 = (V >> 3) & 1 (M103Write1).
+pub const HANDLER_P3_F21_M103_WRITE1: u8 = 217;
+/// iNES 103 register write `$F000-$FFFF` -> reg2 = V (M103Write2).
+pub const HANDLER_P3_F21_M103_WRITE2: u8 = 218;
+/// UNIF KS7030 RAM/CartBW write `$6000-$7FFF` (UNLKS7030RamWrite0).
+pub const HANDLER_P3_F21_KS7030_RAM_WRITE0: u8 = 219;
+/// UNIF KS7030 RAM/CartBW write `$B800-$D7FF` (UNLKS7030RamWrite1).
+pub const HANDLER_P3_F21_KS7030_RAM_WRITE1: u8 = 220;
+/// UNIF KS7030 register write `$8000-$8FFF` -> reg0 = A & 7 (UNLKS7030Write0).
+pub const HANDLER_P3_F21_KS7030_WRITE0: u8 = 221;
+/// UNIF KS7030 register write `$9000-$9FFF` -> reg1 = A & 15 (UNLKS7030Write1).
+pub const HANDLER_P3_F21_KS7030_WRITE1: u8 = 222;
+/// UNIF KS7030 RAM/CartBR read `$6000-$7FFF` (UNLKS7030RamRead0).
+pub const HANDLER_P3_F21_KS7030_RAM_READ0: u8 = 223;
+/// UNIF KS7030 RAM/CartBR read `$B800-$D7FF` (UNLKS7030RamRead1).
+pub const HANDLER_P3_F21_KS7030_RAM_READ1: u8 = 224;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1155,11 +1180,33 @@ mod tests {
         assert_eq!(HANDLER_P3_F20_M77_WRITE, 211);
         assert_eq!(HANDLER_P3_F20_GHOST_WRITE, 212);
         assert_eq!(HANDLER_P3_F20_GHOST_READ, 213);
+        assert_eq!(HANDLER_P3_F21_M103_RAM_WRITE0, 214);
+        assert_eq!(HANDLER_P3_F21_M103_RAM_WRITE1, 215);
+        assert_eq!(HANDLER_P3_F21_M103_WRITE0, 216);
+        assert_eq!(HANDLER_P3_F21_M103_WRITE1, 217);
+        assert_eq!(HANDLER_P3_F21_M103_WRITE2, 218);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_WRITE0, 219);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_WRITE1, 220);
+        assert_eq!(HANDLER_P3_F21_KS7030_WRITE0, 221);
+        assert_eq!(HANDLER_P3_F21_KS7030_WRITE1, 222);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ0, 223);
+        assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ1, 224);
         let ids = [
             HANDLER_P3_F19_WRITE,
             HANDLER_P3_F20_M77_WRITE,
             HANDLER_P3_F20_GHOST_WRITE,
             HANDLER_P3_F20_GHOST_READ,
+            HANDLER_P3_F21_M103_RAM_WRITE0,
+            HANDLER_P3_F21_M103_RAM_WRITE1,
+            HANDLER_P3_F21_M103_WRITE0,
+            HANDLER_P3_F21_M103_WRITE1,
+            HANDLER_P3_F21_M103_WRITE2,
+            HANDLER_P3_F21_KS7030_RAM_WRITE0,
+            HANDLER_P3_F21_KS7030_RAM_WRITE1,
+            HANDLER_P3_F21_KS7030_WRITE0,
+            HANDLER_P3_F21_KS7030_WRITE1,
+            HANDLER_P3_F21_KS7030_RAM_READ0,
+            HANDLER_P3_F21_KS7030_RAM_READ1,
         ];
         let mut seen = std::collections::HashSet::new();
         for id in ids {
@@ -1552,6 +1599,50 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_READ",
                 HANDLER_P3_F20_GHOST_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0",
+                HANDLER_P3_F21_M103_RAM_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1",
+                HANDLER_P3_F21_M103_RAM_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0",
+                HANDLER_P3_F21_M103_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1",
+                HANDLER_P3_F21_M103_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2",
+                HANDLER_P3_F21_M103_WRITE2 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0",
+                HANDLER_P3_F21_KS7030_RAM_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1",
+                HANDLER_P3_F21_KS7030_RAM_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0",
+                HANDLER_P3_F21_KS7030_WRITE0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1",
+                HANDLER_P3_F21_KS7030_WRITE1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0",
+                HANDLER_P3_F21_KS7030_RAM_READ0 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1",
+                HANDLER_P3_F21_KS7030_RAM_READ1 as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

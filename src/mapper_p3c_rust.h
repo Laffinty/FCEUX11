@@ -47,6 +47,13 @@ void F20RustReset(void);
 void F20RustClose(void);
 void F20RustStateRestore(int version);
 
+/// origF21: iNES 103 (src/boards/103.cpp) and UNIF KS7030
+/// (src/boards/ks7030.cpp, board code 611).
+void F21RustInit(CartInfo* info, uint32_t board);
+void F21RustPower(void);
+void F21RustClose(void);
+void F21RustStateRestore(int version);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3C_RUST_H

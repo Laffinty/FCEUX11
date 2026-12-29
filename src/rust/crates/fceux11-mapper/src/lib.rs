@@ -1399,4 +1399,100 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker C (origF21): iNES 103 and UNIF KS7030 are Rust-backed.
+    ///
+    /// 103.cpp must be a trampoline only (Mapper103_Init forwards to
+    /// F21RustInit(info, 103)); the legacy WRAM buffer, Sync and seven handler
+    /// functions are gone while the MapperEntryRegister row stays.
+    /// ks7030.cpp must forward UNLKS7030_Init to F21RustInit(info, 611) with its
+    /// legacy statics and handlers gone.  The bridge keeps the eleven handler
+    /// thunks (214..=224), the WRAM-cell RAM handlers, the init-phase mapping
+    /// plan and the cell registration.
+    #[test]
+    fn mapper103_and_ks7030_are_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/103.cpp"));
+        let needle = "void Mapper103_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("Mapper103_Init must still exist in 103.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F21RustInit(info, 103)"),
+            "Mapper103_Init must be an F21RustInit(info, 103) trampoline: {body}"
+        );
+        for forbidden in [
+            "WRAM", "reg0", "reg1", "reg2", "Sync", "M103RamWrite0",
+            "M103RamWrite1", "M103Write0", "M103Write1", "M103Write2",
+            "M103Power", "M103Close", "StateRestore", "StateRegs", "AddExState",
+            "SetupCartPRGMapping", "FCEU_gmalloc", "info->Power", "info->Close",
+            "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "103.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{103, \"FDS DOKIDOKI FULL\", &Mapper103_Init"));
+        assert!(legacy.contains("Mapper103Cart"));
+
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/ks7030.cpp"));
+        let needle = "void UNLKS7030_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("UNLKS7030_Init must still exist in ks7030.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F21RustInit(info, 611)"),
+            "UNLKS7030_Init must be an F21RustInit(info, 611) trampoline: {body}"
+        );
+        for forbidden in [
+            "WRAM", "reg0", "reg1", "Sync", "UNLKS7030RamWrite0",
+            "UNLKS7030RamWrite1", "UNLKS7030RamRead0", "UNLKS7030RamRead1",
+            "UNLKS7030Write0", "UNLKS7030Write1", "UNLKS7030Power",
+            "UNLKS7030Close", "StateRestore", "StateRegs", "AddExState",
+            "FCEU_gmalloc", "info->Power", "info->Close", "GameStateRestore",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "ks7030.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F21RustInit",
+            "F21RustPower",
+            "F21RustClose",
+            "F21RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0",
+            "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1",
+            "register_cells(init)",
+            "apply_begin",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }

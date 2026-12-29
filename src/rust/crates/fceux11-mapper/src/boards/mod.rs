@@ -8,6 +8,7 @@ pub mod addrlatch;
 pub mod f01;
 pub mod f19;
 pub mod f20;
+pub mod f21;
 pub mod f05;
 pub mod f15;
 pub mod f40;

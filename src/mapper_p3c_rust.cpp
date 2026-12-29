@@ -37,6 +37,7 @@
 
 #include "boards/mapinc_bus.h"    // types, cart.h, fceu.h, state.h, setprg*/setchr*
 #include "cpu.h"                  // g_cpu (native_layout().DB for the ghost read thunk)
+#include "fceu.h"                 // FCEU_MemoryRand
 #include "rust/fceux11_rust.h"    // fceux11_mapper_*
 
 namespace {
@@ -149,6 +150,165 @@ void F20GhostWrite(uint32_t A, uint8_t V) {
     forward_write_f20(A, V, FCEUX11_MAPPER_HANDLER_P3_F20_GHOST_WRITE);
 }
 
+// ---------------------------------------------------------------------------
+// origF21 (iNES 103 + UNIF KS7030 board 611)
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_state_f21;
+Plan g_plan_f21{};
+
+// 103 / KS7030 WRAM cell (found by tag after register_cells).  The legacy RAM
+// handlers write into and read from this buffer directly; the register
+// handlers move bytes through the Rust state machine.
+uint8_t* g_f21_wram = nullptr;
+uint32_t g_f21_wram_len = 0;
+
+void F21M103Write0(uint32_t A, uint8_t V);
+void F21M103Write1(uint32_t A, uint8_t V);
+void F21M103Write2(uint32_t A, uint8_t V);
+void F21KsWrite0(uint32_t A, uint8_t V);
+void F21KsWrite1(uint32_t A, uint8_t V);
+void F21M103RamWrite0(uint32_t A, uint8_t V);
+void F21M103RamWrite1(uint32_t A, uint8_t V);
+void F21KsRamWrite0(uint32_t A, uint8_t V);
+void F21KsRamWrite1(uint32_t A, uint8_t V);
+uint8_t F21KsRamRead0(uint32_t A);
+uint8_t F21KsRamRead1(uint32_t A);
+
+const fceu11::mapper_exec::ReadHandlerEntry kF21Reads[] = {
+    {FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0, F21KsRamRead0},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1, F21KsRamRead1},
+};
+
+const fceu11::mapper_exec::WriteHandlerEntry kF21Writes[] = {
+    {FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0, F21M103RamWrite0},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1, F21M103RamWrite1},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0, F21M103Write0},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1, F21M103Write1},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2, F21M103Write2},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0, F21KsRamWrite0},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1, F21KsRamWrite1},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0, F21KsWrite0},
+    {FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1, F21KsWrite1},
+};
+
+fceu11::mapper_exec::Env make_env_f21() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_state_f21, "mapper p3c f21 rust", kF21Reads,
+        sizeof(kF21Reads) / sizeof(kF21Reads[0]), kF21Writes,
+        sizeof(kF21Writes) / sizeof(kF21Writes[0]));
+}
+
+// Legacy M103RamWrite0: WRAM[A & 0x1FFF] = V.
+void F21M103RamWrite0(uint32_t A, uint8_t V) {
+    if (!g_f21_wram) return;
+    const uint32_t idx = A & 0x1FFF;
+    if (idx < g_f21_wram_len) g_f21_wram[idx] = V;
+}
+
+// Legacy M103RamWrite1: WRAM[0x2000 + ((A - 0xB800) & 0x1FFF)] = V.
+void F21M103RamWrite1(uint32_t A, uint8_t V) {
+    if (!g_f21_wram) return;
+    const uint32_t idx = 0x2000 + ((A - 0xB800) & 0x1FFF);
+    if (idx < g_f21_wram_len) g_f21_wram[idx] = V;
+}
+
+// Legacy UNLKS7030RamWrite0: 6000-6BFF RAM, 6C00-6FFF -> CartBW(C800+),
+// 7000-7FFF -> CartBW(B800+).
+void F21KsRamWrite0(uint32_t A, uint8_t V) {
+    if ((A >= 0x6000) && (A <= 0x6BFF)) {
+        const uint32_t idx = A - 0x6000;
+        if (g_f21_wram && idx < g_f21_wram_len) g_f21_wram[idx] = V;
+    } else if ((A >= 0x6C00) && (A <= 0x6FFF)) {
+        CartBW(0xC800 + (A - 0x6C00), V);
+    } else if ((A >= 0x7000) && (A <= 0x7FFF)) {
+        CartBW(0xB800 + (A - 0x7000), V);
+    }
+}
+
+// Legacy UNLKS7030RamWrite1: B800-BFFF RAM, C000-CBFF -> CartBW(CC00+),
+// CC00-D7FF RAM.
+void F21KsRamWrite1(uint32_t A, uint8_t V) {
+    if ((A >= 0xB800) && (A <= 0xBFFF)) {
+        const uint32_t idx = 0x0C00 + (A - 0xB800);
+        if (g_f21_wram && idx < g_f21_wram_len) g_f21_wram[idx] = V;
+    } else if ((A >= 0xC000) && (A <= 0xCBFF)) {
+        CartBW(0xCC00 + (A - 0xC000), V);
+    } else if ((A >= 0xCC00) && (A <= 0xD7FF)) {
+        const uint32_t idx = 0x1400 + (A - 0xCC00);
+        if (g_f21_wram && idx < g_f21_wram_len) g_f21_wram[idx] = V;
+    }
+}
+
+// Legacy UNLKS7030RamRead0.
+uint8_t F21KsRamRead0(uint32_t A) {
+    if ((A >= 0x6000) && (A <= 0x6BFF)) {
+        const uint32_t idx = A - 0x6000;
+        return (g_f21_wram && idx < g_f21_wram_len) ? g_f21_wram[idx] : 0;
+    }
+    if ((A >= 0x6C00) && (A <= 0x6FFF)) {
+        return CartBR(0xC800 + (A - 0x6C00));
+    }
+    if ((A >= 0x7000) && (A <= 0x7FFF)) {
+        return CartBR(0xB800 + (A - 0x7000));
+    }
+    return 0;
+}
+
+// Legacy UNLKS7030RamRead1.
+uint8_t F21KsRamRead1(uint32_t A) {
+    if ((A >= 0xB800) && (A <= 0xBFFF)) {
+        const uint32_t idx = 0x0C00 + (A - 0xB800);
+        return (g_f21_wram && idx < g_f21_wram_len) ? g_f21_wram[idx] : 0;
+    }
+    if ((A >= 0xC000) && (A <= 0xCBFF)) {
+        return CartBR(0xCC00 + (A - 0xC000));
+    }
+    if ((A >= 0xCC00) && (A <= 0xD7FF)) {
+        const uint32_t idx = 0x1400 + (A - 0xCC00);
+        return (g_f21_wram && idx < g_f21_wram_len) ? g_f21_wram[idx] : 0;
+    }
+    return 0;
+}
+
+void forward_write_f21(uint32_t A, uint8_t V, uint8_t handler_id) {
+    if (!g_state_f21.ctx) {
+        FCEU_PrintError("mapper p3c f21 rust: write without a context (handler %u)",
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    const int rc = fceux11_mapper_write(g_state_f21.ctx, A, V, 0, &g_plan_f21);
+    if (rc != 0) {
+        FCEU_PrintError("mapper p3c f21 rust: write failed (%d, handler %u)", rc,
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_plan_f21.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_plan_f21, make_env_f21());
+}
+
+void F21M103Write0(uint32_t A, uint8_t V) {
+    forward_write_f21(A, V, FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0);
+}
+
+void F21M103Write1(uint32_t A, uint8_t V) {
+    forward_write_f21(A, V, FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1);
+}
+
+void F21M103Write2(uint32_t A, uint8_t V) {
+    forward_write_f21(A, V, FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2);
+}
+
+void F21KsWrite0(uint32_t A, uint8_t V) {
+    forward_write_f21(A, V, FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0);
+}
+
+void F21KsWrite1(uint32_t A, uint8_t V) {
+    forward_write_f21(A, V, FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1);
+}
+
 }  // namespace
 
 void fceu11::F19RustInit(CartInfo* info, uint32_t board) {
@@ -222,14 +382,26 @@ void fceu11::F20RustInit(CartInfo* info, uint32_t board) {
     }
 
     // Ex-state cells in legacy registration order: 77 CRAM(6144), LATC(1);
-    // 610 CROM(8192), REGS(2), BANK(1).  All buffers are zero-initialised by
-    // the Rust StateCells owner (the probe-captured legacy buffers were zero).
+    // 610 CROM(8192), REGS(2), BANK(1).
     mapper_bridge::register_cells(init);
 
-    // Resolve the 610 BANK cell for the ghost read thunk.
+    // Legacy Mapper77_Init / BMCGhostbusters63in1_Init allocate the chip
+    // buffer with FCEU_gmalloc_unique, which fills it through
+    // FCEU_MemoryRand(ptr, size, true).  Replay that fill on the Rust cell so
+    // every RAMInitOption matches legacy (F47 precedent); the default option
+    // (0) fills zero, which is also the Rust cell's initial state.
     for (uint32_t i = 0; i < init.cell_count; ++i) {
-        if (init.cells && init.cells[i].tag && init.cells[i].ptr &&
-            std::strcmp(init.cells[i].tag, "BANK") == 0) {
+        if (!init.cells || !init.cells[i].tag || !init.cells[i].ptr) {
+            continue;
+        }
+        const bool is_chip = (board == 610u)
+            ? (std::strcmp(init.cells[i].tag, "CROM") == 0)
+            : (std::strcmp(init.cells[i].tag, "CRAM") == 0);
+        if (is_chip) {
+            FCEU_MemoryRand(init.cells[i].ptr, init.cells[i].len, true);
+        }
+        // Resolve the 610 BANK cell for the ghost read thunk.
+        if (std::strcmp(init.cells[i].tag, "BANK") == 0) {
             g_f20_bank = init.cells[i].ptr;
         }
     }
@@ -272,4 +444,69 @@ void fceu11::F20RustStateRestore(int version) {
     (void)version;
     mapper_bridge::apply_resync(g_state_f20, "mapper p3c f20 rust",
                                 make_env_f20());
+}
+
+void fceu11::F21RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_state_f21);
+    g_f21_wram = nullptr;
+    g_f21_wram_len = 0;
+
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_state_f21, spec, "mapper p3c f21 rust",
+                                       &init)) {
+        return;
+    }
+
+    // Ex-state cells in legacy registration order: 103 WRAM(16384), REG0,
+    // REG1, REG2; 611 WRAM(8192), REG0, REG1.
+    mapper_bridge::register_cells(init);
+
+    for (uint32_t i = 0; i < init.cell_count; ++i) {
+        if (init.cells && init.cells[i].tag && init.cells[i].ptr &&
+            std::strcmp(init.cells[i].tag, "WRAM") == 0) {
+            g_f21_wram = init.cells[i].ptr;
+            g_f21_wram_len = init.cells[i].len;
+        }
+    }
+
+    // Legacy 103 / KS7030 allocate WRAM with FCEU_gmalloc_unique, which fills
+    // it through FCEU_MemoryRand(ptr, size, true).  Replay the fill on the
+    // Rust WRAM cell so every RAMInitOption matches legacy (F47 precedent);
+    // the default option (0) fills zero, also the Rust cell's initial value.
+    if (g_f21_wram && g_f21_wram_len) {
+        FCEU_MemoryRand(g_f21_wram, g_f21_wram_len, true);
+    }
+
+    // Legacy 103 Init calls SetupCartPRGMapping(0x10, WRAM, 16384, 1); the Rust
+    // board emits op 22 in begin().  UNIF KS7030 has no Init-phase mapping.
+    if (!mapper_bridge::apply_begin(g_state_f21, "mapper p3c f21 rust",
+                                    make_env_f21())) {
+        return;
+    }
+
+    if (info) {
+        info->Power = F21RustPower;
+        info->Close = F21RustClose;
+        // No Reset: legacy 103.cpp / ks7030.cpp set none.
+    }
+    GameStateRestore = F21RustStateRestore;
+}
+
+void fceu11::F21RustPower(void) {
+    mapper_bridge::apply_power(g_state_f21, "mapper p3c f21 rust", make_env_f21());
+}
+
+void fceu11::F21RustClose(void) {
+    // Deliberately a no-op (same parity decision as F19RustClose): the loader
+    // overwrites info->Close when a cart object is installed and the Rust
+    // context owns the WRAM cell, released at the next F21RustInit.
+}
+
+void fceu11::F21RustStateRestore(int version) {
+    (void)version;
+    mapper_bridge::apply_resync(g_state_f21, "mapper p3c f21 rust",
+                                make_env_f21());
 }

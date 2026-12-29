@@ -17,6 +17,7 @@ use crate::boards::f05::F05;
 use crate::boards::f15::F15;
 use crate::boards::f19::F19;
 use crate::boards::f20::F20;
+use crate::boards::f21::F21;
 use crate::boards::f40::F40;
 use crate::boards::f41::F41;
 use crate::boards::f47::F47;
@@ -871,6 +872,56 @@ impl MapperBoard for F20 {
     }
 }
 
+impl MapperBoard for F21 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F21::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F21::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F21::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F21::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F21::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F21::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F21::state_cells_mut(self))
+    }
+}
+
 impl MapperBoard for F40 {
     fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
         F40::power_into(self, plan)
@@ -1074,6 +1125,11 @@ fn create_f20(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F20::new(*spec)?))
 }
 
+/// P3 batch 2 worker C (origF21): iNES 103 and UNIF KS7030 (board code 611).
+fn create_f21(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F21::new(*spec)?))
+}
+
 /// P3 batch 2 pilot (origF40): mapper 222 is a single-board family.
 fn create_f40(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F40::new(*spec)?))
@@ -1161,6 +1217,11 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::f20::owns_board,
         create: create_f20,
     },
+    Family {
+        name: "f21",
+        owns: crate::boards::f21::owns_board,
+        create: create_f21,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -1206,7 +1267,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f19", "f20"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f19", "f20", "f21"]
         );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
@@ -1287,6 +1348,13 @@ mod tests {
         assert!(!(FAMILIES[14].owns)(0));
         assert!(!(FAMILIES[14].owns)(78));
         assert!(!(FAMILIES[14].owns)(609));
+        // P3 batch 2 worker C (origF21): iNES 103 + UNIF KS7030 (611).
+        for b in [103u32, 611] {
+            assert!((FAMILIES[15].owns)(b), "F21 must own board {b}");
+        }
+        assert!(!(FAMILIES[15].owns)(0));
+        assert!(!(FAMILIES[15].owns)(102));
+        assert!(!(FAMILIES[15].owns)(610));
     }
 
     #[test]
@@ -1344,6 +1412,13 @@ mod tests {
             assert_eq!(f20.state_len(), 16);
             let mut f20 = f20;
             assert!(f20.cells_mut().is_some());
+        }
+        for b in [103u32, 611] {
+            let f21 = create_board(&spec(b)).unwrap();
+            assert_eq!(f21.state_len(), crate::boards::f21::STATE_LEN, "board {b}");
+            assert_eq!(f21.state_len(), 16);
+            let mut f21 = f21;
+            assert!(f21.cells_mut().is_some());
         }
     }
 

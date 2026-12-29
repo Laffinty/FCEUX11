@@ -1146,6 +1146,237 @@ void abi_check_f20() {
     }
 }
 
+// P3 batch 2 worker C (origF21): iNES 103 + UNIF KS7030 (board 611).
+void abi_check_f21() {
+    printf("\n--- direct ABI: origF21 (103 / UNIF KS7030) ---\n");
+    Plan plan;
+
+    // ---- iNES 103: WRAM(16384) + REG0/REG1/REG2, begin op 22, power sets 10
+    // Sync ops then the seven legacy windows (17 ops total).
+    {
+        MapperSpec s;
+        std::memset(&s, 0, sizeof(s));
+        s.board = 103;
+        s.mapper_number = 103;
+        s.prg_banks_16k = 8;
+        s.chr_banks_8k = 8;
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F21/103: create rc");
+        check(init.ctx != nullptr, "F21/103: ctx non-null");
+        check(init.cell_count == 4, "F21/103: four ex-state cells");
+        if (init.cell_count == 4 && init.cells) {
+            const char* tags[4] = {"WRAM", "REG0", "REG1", "REG2"};
+            const uint32_t lens[4] = {16384, 1, 1, 1};
+            for (int i = 0; i < 4; ++i) {
+                check(init.cells[i].tag &&
+                          std::strcmp(init.cells[i].tag, tags[i]) == 0,
+                      std::string("F21/103: cell tag ") + tags[i]);
+                check(init.cells[i].len == lens[i],
+                      std::string("F21/103: cell len ") + tags[i]);
+            }
+        }
+        check(fceux11_mapper_begin(init.ctx, &plan) == 0, "F21/103: begin rc");
+        check(plan.len == 1, "F21/103: begin plan has 1 op");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING, 0x10, 1,
+                 16384u | 0x80000000u,
+                 "F21/103: begin SetupPrgMapping(0x10, WRAM, 16384, ram)");
+
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F21/103: power rc");
+        check(plan.len == 17, "F21/103: power plan has 17 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F21/103: Sync setchr8(0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0xC,
+                 "F21/103: Sync setprg8(0x8000, 0xC)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xF,
+                 "F21/103: Sync setprg8(0xE000, 0xF)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG8R, 0x10, 0x6000, 0,
+                 "F21/103: Sync else setprg8r(0x10, 0x6000, 0)");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0xD,
+                 "F21/103: Sync else setprg8(0xA000, 0xD)");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB000, 27,
+                 "F21/103: Sync else setprg4r(0, 0xB000, 27)");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xD000, 29,
+                 "F21/103: Sync else setprg4r(0, 0xD000, 29)");
+        check_op(plan, 7, FCEUX11_MAPPER_OP_SETPRG4R, 0x10, 0xB800, 2,
+                 "F21/103: Sync else setprg4r(0x10, 0xB800, 2)");
+        check_op(plan, 8, FCEUX11_MAPPER_OP_SETPRG4R, 0x10, 0xC800, 3,
+                 "F21/103: Sync else setprg4r(0x10, 0xC800, 3)");
+        check_op(plan, 9, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F21/103: Sync setmirror(reg1 ^ 1 = 1)");
+        check_op(plan, 10, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_CART_BR, 0x6000, 0x7FFF,
+                 "F21/103: power install CartBR read 6000-7FFF");
+        check_op(plan, 11, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE0, 0x6000, 0x7FFF,
+                 "F21/103: power install RAM write 214 at 6000-7FFF");
+        check_op(plan, 12, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+                 "F21/103: power install CartBR read 8000-FFFF");
+        check_op(plan, 13, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_M103_RAM_WRITE1, 0xB800, 0xD7FF,
+                 "F21/103: power install RAM write 215 at B800-D7FF");
+        check_op(plan, 14, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE0, 0x8000, 0x8FFF,
+                 "F21/103: power install reg0 write 216 at 8000-8FFF");
+        check_op(plan, 15, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE1, 0xE000, 0xEFFF,
+                 "F21/103: power install reg1 write 217 at E000-EFFF");
+        check_op(plan, 16, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_M103_WRITE2, 0xF000, 0xFFFF,
+                 "F21/103: power install reg2 write 218 at F000-FFFF");
+        check(cell_ptr(init, 1) && *cell_ptr(init, 1) == 0 &&
+                  cell_ptr(init, 2) && *cell_ptr(init, 2) == 0 &&
+                  cell_ptr(init, 3) && *cell_ptr(init, 3) == 0,
+              "F21/103: REG0/1/2 = 0 after power");
+
+        // $8000-$8FFF: reg0 = V & 0xf, else branch (reg2 still 0).
+        check(fceux11_mapper_write(init.ctx, 0x8005, 0x0F, 0, &plan) == 0,
+              "F21/103: write $8005 0x0F rc");
+        check(plan.len == 10, "F21/103: reg0 write emits 10 Sync ops");
+        check_op(plan, 9, FCEUX11_MAPPER_OP_SETMIRROR, 0, 1, 0,
+                 "F21/103: reg0 write keeps setmirror(1)");
+        check(cell_ptr(init, 1) && *cell_ptr(init, 1) == 0x0F,
+              "F21/103: REG0 = 0x0F");
+
+        // $E000-$EFFF: reg1 = (V >> 3) & 1 -> 0x08 gives 1 -> setmirror(0).
+        check(fceux11_mapper_write(init.ctx, 0xE008, 0x08, 0, &plan) == 0,
+              "F21/103: write $E008 0x08 rc");
+        check(plan.len == 10, "F21/103: reg1 write emits 10 Sync ops");
+        check_op(plan, 9, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F21/103: reg1 = 1 -> setmirror(0)");
+        check(cell_ptr(init, 2) && *cell_ptr(init, 2) == 1,
+              "F21/103: REG1 = 1");
+
+        // $F000-$FFFF: reg2 = V; 0x10 selects the reg2 & 0x10 branch.
+        check(fceux11_mapper_write(init.ctx, 0xF005, 0x10, 0, &plan) == 0,
+              "F21/103: write $F005 0x10 rc");
+        check(plan.len == 7, "F21/103: reg2 & 0x10 branch emits 7 Sync ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F21/103: branch setchr8(0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x8000, 0xC,
+                 "F21/103: branch setprg8(0x8000, 0xC)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xE000, 0xF,
+                 "F21/103: branch setprg8(0xE000, 0xF)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0x0F,
+                 "F21/103: branch setprg8(0x6000, reg0=0x0F)");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xA000, 0xD,
+                 "F21/103: branch setprg8(0xA000, 0xD)");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_SETPRG8, 0, 0xC000, 0xE,
+                 "F21/103: branch setprg8(0xC000, 0xE)");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_SETMIRROR, 0, 0, 0,
+                 "F21/103: branch setmirror(0)");
+        check(cell_ptr(init, 3) && *cell_ptr(init, 3) == 0x10,
+              "F21/103: REG2 = 0x10");
+
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 7,
+              "F21/103: resync plan = 7 ops (branch state)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG8, 0, 0x6000, 0x0F,
+                 "F21/103: resync replays branch from live regs");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F21/103: reset plan is empty (no legacy Reset)");
+        check(snap_mapper(init, "F21/103") == 103u,
+              "F21/103: snapshot mapper_number = 103");
+        fceux11_mapper_close(init.ctx);
+    }
+
+    // ---- UNIF KS7030 (board 611): WRAM(8192) + REG0/REG1, empty begin,
+    // power sets reg0 = reg1 = 0xFF and installs the seven windows.
+    {
+        MapperSpec s;
+        std::memset(&s, 0, sizeof(s));
+        s.board = 611;
+        s.mapper_number = 0;
+        s.prg_banks_16k = 8;
+        s.chr_banks_8k = 8;
+        MapperInit init;
+        std::memset(&init, 0, sizeof(init));
+        check(fceux11_mapper_create(&s, &init) == 0, "F21/611: create rc");
+        check(init.ctx != nullptr, "F21/611: ctx non-null");
+        check(init.cell_count == 3, "F21/611: three ex-state cells");
+        if (init.cell_count == 3 && init.cells) {
+            const char* tags[3] = {"WRAM", "REG0", "REG1"};
+            const uint32_t lens[3] = {8192, 1, 1};
+            for (int i = 0; i < 3; ++i) {
+                check(init.cells[i].tag &&
+                          std::strcmp(init.cells[i].tag, tags[i]) == 0,
+                      std::string("F21/611: cell tag ") + tags[i]);
+                check(init.cells[i].len == lens[i],
+                      std::string("F21/611: cell len ") + tags[i]);
+            }
+        }
+        check(fceux11_mapper_begin(init.ctx, &plan) == 0 && plan.len == 0,
+              "F21/611: begin plan is empty (no Init mapping)");
+
+        check(fceux11_mapper_power(init.ctx, &plan) == 0, "F21/611: power rc");
+        check(plan.len == 11, "F21/611: power plan has 11 ops");
+        check_op(plan, 0, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+                 "F21/611: Sync setchr8(0)");
+        check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG32, 0, 0x8000, 0xFFFFFFFFu,
+                 "F21/611: Sync setprg32(0x8000, ~0)");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB800, 0xFF,
+                 "F21/611: Sync setprg4r(0, 0xB800, reg0=0xFF)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xC800, 8 + 0xFF,
+                 "F21/611: Sync setprg4r(0, 0xC800, 8 + reg1)");
+        check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ0, 0x6000, 0x7FFF,
+                 "F21/611: power install RAM read 223 at 6000-7FFF");
+        check_op(plan, 5, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE0, 0x6000, 0x7FFF,
+                 "F21/611: power install RAM write 219 at 6000-7FFF");
+        check_op(plan, 6, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+                 "F21/611: power install CartBR read 8000-FFFF");
+        check_op(plan, 7, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE0, 0x8000, 0x8FFF,
+                 "F21/611: power install reg0 write 221 at 8000-8FFF");
+        check_op(plan, 8, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1, 0x9000, 0x9FFF,
+                 "F21/611: power install reg1 write 222 at 9000-9FFF");
+        check_op(plan, 9, FCEUX11_MAPPER_OP_INSTALL_READ,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1, 0xB800, 0xD7FF,
+                 "F21/611: power install RAM read 224 at B800-D7FF");
+        check_op(plan, 10, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+                 FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_WRITE1, 0xB800, 0xD7FF,
+                 "F21/611: power install RAM write 220 at B800-D7FF");
+        check(cell_ptr(init, 1) && *cell_ptr(init, 1) == 0xFF &&
+                  cell_ptr(init, 2) && *cell_ptr(init, 2) == 0xFF,
+              "F21/611: REG0 = REG1 = 0xFF after power");
+
+        // $8000-$8FFF: reg0 = A & 7; $8005 -> 5.
+        check(fceux11_mapper_write(init.ctx, 0x8005, 0x00, 0, &plan) == 0,
+              "F21/611: write $8005 rc");
+        check(plan.len == 4, "F21/611: reg0 write emits 4 Sync ops");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB800, 5,
+                 "F21/611: reg0 = A & 7 = 5 -> setprg4r(0xB800, 5)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xC800, 8 + 0xFF,
+                 "F21/611: reg1 unchanged -> setprg4r(0xC800, 8+0xFF)");
+        check(cell_ptr(init, 1) && *cell_ptr(init, 1) == 5,
+              "F21/611: REG0 = 5");
+
+        // $9000-$9FFF: reg1 = A & 15; $900F -> 15.
+        check(fceux11_mapper_write(init.ctx, 0x900F, 0x00, 0, &plan) == 0,
+              "F21/611: write $900F rc");
+        check(plan.len == 4, "F21/611: reg1 write emits 4 Sync ops");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xC800, 8 + 15,
+                 "F21/611: reg1 = A & 15 = 15 -> setprg4r(0xC800, 23)");
+        check(cell_ptr(init, 2) && *cell_ptr(init, 2) == 15,
+              "F21/611: REG1 = 15");
+
+        check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 4,
+              "F21/611: resync plan = 4 Sync ops");
+        check_op(plan, 2, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xB800, 5,
+                 "F21/611: resync setprg4r(0xB800, 5)");
+        check_op(plan, 3, FCEUX11_MAPPER_OP_SETPRG4R, 0, 0xC800, 23,
+                 "F21/611: resync setprg4r(0xC800, 23)");
+        check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+              "F21/611: reset plan is empty (no legacy Reset)");
+        check(snap_mapper(init, "F21/611") == 0u,
+              "F21/611: snapshot mapper_number = 0 (UNIF)");
+        fceux11_mapper_close(init.ctx);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1168,6 +1399,7 @@ int main(int argc, char** argv) {
 
     abi_check_f19();
     abi_check_f20();
+    abi_check_f21();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);
