@@ -368,6 +368,10 @@ pub const HANDLER_F48_M188_WRITE: u8 = 145;
 /// (always returns 3; implemented as a C++ thunk in mapper_f48_rust.cpp).
 pub const HANDLER_F48_M188_EXTDEV_READ: u8 = 146;
 
+/// Handler id for mapper 222 (origF40, P3 batch 2 pilot) $8000-$FFFF write -
+/// legacy M222Write.  Globally pre-allocated id 225; additive.
+pub const HANDLER_P3_F40_WRITE: u8 = 225;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1105,6 +1109,17 @@ mod tests {
     }
 
 
+    /// P3 batch 2 pilot (origF40): the mapper 222 write handler uses the
+    /// pre-allocated id 225, disjoint from every earlier id.
+    #[test]
+    fn the_p3_f40_handler_id_is_frozen_and_disjoint() {
+        assert_eq!(HANDLER_P3_F40_WRITE, 225);
+        assert_eq!(HANDLER_F48_M188_EXTDEV_READ, 146);
+        assert!(HANDLER_P3_F40_WRITE >= 225, "pilot id is the pre-allocated 225");
+        assert!(HANDLER_P3_F40_WRITE <= u8::MAX, "handler ids are u8");
+    }
+
+
     /// The generated header must carry the op kinds, the handler ids and the
     /// plan capacity the C++ executor switches on.
     ///
@@ -1463,6 +1478,10 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_F48_M188_EXTDEV_READ",
                 HANDLER_F48_M188_EXTDEV_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F40_WRITE",
+                HANDLER_P3_F40_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

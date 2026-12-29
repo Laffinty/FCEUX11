@@ -204,6 +204,7 @@ mod tests {
                 "src/mapper_f01_rust.cpp".to_string(),
                 "src/mapper_f05_rust.cpp".to_string(),
                 "src/mapper_f15_rust.cpp".to_string(),
+                "src/mapper_f40_rust.cpp".to_string(),
                 "src/mapper_f47_rust.cpp".to_string(),
                 "src/mapper_f48_rust.cpp".to_string(),
                 "src/mapper_latch_rust.cpp".to_string(),
@@ -708,6 +709,7 @@ mod tests {
             "src/mapper_f15_rust.cpp",
             "src/mapper_vrc6_rust.cpp",
             "src/mapper_f01_rust.cpp",
+            "src/mapper_f40_rust.cpp",
             "src/mapper_f47_rust.cpp",
             "src/mapper_f48_rust.cpp",
         ] {
@@ -1106,5 +1108,57 @@ mod tests {
             bridge.contains("return 3;"),
             "the ExtDev read thunk must return 3"
         );
+    }
+
+    /// P3 batch 2 pilot (origF40): mapper 222 is Rust-backed.
+    ///
+    /// 222.cpp must be a trampoline only: Mapper222_Init forwards to
+    /// F40RustInit(info, 222) and the legacy statics/handlers (IRQCount,
+    /// IRQa, prg_reg, chr_reg, mirr, StateRegs, M222IRQ, M222Write, Sync,
+    /// M222Power, StateRestore, AddExState) are gone.  The bridge must keep
+    /// the scanline predicate hand-off, the handler id 225 write thunk, the
+    /// HBlank hook and the five-cell registration.
+    #[test]
+    fn mapper222_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/222.cpp"));
+        let init = legacy
+            .find("void Mapper222_Init(CartInfo *info)")
+            .expect("Mapper222_Init must still exist in 222.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F40RustInit(info, 222)"),
+            "Mapper222_Init must be an F40RustInit(info, 222) trampoline: {body}"
+        );
+        for forbidden in [
+            "M222Write", "M222IRQ", "M222Power", "StateRestore", "StateRegs",
+            "AddExState", "GameStateRestore", "GameHBIRQHook", "info->Power",
+            "Sync", "IRQCount", "IRQa", "prg_reg", "chr_reg", "mirr",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "222.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_f40_rust.cpp");
+        for needle in [
+            "F40RustInit",
+            "F40RustPower",
+            "F40RustStateRestore",
+            "FCEUX11_MAPPER_HANDLER_P3_F40_WRITE",
+            "FCEUX11_MAPPER_EVENT_HBLANK",
+            "scanline_ref() < 240",
+            "install_hb",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_f40_rust.cpp must contain `{needle}`"
+            );
+        }
     }
 }
