@@ -425,6 +425,12 @@ pub const HANDLER_P3_F21_KS7030_RAM_READ1: u8 = 224;
 /// `$CE80-$CEFF` and `$FE80-$FEFF`, otherwise CartBR).
 pub const HANDLER_P3_F43_READ: u8 = 227;
 
+// origF44 (P3 batch 2 worker C): UNIF DREAMTECH01 (board code 613).
+// Pre-allocated id 228; additive.
+/// UNIF DREAMTECH01 `$5020` write handler (legacy DREAMWrite: latche = V & 7,
+/// then Sync()).
+pub const HANDLER_P3_F44_WRITE: u8 = 228;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1198,6 +1204,7 @@ mod tests {
         assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ0, 223);
         assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ1, 224);
         assert_eq!(HANDLER_P3_F43_READ, 227);
+        assert_eq!(HANDLER_P3_F44_WRITE, 228);
         let ids = [
             HANDLER_P3_F19_WRITE,
             HANDLER_P3_F20_M77_WRITE,
@@ -1215,6 +1222,7 @@ mod tests {
             HANDLER_P3_F21_KS7030_RAM_READ0,
             HANDLER_P3_F21_KS7030_RAM_READ1,
             HANDLER_P3_F43_READ,
+            HANDLER_P3_F44_WRITE,
         ];
         let mut seen = std::collections::HashSet::new();
         for id in ids {
@@ -1655,6 +1663,10 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F43_READ",
                 HANDLER_P3_F43_READ as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F44_WRITE",
+                HANDLER_P3_F44_WRITE as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),

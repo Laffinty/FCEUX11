@@ -1427,6 +1427,79 @@ void abi_check_f43() {
     fceux11_mapper_close(init.ctx);
 }
 
+// P3 batch 2 worker C (origF44): UNIF DREAMTECH01 (board 613).
+void abi_check_f44() {
+    printf("\n--- direct ABI: origF44 (UNIF DREAMTECH01) ---\n");
+    Plan plan;
+
+    MapperSpec s;
+    std::memset(&s, 0, sizeof(s));
+    s.board = 613;
+    s.mapper_number = 0;
+    s.prg_banks_16k = 8;
+    s.chr_banks_8k = 8;
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    check(fceux11_mapper_create(&s, &init) == 0, "F44/613: create rc");
+    check(init.ctx != nullptr, "F44/613: ctx non-null");
+    check(init.cell_count == 1, "F44/613: one ex-state cell");
+    if (init.cell_count == 1 && init.cells) {
+        check(init.cells[0].tag && std::strcmp(init.cells[0].tag, "LATC") == 0,
+              "F44/613: cell tag LATC");
+        check(init.cells[0].len == 1, "F44/613: cell len LATC = 1");
+    }
+    check(fceux11_mapper_begin(init.ctx, &plan) == 0 && plan.len == 0,
+          "F44/613: begin plan is empty (no Init mapping)");
+
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, "F44/613: power rc");
+    check(plan.len == 5, "F44/613: power plan has 5 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+             "F44/613: Sync setprg16(0x8000, latche=0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 8,
+             "F44/613: Sync setprg16(0xC000, 8)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR8, 0, 0, 0,
+             "F44/613: setchr8(0)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_CART_BR, 0x8000, 0xFFFF,
+             "F44/613: install CartBR read 8000-FFFF");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_INSTALL_WRITE,
+             FCEUX11_MAPPER_HANDLER_P3_F44_WRITE, 0x5020, 0x5020,
+             "F44/613: install write 228 at 5020");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 0,
+          "F44/613: LATC = 0 after power");
+
+    check(fceux11_mapper_write(init.ctx, 0x5020, 0x05, 0, &plan) == 0,
+          "F44/613: write $5020 0x05 rc");
+    check(plan.len == 2, "F44/613: $5020 write emits 2 Sync ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 5,
+             "F44/613: setprg16(0x8000, 5)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 8,
+             "F44/613: setprg16(0xC000, 8)");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 5,
+          "F44/613: LATC = 5");
+
+    check(fceux11_mapper_write(init.ctx, 0x5021, 0x01, 0, &plan) == 0 &&
+              plan.len == 0,
+          "F44/613: $5021 write is outside the single-address window");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 5,
+          "F44/613: LATC unchanged at 5");
+
+    check(fceux11_mapper_write(init.ctx, 0x5020, 0xFF, 0, &plan) == 0,
+          "F44/613: write $5020 0xFF rc");
+    check(cell_ptr(init, 0) && *cell_ptr(init, 0) == 7,
+          "F44/613: LATC = V & 7 = 7");
+
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 2,
+          "F44/613: resync plan = 2 Sync ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 7,
+             "F44/613: resync setprg16(0x8000, 7)");
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+          "F44/613: reset plan is empty (no legacy Reset)");
+    check(snap_mapper(init, "F44/613") == 0u,
+          "F44/613: snapshot mapper_number = 0 (UNIF)");
+    fceux11_mapper_close(init.ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1451,6 +1524,7 @@ int main(int argc, char** argv) {
     abi_check_f20();
     abi_check_f21();
     abi_check_f43();
+    abi_check_f44();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);

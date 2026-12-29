@@ -58,6 +58,11 @@ void F21RustStateRestore(int version);
 void F43RustInit(CartInfo* info, uint32_t board);
 void F43RustPower(void);
 
+/// origF44: UNIF DREAMTECH01 (src/boards/dream.cpp, board code 613).
+void F44RustInit(CartInfo* info, uint32_t board);
+void F44RustPower(void);
+void F44RustStateRestore(int version);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3C_RUST_H

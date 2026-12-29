@@ -1542,4 +1542,53 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker C (origF44): UNIF DREAMTECH01 (board code 613) is
+    /// Rust-backed.  dream.cpp must be a trampoline only (DreamTech01_Init
+    /// forwards to F44RustInit(info, 613)); the legacy latch, Sync, write
+    /// handler and Restore hook are gone.  The bridge keeps the single write
+    /// thunk (handler 228), the cell registration and the phase thunks.
+    #[test]
+    fn dreamtech01_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/dream.cpp"));
+        let needle = "void DreamTech01_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("DreamTech01_Init must still exist in dream.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F44RustInit(info, 613)"),
+            "DreamTech01_Init must be an F44RustInit(info, 613) trampoline: {body}"
+        );
+        for forbidden in [
+            "latche", "Sync", "DREAMWrite", "DREAMPower", "Restore",
+            "setprg16", "setchr8", "SetReadHandler", "SetWriteHandler",
+            "AddExState", "GameStateRestore", "info->Power", "FCEU_gmalloc",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "dream.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F44RustInit",
+            "F44RustPower",
+            "F44RustStateRestore",
+            "F44Write",
+            "FCEUX11_MAPPER_HANDLER_P3_F44_WRITE",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }

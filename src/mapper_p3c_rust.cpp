@@ -341,6 +341,47 @@ uint8_t F43WeakRead(uint32_t A) {
     return CartBR(A);
 }
 
+// ---------------------------------------------------------------------------
+// origF44 (UNIF DREAMTECH01 board 613)
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_state_f44;
+Plan g_plan_f44{};
+
+void F44Write(uint32_t A, uint8_t V);
+
+const fceu11::mapper_exec::WriteHandlerEntry kF44Writes[] = {
+    {FCEUX11_MAPPER_HANDLER_P3_F44_WRITE, F44Write},
+};
+
+fceu11::mapper_exec::Env make_env_f44() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_state_f44, "mapper p3c f44 rust", nullptr, 0, kF44Writes,
+        sizeof(kF44Writes) / sizeof(kF44Writes[0]));
+}
+
+void forward_write_f44(uint32_t A, uint8_t V, uint8_t handler_id) {
+    if (!g_state_f44.ctx) {
+        FCEU_PrintError("mapper p3c f44 rust: write without a context (handler %u)",
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    const int rc = fceux11_mapper_write(g_state_f44.ctx, A, V, 0, &g_plan_f44);
+    if (rc != 0) {
+        FCEU_PrintError("mapper p3c f44 rust: write failed (%d, handler %u)", rc,
+                        static_cast<unsigned>(handler_id));
+        fceu11::mapper_exec::set_init_failed();
+        return;
+    }
+    if (g_plan_f44.len == 0) return;
+    fceu11::mapper_exec::apply_plan(g_plan_f44, make_env_f44());
+}
+
+void F44Write(uint32_t A, uint8_t V) {
+    forward_write_f44(A, V, FCEUX11_MAPPER_HANDLER_P3_F44_WRITE);
+}
+
 }  // namespace
 
 void fceu11::F19RustInit(CartInfo* info, uint32_t board) {
@@ -573,4 +614,42 @@ void fceu11::F43RustInit(CartInfo* info, uint32_t board) {
 
 void fceu11::F43RustPower(void) {
     mapper_bridge::apply_power(g_state_f43, "mapper p3c f43 rust", make_env_f43());
+}
+
+void fceu11::F44RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_state_f44);
+
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_state_f44, spec, "mapper p3c f44 rust",
+                                       &init)) {
+        return;
+    }
+
+    // Ex-state cell: LATC(1), registered in legacy order.
+    mapper_bridge::register_cells(init);
+
+    // Legacy DreamTech01_Init has no Init-phase mapping; begin is empty.
+    if (!mapper_bridge::apply_begin(g_state_f44, "mapper p3c f44 rust",
+                                    make_env_f44())) {
+        return;
+    }
+
+    if (info) {
+        info->Power = F44RustPower;
+        // No Reset / Close: legacy DreamTech01_Init sets neither.
+    }
+    GameStateRestore = F44RustStateRestore;
+}
+
+void fceu11::F44RustPower(void) {
+    mapper_bridge::apply_power(g_state_f44, "mapper p3c f44 rust", make_env_f44());
+}
+
+void fceu11::F44RustStateRestore(int version) {
+    (void)version;
+    mapper_bridge::apply_resync(g_state_f44, "mapper p3c f44 rust",
+                                make_env_f44());
 }
