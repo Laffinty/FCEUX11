@@ -16,7 +16,7 @@
  */
 // mapper_rust_exec.cpp — the single plan executor (see the header for why).
 //
-// The op table this file implements is `plan.rs`'s: 26 kinds, numbered 1..26,
+// The op table this file implements is `plan.rs`'s: 27 kinds, numbered 1..27,
 // frozen.  Kinds 9 and 10 used to be refused ("c/d or a memory pointer are
 // not representable"); P1-4 packs the four mirror pages into `a` and names a
 // memory buffer by source id + offset, so both are applied now, together with
@@ -82,6 +82,9 @@ static_assert(FCEUX11_MAPPER_OP_SETPRG32R == 25,
 // P3 batch 2 prep: chip-selectable 2 KiB CHR mapping (mapper 77).
 static_assert(FCEUX11_MAPPER_OP_SETCHR2R == 26,
               "op kind 26 must stay SETCHR2R");
+// P3 batch 2: chip-selectable 2 KiB PRG mapping (origF04).
+static_assert(FCEUX11_MAPPER_OP_SETPRG2R == 27,
+              "op kind 27 must stay SETPRG2R");
 static_assert(FCEUX11_MAPPER_MEM_WRAM == 0, "memory source 0 must stay WRAM");
 static_assert(FCEUX11_MAPPER_MEM_CELL_BASE == 1,
               "memory source ids 1..=24 must stay the state cells");
@@ -512,6 +515,10 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
         // P3 batch 2 prep: chip-selectable 2 KiB CHR mapping (mapper 77).
         case FCEUX11_MAPPER_OP_SETCHR2R:  // aux = chip, a = addr, b = bank
             setchr2r(static_cast<int>(op.aux), op.a, op.b);
+            return true;
+        // P3 batch 2: chip-selectable 2 KiB PRG mapping (origF04).
+        case FCEUX11_MAPPER_OP_SETPRG2R:  // aux = chip, a = addr, b = bank
+            setprg2r(static_cast<int>(op.aux), op.a, op.b);
             return true;
         case FCEUX11_MAPPER_OP_SETPRG4R:  // aux = chip, a = addr, b = bank
             setprg4r(static_cast<int>(op.aux), op.a, op.b);
