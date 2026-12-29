@@ -1495,4 +1495,51 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 2 worker C (origF43): UNIF RT-01 (board code 612) is
+    /// Rust-backed.  rt-01.cpp must be a trampoline only (UNLRT01_Init
+    /// forwards to F43RustInit(info, 612)); the legacy read handler and Power
+    /// are gone.  The bridge keeps the weak-bits read thunk (handler 227) and
+    /// the power phase thunk.
+    #[test]
+    fn unlrt01_is_rust_backed() {
+        let legacy = strip_cpp_comments(&read_code_lines("src/boards/rt-01.cpp"));
+        let needle = "void UNLRT01_Init(CartInfo *info)";
+        let init = legacy
+            .find(needle)
+            .expect("UNLRT01_Init must still exist in rt-01.cpp");
+        let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+        let body_end = legacy[body_start..]
+            .find("\n}")
+            .map(|i| body_start + i)
+            .unwrap();
+        let body = &legacy[body_start..body_end];
+        assert!(
+            body.contains("F43RustInit(info, 612)"),
+            "UNLRT01_Init must be an F43RustInit(info, 612) trampoline: {body}"
+        );
+        for forbidden in [
+            "UNLRT01Read", "UNLRT01Power", "xoroshiro128plus_next",
+            "SetReadHandler", "setprg16", "setchr2", "info->Power",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "rt-01.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+
+        let bridge = read_code_lines("src/mapper_p3c_rust.cpp");
+        for needle in [
+            "F43RustInit",
+            "F43RustPower",
+            "F43WeakRead",
+            "FCEUX11_MAPPER_HANDLER_P3_F43_READ",
+            "xoroshiro128plus_next",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3c_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
 }

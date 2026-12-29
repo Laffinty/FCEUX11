@@ -40,6 +40,9 @@
 #include "fceu.h"                 // FCEU_MemoryRand
 #include "rust/fceux11_rust.h"    // fceux11_mapper_*
 
+// Legacy rt-01.cpp declares this global (defined in fceu.cpp).
+extern u64 xoroshiro128plus_next();  // deterministic random
+
 namespace {
 
 // ---------------------------------------------------------------------------
@@ -309,6 +312,35 @@ void F21KsWrite1(uint32_t A, uint8_t V) {
     forward_write_f21(A, V, FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_WRITE1);
 }
 
+// ---------------------------------------------------------------------------
+// origF43 (UNIF RT-01 board 612)
+// ---------------------------------------------------------------------------
+
+fceu11::mapper_bridge::BridgeState g_state_f43;
+Plan g_plan_f43{};
+
+uint8_t F43WeakRead(uint32_t A);
+
+const fceu11::mapper_exec::ReadHandlerEntry kF43Reads[] = {
+    {FCEUX11_MAPPER_HANDLER_P3_F43_READ, F43WeakRead},
+};
+
+fceu11::mapper_exec::Env make_env_f43() noexcept {
+    return fceu11::mapper_bridge::make_env(
+        g_state_f43, "mapper p3c f43 rust", kF43Reads,
+        sizeof(kF43Reads) / sizeof(kF43Reads[0]), nullptr, 0);
+}
+
+// Legacy UNLRT01Read: "weak bits" in $CE80-$CEFF and $FE80-$FEFF, CartBR
+// everywhere else.
+uint8_t F43WeakRead(uint32_t A) {
+    if (((A >= 0xCE80) && (A < 0xCF00)) ||
+        ((A >= 0xFE80) && (A < 0xFF00))) {
+        return static_cast<uint8_t>(0xF2 | (xoroshiro128plus_next() & 0x0D));
+    }
+    return CartBR(A);
+}
+
 }  // namespace
 
 void fceu11::F19RustInit(CartInfo* info, uint32_t board) {
@@ -509,4 +541,36 @@ void fceu11::F21RustStateRestore(int version) {
     (void)version;
     mapper_bridge::apply_resync(g_state_f21, "mapper p3c f21 rust",
                                 make_env_f21());
+}
+
+void fceu11::F43RustInit(CartInfo* info, uint32_t board) {
+    mapper_bridge::release(g_state_f43);
+
+    const MapperSpec spec = mapper_bridge::make_spec(board, info);
+
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    if (!mapper_bridge::create_context(g_state_f43, spec, "mapper p3c f43 rust",
+                                       &init)) {
+        return;
+    }
+
+    // No ex-state cells (legacy RT-01 registers none).
+    mapper_bridge::register_cells(init);
+
+    // Legacy UNLRT01_Init has no Init-phase mapping; the Rust begin is empty.
+    if (!mapper_bridge::apply_begin(g_state_f43, "mapper p3c f43 rust",
+                                    make_env_f43())) {
+        return;
+    }
+
+    if (info) {
+        info->Power = F43RustPower;
+        // No Reset / Close / GameStateRestore: legacy UNLRT01_Init sets only
+        // info->Power.
+    }
+}
+
+void fceu11::F43RustPower(void) {
+    mapper_bridge::apply_power(g_state_f43, "mapper p3c f43 rust", make_env_f43());
 }

@@ -1377,6 +1377,56 @@ void abi_check_f21() {
     }
 }
 
+// P3 batch 2 worker C (origF43): UNIF RT-01 (board 612).
+void abi_check_f43() {
+    printf("\n--- direct ABI: origF43 (UNIF RT-01) ---\n");
+    Plan plan;
+
+    MapperSpec s;
+    std::memset(&s, 0, sizeof(s));
+    s.board = 612;
+    s.mapper_number = 0;
+    s.prg_banks_16k = 8;
+    s.chr_banks_8k = 8;
+    MapperInit init;
+    std::memset(&init, 0, sizeof(init));
+    check(fceux11_mapper_create(&s, &init) == 0, "F43/612: create rc");
+    check(init.ctx != nullptr, "F43/612: ctx non-null");
+    check(init.cell_count == 0, "F43/612: no ex-state cells");
+
+    check(fceux11_mapper_begin(init.ctx, &plan) == 0 && plan.len == 0,
+          "F43/612: begin plan is empty (no Init mapping)");
+
+    check(fceux11_mapper_power(init.ctx, &plan) == 0, "F43/612: power rc");
+    check(plan.len == 7, "F43/612: power plan has 7 ops");
+    check_op(plan, 0, FCEUX11_MAPPER_OP_SETPRG16, 0, 0x8000, 0,
+             "F43/612: setprg16(0x8000, 0)");
+    check_op(plan, 1, FCEUX11_MAPPER_OP_SETPRG16, 0, 0xC000, 0,
+             "F43/612: setprg16(0xC000, 0)");
+    check_op(plan, 2, FCEUX11_MAPPER_OP_SETCHR2, 0, 0x0000, 0,
+             "F43/612: setchr2(0x0000, 0)");
+    check_op(plan, 3, FCEUX11_MAPPER_OP_SETCHR2, 0, 0x0800, 0,
+             "F43/612: setchr2(0x0800, 0)");
+    check_op(plan, 4, FCEUX11_MAPPER_OP_SETCHR2, 0, 0x1000, 0,
+             "F43/612: setchr2(0x1000, 0)");
+    check_op(plan, 5, FCEUX11_MAPPER_OP_SETCHR2, 0, 0x1800, 0,
+             "F43/612: setchr2(0x1800, 0)");
+    check_op(plan, 6, FCEUX11_MAPPER_OP_INSTALL_READ,
+             FCEUX11_MAPPER_HANDLER_P3_F43_READ, 0x8000, 0xFFFF,
+             "F43/612: install weak-bits read 227 at 8000-FFFF");
+
+    check(fceux11_mapper_write(init.ctx, 0x8000, 0x12, 0, &plan) == 0 &&
+              plan.len == 0,
+          "F43/612: write plan is empty (no write handlers)");
+    check(fceux11_mapper_reset(init.ctx, &plan) == 0 && plan.len == 0,
+          "F43/612: reset plan is empty (no legacy Reset)");
+    check(fceux11_mapper_resync(init.ctx, &plan) == 0 && plan.len == 0,
+          "F43/612: resync plan is empty (no legacy GameStateRestore)");
+    check(snap_mapper(init, "F43/612") == 0u,
+          "F43/612: snapshot mapper_number = 0 (UNIF)");
+    fceux11_mapper_close(init.ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1400,6 +1450,7 @@ int main(int argc, char** argv) {
     abi_check_f19();
     abi_check_f20();
     abi_check_f21();
+    abi_check_f43();
 
     printf("\n=== Results ===\n");
     printf("Passed: %d\nFailed: %d\n", g_pass, g_fail);

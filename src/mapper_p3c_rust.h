@@ -54,6 +54,10 @@ void F21RustPower(void);
 void F21RustClose(void);
 void F21RustStateRestore(int version);
 
+/// origF43: UNIF RT-01 (src/boards/rt-01.cpp, board code 612).
+void F43RustInit(CartInfo* info, uint32_t board);
+void F43RustPower(void);
+
 }  // namespace fceu11
 
 #endif  // FCEUX11_MAPPER_P3C_RUST_H

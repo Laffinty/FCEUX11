@@ -18,6 +18,7 @@ use crate::boards::f15::F15;
 use crate::boards::f19::F19;
 use crate::boards::f20::F20;
 use crate::boards::f21::F21;
+use crate::boards::f43::F43;
 use crate::boards::f40::F40;
 use crate::boards::f41::F41;
 use crate::boards::f47::F47;
@@ -922,6 +923,56 @@ impl MapperBoard for F21 {
     }
 }
 
+impl MapperBoard for F43 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F43::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        F43::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        F43::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        F43::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        F43::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        F43::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(F43::state_cells_mut(self))
+    }
+}
+
 impl MapperBoard for F40 {
     fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
         F40::power_into(self, plan)
@@ -1130,6 +1181,11 @@ fn create_f21(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F21::new(*spec)?))
 }
 
+/// P3 batch 2 worker C (origF43): UNIF-only RT-01 (board code 612).
+fn create_f43(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(F43::new(*spec)?))
+}
+
 /// P3 batch 2 pilot (origF40): mapper 222 is a single-board family.
 fn create_f40(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F40::new(*spec)?))
@@ -1222,6 +1278,11 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::f21::owns_board,
         create: create_f21,
     },
+    Family {
+        name: "f43",
+        owns: crate::boards::f43::owns_board,
+        create: create_f43,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -1267,7 +1328,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f19", "f20", "f21"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f19", "f20", "f21", "f43"]
         );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
@@ -1355,6 +1416,11 @@ mod tests {
         assert!(!(FAMILIES[15].owns)(0));
         assert!(!(FAMILIES[15].owns)(102));
         assert!(!(FAMILIES[15].owns)(610));
+        // P3 batch 2 worker C (origF43): UNIF-only RT-01 (612).
+        assert!((FAMILIES[16].owns)(612));
+        assert!(!(FAMILIES[16].owns)(0));
+        assert!(!(FAMILIES[16].owns)(611));
+        assert!(!(FAMILIES[16].owns)(613));
     }
 
     #[test]
@@ -1420,6 +1486,11 @@ mod tests {
             let mut f21 = f21;
             assert!(f21.cells_mut().is_some());
         }
+        let f43 = create_board(&spec(612)).unwrap();
+        assert_eq!(f43.state_len(), crate::boards::f43::STATE_LEN);
+        assert_eq!(f43.state_len(), 16);
+        let mut f43 = f43;
+        assert!(f43.cells_mut().is_some());
     }
 
     #[test]

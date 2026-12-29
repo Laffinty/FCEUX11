@@ -21,35 +21,15 @@
  * A simple board with 16K PRG ROM + 2K CHR ROM with no mapper, hardwired mirroring
  * PRG EPROM has copy protected areas with "weak bits", which is tested at some
  * points of the program. Trying to simalate "weak bits" behaviour
- * 
  */
+// P3 batch 2 worker C (origF43): UNIF RT-01 (board code 612) runs on the Rust
+// backend (src/rust/crates/fceux11-mapper/src/boards/f43.rs; bridge
+// src/mapper_p3c_rust.cpp).  The legacy body that used to live here is gone;
+// Init is a trampoline.
 
 #include "mapinc_bus.h"
-
-extern u64 xoroshiro128plus_next(); // deterministic random
-
-static DECLFR(UNLRT01Read) {
-//	u16 i, prot_areas[2][2] = {
-//		{ 0x8E80, 0x8EFF },
-//		{ 0xFE80, 0xFEFF },
-//	};
-	if(((A >= 0xCE80) && (A < 0xCF00)) ||
-	   ((A >= 0xFE80) && (A < 0xFF00))) {
-		return 0xF2 | (xoroshiro128plus_next() & 0x0D);
-	} else
-		return CartBR(A);
-}
-
-static void UNLRT01Power(void) {
-	setprg16(0x8000, 0);
-	setprg16(0xC000, 0);
-	setchr2(0x0000,0);
-	setchr2(0x0800,0);
-	setchr2(0x1000,0);
-	setchr2(0x1800,0);
-	SetReadHandler(0x8000, 0xFFFF, UNLRT01Read);
-}
+#include "mapper_p3c_rust.h"
 
 void UNLRT01_Init(CartInfo *info) {
-	info->Power = UNLRT01Power;
+	fceu11::F43RustInit(info, 612);
 }

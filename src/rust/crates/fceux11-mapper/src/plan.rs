@@ -419,6 +419,12 @@ pub const HANDLER_P3_F21_KS7030_RAM_READ0: u8 = 223;
 /// UNIF KS7030 RAM/CartBR read `$B800-$D7FF` (UNLKS7030RamRead1).
 pub const HANDLER_P3_F21_KS7030_RAM_READ1: u8 = 224;
 
+// origF43 (P3 batch 2 worker C): UNIF RT-01 (board code 612).  Pre-allocated
+// id 227; additive.
+/// UNIF RT-01 `$8000-$FFFF` read handler (legacy UNLRT01Read: weak bits at
+/// `$CE80-$CEFF` and `$FE80-$FEFF`, otherwise CartBR).
+pub const HANDLER_P3_F43_READ: u8 = 227;
+
 /// Memory source id: the context's WRAM buffer (`MapperInit::wram`).
 ///
 /// # Memory sources (P1-4)
@@ -1191,6 +1197,7 @@ mod tests {
         assert_eq!(HANDLER_P3_F21_KS7030_WRITE1, 222);
         assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ0, 223);
         assert_eq!(HANDLER_P3_F21_KS7030_RAM_READ1, 224);
+        assert_eq!(HANDLER_P3_F43_READ, 227);
         let ids = [
             HANDLER_P3_F19_WRITE,
             HANDLER_P3_F20_M77_WRITE,
@@ -1207,6 +1214,7 @@ mod tests {
             HANDLER_P3_F21_KS7030_WRITE1,
             HANDLER_P3_F21_KS7030_RAM_READ0,
             HANDLER_P3_F21_KS7030_RAM_READ1,
+            HANDLER_P3_F43_READ,
         ];
         let mut seen = std::collections::HashSet::new();
         for id in ids {
@@ -1643,6 +1651,10 @@ mod tests {
             (
                 "FCEUX11_MAPPER_HANDLER_P3_F21_KS7030_RAM_READ1",
                 HANDLER_P3_F21_KS7030_RAM_READ1 as u32,
+            ),
+            (
+                "FCEUX11_MAPPER_HANDLER_P3_F43_READ",
+                HANDLER_P3_F43_READ as u32,
             ),
             ("FCEUX11_MAPPER_MAX_PLAN_OPS", MAX_PLAN_OPS as u32),
             ("FCEUX11_MAPPER_ABI_REVISION", crate::ABI_REVISION),
