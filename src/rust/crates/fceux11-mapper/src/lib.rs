@@ -2365,4 +2365,240 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 3 (D1): a handler id only has to be unique inside one bridge
+    /// table.
+    ///
+    /// `mapper_rust_exec.cpp` resolves `aux` through the ACTIVE bridge's
+    /// `Env.reads` / `Env.writes` (`find_read` / `find_write`); the read and
+    /// write tables are separate id spaces, and an id a table does not know is
+    /// a hard error that fails the load.  Two bridges may therefore reuse the
+    /// same number -- which is what unblocks the remaining 43 families (their
+    /// files demand ~274 ids while only 232..255 are still free).
+    ///
+    /// What must never happen: a duplicate id inside one table, or a table
+    /// entry that shadows an engine-reserved id (0 = CartBR / CartBW, and
+    /// 22 = ANull for reads).
+    #[test]
+    fn every_bridge_handler_table_has_unique_non_reserved_ids() {
+        let root = repo_root();
+        let header = std::fs::read_to_string(root.join("src/rust/fceux11_rust.h"))
+            .expect("the generated header must exist -- build the root crate first");
+
+        let mut defines: std::collections::HashMap<String, u32> =
+            std::collections::HashMap::new();
+        for line in header.lines() {
+            let line = line.trim();
+            if !line.starts_with("#define FCEUX11_MAPPER_HANDLER_") {
+                continue;
+            }
+            let rest = &line["#define FCEUX11_MAPPER_HANDLER_".len()..];
+            let mut it = rest.split_whitespace();
+            let name = match it.next() {
+                Some(n) => n,
+                None => continue,
+            };
+            let value = match it.next() {
+                Some(v) => v,
+                None => continue,
+            };
+            let value: u32 = match value.parse() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            defines.insert(format!("FCEUX11_MAPPER_HANDLER_{name}"), value);
+        }
+        assert!(
+            defines.len() >= 100,
+            "the generated header must carry the handler defines (found {})",
+            defines.len()
+        );
+
+        let mut files = cpp_files_containing("ReadHandlerEntry kReads[]");
+        files.extend(cpp_files_containing("WriteHandlerEntry kWrites[]"));
+        files.sort();
+        files.dedup();
+
+        let mut tables = 0usize;
+        let mut entries = 0usize;
+        for rel in &files {
+            let code = read_code_lines(rel);
+            let locals = local_constants(&code);
+            for (marker, direction) in [
+                ("ReadHandlerEntry kReads[]", "read"),
+                ("WriteHandlerEntry kWrites[]", "write"),
+            ] {
+                let body = match array_initializer(&code, marker) {
+                    Some(b) => b,
+                    None => continue,
+                };
+                let mut seen: std::collections::HashMap<u32, String> =
+                    std::collections::HashMap::new();
+                for (id_expr, thunk) in initializer_entries(&body) {
+                    let id = match resolve_id(&id_expr, &defines, &locals, 0) {
+                        Some(v) => v,
+                        None => panic!(
+                            "{rel}: `{id_expr}` is not a handler macro, a local constant or a number"
+                        ),
+                    };
+                    assert!(
+                        id <= 255,
+                        "{rel} {direction} table: handler id {id} does not fit the u8 aux field"
+                    );
+                    assert!(
+                        id != 0,
+                        "{rel} {direction} table: id 0 is the engine's CartBR/CartBW -- a table entry would be shadowed"
+                    );
+                    if direction == "read" {
+                        assert!(
+                            id != 22,
+                            "{rel} read table: id 22 is the engine's ANull -- a table entry would be shadowed"
+                        );
+                    }
+                    if let Some(prev) = seen.insert(id, thunk.clone()) {
+                        panic!(
+                            "{rel} {direction} table declares handler id {id} twice ({prev} and {thunk})"
+                        );
+                    }
+                    entries += 1;
+                }
+                tables += 1;
+            }
+        }
+        assert!(
+            tables >= 12,
+            "the guard must actually see the bridge tables (saw {tables})"
+        );
+        assert!(
+            entries >= 60,
+            "the guard must actually see the table entries (saw {entries})"
+        );
+    }
+
+    /// The balanced `{ ... }` that follows `marker`, without the outer braces.
+    fn array_initializer(code: &str, marker: &str) -> Option<String> {
+        let start = code.find(marker)?;
+        let open = start + code[start..].find('{')?;
+        let bytes = code.as_bytes();
+        let mut depth = 0usize;
+        for (i, b) in bytes.iter().enumerate().skip(open) {
+            match b {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(code[open + 1..i].to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Every `{ id, thunk }` group inside an array-initializer body.
+    fn initializer_entries(body: &str) -> Vec<(String, String)> {
+        let bytes = body.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] != b'{' {
+                i += 1;
+                continue;
+            }
+            let mut depth = 0usize;
+            let mut end = None;
+            for (j, b) in bytes.iter().enumerate().skip(i) {
+                match b {
+                    b'{' => depth += 1,
+                    b'}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = Some(j);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let e = match end {
+                Some(e) => e,
+                None => break,
+            };
+            let inner = &body[i + 1..e];
+            let mut it = inner.splitn(2, ',');
+            if let (Some(a), Some(b)) = (it.next(), it.next()) {
+                let a = a.trim().to_string();
+                let b = b.trim().to_string();
+                if !a.is_empty() && !b.is_empty() {
+                    out.push((a, b));
+                }
+            }
+            i = e + 1;
+        }
+        out
+    }
+
+
+    /// `constexpr` / `const` integer aliases a bridge file declares itself,
+    /// e.g. the latch bridge's `kLatchWriteHandlerId`.
+    fn local_constants(code: &str) -> std::collections::HashMap<String, String> {
+        let mut out = std::collections::HashMap::new();
+        for line in code.lines() {
+            let line = line.trim();
+            if !(line.starts_with("constexpr")
+                || line.starts_with("static const")
+                || line.starts_with("const "))
+            {
+                continue;
+            }
+            let eq = match line.find('=') {
+                Some(i) => i,
+                None => continue,
+            };
+            let head = line[..eq].trim();
+            let tail = line[eq + 1..].trim().trim_end_matches(';').trim();
+            let name = match head.split_whitespace().last() {
+                Some(n) => n,
+                None => continue,
+            };
+            if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            out.insert(name.to_string(), tail.to_string());
+        }
+        out
+    }
+
+    /// Resolve a table entry's id expression: a number, a generated-header
+    /// macro, a local constant, or a `static_cast<...>(...)` around one.
+    fn resolve_id(
+        expr: &str,
+        defines: &std::collections::HashMap<String, u32>,
+        locals: &std::collections::HashMap<String, String>,
+        depth: usize,
+    ) -> Option<u32> {
+        if depth > 6 {
+            return None;
+        }
+        let mut e = expr.trim();
+        if e.starts_with("static_cast<") {
+            if let Some(open) = e.find('(') {
+                if e.ends_with(')') {
+                    e = e[open + 1..e.len() - 1].trim();
+                }
+            }
+        }
+        if let Ok(v) = e.parse::<u32>() {
+            return Some(v);
+        }
+        if let Some(v) = defines.get(e) {
+            return Some(*v);
+        }
+        if let Some(inner) = locals.get(e) {
+            return resolve_id(inner, defines, locals, depth + 1);
+        }
+        None
+    }
+
 }

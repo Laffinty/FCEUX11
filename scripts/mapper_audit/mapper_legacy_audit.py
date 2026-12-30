@@ -625,6 +625,7 @@ def classify(f):
 FRAMEWORK = {
     "handler_id_used_max": 231,
     "handler_id_cap": 255,
+    "handler_id_reserved": 2,
     "max_cells": 24,
     "max_plan_ops": 32,
     "fixed_cells": 2,
@@ -643,7 +644,7 @@ def capacity_demand(files):
             "handler_demand": handlers,
             "cell_demand": cells + FRAMEWORK["fixed_cells"],
             "plan_ops_est": plan_est,
-            "need_handler": handlers > (FRAMEWORK["handler_id_cap"] - FRAMEWORK["handler_id_used_max"]),
+            "need_handler": handlers > (FRAMEWORK["handler_id_cap"] - FRAMEWORK["handler_id_reserved"]),
             "need_cell": cells + FRAMEWORK["fixed_cells"] > FRAMEWORK["max_cells"],
             "need_plan": plan_est > FRAMEWORK["max_plan_ops"],
         })
@@ -1041,9 +1042,10 @@ def main(argv=None):
     print("  " + ", ".join(s["unregistered_legacy_symbols"]))
     print("== 容量需求 ==")
     c = s["capacity"]
-    print("  handler: 需求上限 %d / 剩余空间 %d（已用 ≤ %d）"
+    print("  handler: 单表需求上限 %d / 单表可用 %d（引擎保留 %d；全局已分配最大 id %d）"
           % (c["max_handler_demand"],
-             c["framework"]["handler_id_cap"] - c["framework"]["handler_id_used_max"],
+             c["framework"]["handler_id_cap"] - c["framework"]["handler_id_reserved"],
+             c["framework"]["handler_id_reserved"],
              c["framework"]["handler_id_used_max"]))
     print("  cells:   需求上限 %d / 框架上限 %d" % (c["max_cell_demand"], c["framework"]["max_cells"]))
     print("  plan:    估算上限 %d / 框架上限 %d" % (c["max_plan_est"], c["framework"]["max_plan_ops"]))
