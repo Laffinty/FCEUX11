@@ -1704,6 +1704,22 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_b3c_anchor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 3 worker D anchor gate -- stable keys origH11 / origH12.
+    # origH11 = src/boards/68.cpp (iNES 68); origH12 = src/boards/sachen.cpp
+    # (15 iNES faces: 133,136,137,138,139,141,143,145,146,147,148,149,150,
+    # 160,243).  Each face runs in its own child process and the aggregated
+    # steps are compared against tests/fixtures/golden_origH11_fingerprint.txt
+    # and golden_origH12_fingerprint.txt.  The probe header is a listed
+    # dependency so a probe edit rebuilds the target.
+    fceux11_add_test_executable(fceux11_mapper_b3d_anchor_test
+        f11qa/boards/mapper_b3d_anchor_test.cpp
+        f11qa/boards/mapper_b3d_anchor_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_b3d_anchor_test
+             COMMAND fceux11_mapper_b3d_anchor_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # v2.0.8 r9 -- apply the vcpkg runtime PATH to EVERY test in this
     # directory instead of to a hand-maintained name list.
     #
