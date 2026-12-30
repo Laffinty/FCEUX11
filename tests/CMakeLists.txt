@@ -1657,6 +1657,22 @@ if(FCEUX11_BUILD_TESTS)
         endif()
     endif()
 
+    # P3 batch-3 worker C anchor gate -- stable keys origH06 / origH07 /
+    # origH08 / origH09 / origH10 (ks7037.cpp, pec-586.cpp, 190.cpp, 32.cpp,
+    # 186.cpp).  The group test drives every legacy board in its own child
+    # process and compares the aggregated steps against tests/fixtures/
+    # golden_origH06_fingerprint.txt .. golden_origH10_fingerprint.txt.
+    # The probe header is a listed dependency so a probe edit rebuilds the
+    # target.
+    fceux11_add_test_executable(fceux11_mapper_b3c_anchor_test
+        f11qa/boards/mapper_b3c_anchor_test.cpp
+        f11qa/boards/mapper_b3c_anchor_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_b3c_anchor_test
+             COMMAND fceux11_mapper_b3c_anchor_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # v2.0.8 r9 -- apply the vcpkg runtime PATH to EVERY test in this
     # directory instead of to a hand-maintained name list.
     #
