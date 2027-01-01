@@ -21,89 +21,12 @@
 #include "mapinc_bus.h"
 #include "boards/irem_txc_bit_carts.h"
 #include "boards/registry.h"
+#include "mapper_p3g_rust.h"
 
-static uint8 preg[2], creg[8], mirr;
-
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE;
-
-static SFORMAT StateRegs[] =
-{
-	{ preg, 4, "PREG" },
-	{ creg, 8, "CREG" },
-	{ &mirr, 1, "MIRR" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	uint16 swap = ((mirr & 2) << 13);
-	setmirror((mirr & 1) ^ 1);
-	setprg8r(0x10, 0x6000, 0);
-	setprg8(0x8000 ^ swap, preg[0]);
-	setprg8(0xA000, preg[1]);
-	setprg8(0xC000 ^ swap, ~1);
-	setprg8(0xE000, ~0);
-	uint8 i;
-	for (i = 0; i < 8; i++)
-		setchr1(i << 10, creg[i]);
-}
-
-static DECLFW(M32Write0) {
-	preg[0] = V;
-	Sync();
-}
-
-static DECLFW(M32Write1) {
-	mirr = V;
-	Sync();
-}
-
-static DECLFW(M32Write2) {
-	preg[1] = V;
-	Sync();
-}
-
-static DECLFW(M32Write3) {
-	creg[A & 7] = V;
-	Sync();
-}
-
-static void M32Power(void) {
-	Sync();
-	SetReadHandler(0x6000,0x7fff,CartBR);
-	SetWriteHandler(0x6000,0x7fff,CartBW);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0x8FFF, M32Write0);
-	SetWriteHandler(0x9000, 0x9FFF, M32Write1);
-	SetWriteHandler(0xA000, 0xAFFF, M32Write2);
-	SetWriteHandler(0xB000, 0xBFFF, M32Write3);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void M32Close(void)
-{
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
-
-void Mapper32_Init(CartInfo *info) {
-	info->Power = M32Power;
-	info->Close = M32Close;
-	GameStateRestore = StateRestore;
-
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-
-	AddExState(&StateRegs, ~0, 0, 0);
-}
+// P3 batch 3 worker C: iNES 32.  The legacy implementation moved to
+// src/mapper_p3g_rust.cpp + boards/h09.rs; the public Init symbol stays here
+// as a trampoline.
+void Mapper32_Init(CartInfo *info) { fceu11::P3GRustInit(info, 32); }
 
 namespace fceu11 {
 namespace {

@@ -37,9 +37,9 @@ pub const BMCFLAG_256KCHRR: i32 = 0x10;
 pub const UNIF_BOARD_LEGACY: i32 = -1;
 
 /// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
-/// baseline: 158 names = 100 Rust + 58 legacy; the number may only grow as
+/// baseline: 158 names = 103 Rust + 55 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 100;
+pub const UNIF_RUST_BOARD_COUNT: usize = 103;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -365,7 +365,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("KS7037"),
         flags: 0,
-        board_code: -1,
+        board_code: 633,
     },
     UnifBoardInfo {
         name: cstr!("KS7057"),
@@ -380,7 +380,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("LH10"),
         flags: 0,
-        board_code: -1,
+        board_code: 634,
     },
     UnifBoardInfo {
         name: cstr!("LH32"),
@@ -450,7 +450,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("PEC-586"),
         flags: 0,
-        board_code: -1,
+        board_code: 257,
     },
     UnifBoardInfo {
         name: cstr!("RET-CUFROM"),
@@ -1351,9 +1351,9 @@ mod tests {
     // ------------------------------------------------------------------
 
     /// The Rust table is the complete 158-name set, every name is unique, and
-    /// the Rust-covered count matches the frozen baseline (100 Rust + 58
+    /// the Rust-covered count matches the frozen baseline (103 Rust + 55
     /// legacy).  A migration raises the count deliberately; nothing may shrink
-    /// it silently (the C++ gate `mapper_unif_table_test` pins the same 100).
+    /// it silently (the C++ gate `mapper_unif_table_test` pins the same 103).
     #[test]
     fn test_board_table_counts_and_coverage_are_frozen() {
         assert_eq!(UNIF_BOARDS.len(), 158, "the UNIF board table has 158 names");
@@ -1364,8 +1364,11 @@ mod tests {
             assert!(seen.insert(name.to_string()), "duplicate UNIF board name {name}");
             if b.board_code >= 0 {
                 covered += 1;
+                // P3-3B opens the new UNIF-only sentinel range 630..659
+                // (KS7037=633, LH10=634 in this batch); 634 is the current
+                // highest allocated code.
                 assert!(
-                    b.board_code <= 629,
+                    b.board_code <= 634,
                     "{name} carries an implausible board code {}",
                     b.board_code
                 );
@@ -1374,8 +1377,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 100);
-        assert_eq!(UNIF_BOARDS.len() - covered, 58);
+        assert_eq!(covered, 103);
+        assert_eq!(UNIF_BOARDS.len() - covered, 55);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
@@ -1421,6 +1424,11 @@ mod tests {
         assert_eq!(lookup_code("64in1NoRepeat"), 602);
         assert_eq!(lookup_code("KS7010"), 603);
         assert_eq!(lookup_code("KS7013B"), 604);
+        // P3 batch 3 worker C (origH06/H07): new UNIF-only sentinel 633 / 634
+        // and the iNES-number board PEC-586 -> 257.
+        assert_eq!(lookup_code("KS7037"), 633);
+        assert_eq!(lookup_code("LH10"), 634);
+        assert_eq!(lookup_code("PEC-586"), 257);
     }
 
     /// Layout lock for the C++ struct (the generated header declares the
