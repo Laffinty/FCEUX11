@@ -1561,7 +1561,9 @@ mod tests {
     #[test]
     fn create_leaves_the_out_struct_zeroed_on_failure() {
         let mut s = latch_spec(2);
-        s.board = 99;
+        // P3-3B worker A (origH01) now owns board 99, so this leg needs a board
+        // no family claims; 26 is pinned unclaimed by `dispatch.rs`.
+        s.board = 26;
         let mut init = MapperInit::default();
         assert_eq!(
             unsafe { fceux11_mapper_create(&s, &mut init) },
