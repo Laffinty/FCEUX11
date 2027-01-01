@@ -39,7 +39,7 @@ pub const UNIF_BOARD_LEGACY: i32 = -1;
 /// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
 /// baseline: 158 names = 100 Rust + 58 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 100;
+pub const UNIF_RUST_BOARD_COUNT: usize = 116;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -430,7 +430,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("NTBROM"),
         flags: 0,
-        board_code: -1,
+        board_code: 68,
     },
     UnifBoardInfo {
         name: cstr!("NTD-03"),
@@ -470,37 +470,37 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("SA-002"),
         flags: 0,
-        board_code: -1,
+        board_code: 136,
     },
     UnifBoardInfo {
         name: cstr!("SA-0036"),
         flags: 0,
-        board_code: -1,
+        board_code: 149,
     },
     UnifBoardInfo {
         name: cstr!("SA-0037"),
         flags: 0,
-        board_code: -1,
+        board_code: 148,
     },
     UnifBoardInfo {
         name: cstr!("SA-009"),
         flags: 0,
-        board_code: -1,
+        board_code: 160,
     },
     UnifBoardInfo {
         name: cstr!("SA-016-1M"),
         flags: 0,
-        board_code: -1,
+        board_code: 146,
     },
     UnifBoardInfo {
         name: cstr!("SA-72007"),
         flags: 0,
-        board_code: -1,
+        board_code: 145,
     },
     UnifBoardInfo {
         name: cstr!("SA-72008"),
         flags: 0,
-        board_code: -1,
+        board_code: 133,
     },
     UnifBoardInfo {
         name: cstr!("SA-9602B"),
@@ -510,7 +510,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("SA-NROM"),
         flags: 0,
-        board_code: -1,
+        board_code: 143,
     },
     UnifBoardInfo {
         name: cstr!("SAROM"),
@@ -600,32 +600,32 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("Sachen-74LS374N"),
         flags: 0,
-        board_code: -1,
+        board_code: 150,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-74LS374NA"),
         flags: 0,
-        board_code: -1,
+        board_code: 243,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259A"),
         flags: 0,
-        board_code: -1,
+        board_code: 141,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259B"),
         flags: 0,
-        board_code: -1,
+        board_code: 138,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259C"),
         flags: 0,
-        board_code: -1,
+        board_code: 139,
     },
     UnifBoardInfo {
         name: cstr!("Sachen-8259D"),
         flags: 0,
-        board_code: -1,
+        board_code: 137,
     },
     UnifBoardInfo {
         name: cstr!("Super24in1SC03"),
@@ -665,7 +665,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("TC-U01-1.5M"),
         flags: 0,
-        board_code: -1,
+        board_code: 147,
     },
     UnifBoardInfo {
         name: cstr!("TEK90"),
@@ -1374,8 +1374,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 100);
-        assert_eq!(UNIF_BOARDS.len() - covered, 58);
+        assert_eq!(covered, 116);
+        assert_eq!(UNIF_BOARDS.len() - covered, 42);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
