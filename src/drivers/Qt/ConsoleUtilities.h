@@ -31,7 +31,8 @@ int  getDirFromFile( const char *path, std::string &dir );
 
 const char *getRomFile( void );
 
-int getFileBaseName( const char *filepath, char *base, char *suffix = nullptr );
+int getFileBaseName( const char *filepath, char *base, size_t baseSize,
+                     char *suffix = nullptr, size_t suffixSize = 0 );
 
 int parseFilepath( const char *filepath, std::string *dir, std::string *base = nullptr, std::string *suffix = nullptr );
 

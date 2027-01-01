@@ -340,7 +340,7 @@ int aviRecordOpenFile( const char *filepath )
 			const char *baseDir = fceu11::GetBaseDirectory();
 			std::string lastPath;
 
-			getFileBaseName( romFile, base );
+			getFileBaseName( romFile, base, sizeof(base) );
 
 			g_config->getOption ("SDL.AviFilePath", &lastPath);
 
@@ -406,7 +406,7 @@ int aviRecordOpenFile( const char *filepath )
 
 	if ( romFile )
 	{
-		getFileBaseName( romFile, txt );
+		getFileBaseName( romFile, txt, sizeof(txt) );
 
 		if ( txt[0] != 0 )
 		{

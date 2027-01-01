@@ -970,18 +970,27 @@ local int unz64local_GetCurrentFileInfoInternal (unzFile file,
     lSeek+=file_info.size_filename;
     if ((err==UNZ_OK) && (szFileName!=NULL))
     {
-        uLong uSizeRead ;
-        if (file_info.size_filename<fileNameBufferSize)
+        uLong uSizeRead = 0;
+        if (fileNameBufferSize > 0)
         {
-            *(szFileName+file_info.size_filename)='\0';
-            uSizeRead = file_info.size_filename;
-        }
-        else
-            uSizeRead = fileNameBufferSize;
+            if (file_info.size_filename<fileNameBufferSize)
+            {
+                uSizeRead = file_info.size_filename;
+            }
+            else
+            {
+                uSizeRead = fileNameBufferSize - 1;
+            }
+            /* S-05: always NUL-terminate. When the member name does not fit,
+               truncate to fileNameBufferSize-1 and terminate there; without
+               this the caller buffer has no terminator and later strcmp()/
+               std::string::assign() read past its end. */
+            *(szFileName+uSizeRead)='\0';
 
-        if ((file_info.size_filename>0) && (fileNameBufferSize>0))
-            if (ZREAD64(s->z_filefunc, s->filestream,szFileName,uSizeRead)!=uSizeRead)
+            if ((uSizeRead>0) &&
+                (ZREAD64(s->z_filefunc, s->filestream,szFileName,uSizeRead)!=uSizeRead))
                 err=UNZ_ERRNO;
+        }
         lSeek -= uSizeRead;
     }
 

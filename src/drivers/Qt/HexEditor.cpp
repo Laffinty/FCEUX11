@@ -613,7 +613,7 @@ int HexBookMarkManager_t::loadFromFile(void)
 
 	dir.mkpath( QString::fromStdString(path) );
 
-	getFileBaseName( romFile, baseFile );
+	getFileBaseName( romFile, baseFile, sizeof(baseFile) );
 
 	path += std::string(baseFile) + ".txt";
 
@@ -710,7 +710,7 @@ int HexBookMarkManager_t::saveToFile(void)
 
 	dir.mkpath( QString::fromStdString(path) );
 
-	getFileBaseName( romFile, baseFile );
+	getFileBaseName( romFile, baseFile, sizeof(baseFile) );
 
 	path += std::string(baseFile) + ".txt";
 

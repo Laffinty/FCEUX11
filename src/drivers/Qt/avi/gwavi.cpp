@@ -818,11 +818,7 @@ unsigned int gwavi_t::readList(int lvl)
 	unsigned int ret=0, bytesRead=0;
 	char fourcc[8], listType[8], pad[4];
 	unsigned int size, listSize=0;
-	char indent[256];
 	long long int fpos;
-
-	memset( indent, ' ', lvl*3);
-	indent[lvl*3] = 0;
 
 	fpos = ftell(in);
 
@@ -852,7 +848,6 @@ unsigned int gwavi_t::readList(int lvl)
 	{
 		riffWalkCallback( LIST_START, fpos-4, listType, listSize, riffWalkUserData );
 	}
-	//printf("%sList Start: '%s'  %u\n", indent, listType, listSize );
 
 	while ( size >= 4 )
 	{
@@ -863,7 +858,6 @@ unsigned int gwavi_t::readList(int lvl)
 		bytesRead += 4;
 
 		fourcc[4] = 0;
-		//printf("%sBlock: '%s  %u'  0x%X\n", indent, fourcc, size, size );
 
 		if ( strcmp( fourcc, "LIST") == 0 )
 		{
@@ -901,7 +895,6 @@ unsigned int gwavi_t::readList(int lvl)
 		size -= r;
 		bytesRead += r;
 	}
-	//printf("%sList End: %s   %u\n", indent, listType, bytesRead);
 
 	if ( riffWalkCallback )
 	{
@@ -919,11 +912,7 @@ unsigned int gwavi_t::readChunk(const char *id, int lvl)
 {
 	unsigned int r, ret, size, chunkSize, bytesRead=0;
 	//unsigned short dataWord;
-	char indent[256];
 	long long int fpos;
-
-	memset( indent, ' ', lvl*3);
-	indent[lvl*3] = 0;
 
 	fpos = ftell(in);
 
@@ -932,7 +921,6 @@ unsigned int gwavi_t::readChunk(const char *id, int lvl)
 		(void)fprintf(stderr, "readChunk: read_uint() failed\n");
 		return 0;
 	}
-	//printf("%sChunk Start: %s   %u\n", indent, id, chunkSize);
 
 	if ( riffWalkCallback )
 	{
@@ -1031,7 +1019,6 @@ unsigned int gwavi_t::readChunk(const char *id, int lvl)
 	//	bytesRead += r;
 	//}
 
-	//printf("%sChunk End: %s   %u\n", indent, id, bytesRead);
 
 	return bytesRead+4;
 }

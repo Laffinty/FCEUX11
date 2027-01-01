@@ -101,47 +101,68 @@ void ApplyIPS(FILE *ips, FCEUFILE* fp)
 			goto end;
 		}
 
-		size=fgetc(ips)<<8;
-		size|=fgetc(ips);
+		{
+			int hi = fgetc(ips);
+			int lo = fgetc(ips);
+			if(hi < 0 || lo < 0) goto end;
+			size = static_cast<uint16>((hi << 8) | lo);
+		}
 		if(!size)	/* RLE */
 		{
 			char *start;
 			char b;
-			size=fgetc(ips)<<8;
-			size|=fgetc(ips);
+			{
+				int hi = fgetc(ips);
+				int lo = fgetc(ips);
+				if(hi < 0 || lo < 0) goto end;
+				size = static_cast<uint16>((hi << 8) | lo);
+			}
+			{
+				int bv = fgetc(ips);
+				if(bv < 0) goto end;
+				b = static_cast<char>(bv);
+			}
 
 			//FCEU_printf("  Offset: %8d  Size: %5d RLE\n",offset,size);
 
-			if((offset+size)>static_cast<uint32>(fp->size))
+			// S-01: an RLE length of 0 is a no-op record.  The old
+			// do { *start = b; start++; } while(--size) loop underflowed
+			// size to 0xFFFF and wrote 65,536 bytes past the end of buf.
+			if(size != 0)
 			{
-				// Probably a little slow.
-				char *newbuf = static_cast<char*>(FCEU_realloc(buf,offset+size));
-				buf=newbuf;
-				memset(buf+fp->size,0,offset+size-fp->size);
-				fp->size=offset+size;
+				uint64 req = static_cast<uint64>(offset) + size;
+				if(req > fp->size)
+				{
+					// Probably a little slow.
+					char *newbuf = static_cast<char*>(FCEU_realloc(buf,req));
+					buf=newbuf;
+					memset(buf+fp->size,0,req-fp->size);
+					fp->size=static_cast<size_t>(req);
+				}
+				start=buf+offset;
+				while(size--)
+				{
+					*start=b;
+					start++;
+				}
 			}
-			b=fgetc(ips);
-			start=buf+offset;
-			do
-			{
-				*start=b;
-				start++;
-			} while(--size);
 		}
 		else		/* Normal patch */
 		{
 			//FCEU_printf("  Offset: %8d  Size: %5d\n",offset,size);
-			if((offset+size)>static_cast<uint32>(fp->size))
+			uint64 req = static_cast<uint64>(offset) + size;
+			if(req > fp->size)
 			{
 				// Probably a little slow.
-				char *newbuf = static_cast<char*>(FCEU_realloc(buf,offset+size));
+				char *newbuf = static_cast<char*>(FCEU_realloc(buf,req));
 				buf=newbuf;
-				memset(buf+fp->size,0,offset+size-fp->size);
-				fp->size=offset+size;
+				memset(buf+fp->size,0,req-fp->size);
+				fp->size=static_cast<size_t>(req);
 			}
 			if ( fread(buf+offset,1,size,ips) != static_cast<size_t>(size) )
 			{
 				FCEU_printf(" Warn IPS data read came up short!\n");
+				goto end;
 			}
 		}
 		count++;
@@ -149,8 +170,11 @@ void ApplyIPS(FILE *ips, FCEUFILE* fp)
 	FCEU_printf(" Hard IPS end!\n");
 end:
 	fclose(ips);
+	// N-01: EMUFILE_MEMORY copies the data, so release the scratch copy
+	// owned by this function once the stream holds its own copy.
 	EMUFILE_MEMORY* ms = new EMUFILE_MEMORY(buf,fp->size);
 	fp->SetStream(ms);
+	FCEU_free(buf);
 }
 
 std::string FCEU_MakeIpsFilename(FileBaseInfo fbi) {

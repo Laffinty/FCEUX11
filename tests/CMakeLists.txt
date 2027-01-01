@@ -1777,6 +1777,51 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p3f_migration_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # ---------------------------------------------------------------------
+    # Security P0 regression locks (2027-01-01).  Every test discriminates its
+    # fix (red before, green after); see
+    # docs/plans/FCEUX11-安全修复P0-派活基线-2027-01-01.md.
+    #   A = S-01 / S-13 / N-01 (IPS zero-length RLE + EOF + leak)
+    #   B = S-02 / S-03 / N-02 (AVI nested LIST + getFileBaseName capacity)
+    #   C = S-04 (savestate chunk-6 validation + unsigned cursor)
+    #   D = S-05 (minizip member-name NUL termination)
+    # ---------------------------------------------------------------------
+    fceux11_add_test_executable(fceux11_security_p0_a_test
+        f11qa/boards/security_p0_a_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME security_p0_a_test
+             COMMAND fceux11_security_p0_a_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(security_p0_a_test PROPERTIES TIMEOUT 180)
+
+    fceux11_add_test_executable(fceux11_security_p0_b_test
+        f11qa/boards/security_p0_b_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME security_p0_b_test
+             COMMAND fceux11_security_p0_b_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(security_p0_b_test PROPERTIES TIMEOUT 180)
+
+    fceux11_add_test_executable(fceux11_security_p0_c_test
+        f11qa/boards/security_p0_c_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME security_p0_c_test
+             COMMAND fceux11_security_p0_c_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(security_p0_c_test PROPERTIES TIMEOUT 180)
+
+    fceux11_add_test_executable(fceux11_security_p0_d_test
+        f11qa/boards/security_p0_d_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME security_p0_d_test
+             COMMAND fceux11_security_p0_d_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(security_p0_d_test PROPERTIES TIMEOUT 180)
+
     # v2.0.8 r9 -- apply the vcpkg runtime PATH to EVERY test in this
     # directory instead of to a hand-maintained name list.
     #

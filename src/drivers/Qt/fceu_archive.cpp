@@ -75,6 +75,7 @@ static int minizip_ScanArchive( const char *filepath, ArchiveScanRecord &rec)
 		FCEUARCHIVEFILEINFO_ITEM item;
 
 		unzGetCurrentFileInfo( zf, &fi, filename, sizeof(filename), NULL, 0, NULL, 0 );
+		filename[sizeof(filename) - 1] = 0;   // S-05 belt-and-braces NUL termination
 
 		item.name.assign( filename );
 		item.size  = fi.uncompressed_size;
@@ -196,6 +197,7 @@ static FCEUFILE* minizip_OpenArchive(ArchiveScanRecord& asr, std::string &fname,
 	while ( ret == 0 )
 	{
 		unzGetCurrentFileInfo( zf, &fi, filename, sizeof(filename), NULL, 0, NULL, 0 );
+		filename[sizeof(filename) - 1] = 0;   // S-05 belt-and-braces NUL termination
 
 		if (searchFile)
 		{
@@ -386,7 +388,7 @@ FCEUFILE* fceWrapper_OpenArchive(ArchiveScanRecord& asr, std::string& fname, std
 		{
 			char base[512], suffix[128];
 
-			getFileBaseName( asr.files[i].name.c_str(), base, suffix );
+			getFileBaseName( asr.files[i].name.c_str(), base, sizeof(base), suffix, sizeof(suffix) );
 
 			if ( (strcasecmp( suffix, ".nes" ) == 0) ||
 			     (strcasecmp( suffix, ".nsf" ) == 0) ||

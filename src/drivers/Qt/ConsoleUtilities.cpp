@@ -108,11 +108,20 @@ const char *getRomFile( void )
 }
 //---------------------------------------------------------------------------
 // Return file base name stripping out preceding path and trailing suffix.
-int getFileBaseName( const char *filepath, char *base, char *suffix )
+int getFileBaseName( const char *filepath, char *base, size_t baseSize,
+                     char *suffix, size_t suffixSize )
 {
 	int i=0,j=0,end=0;
 
-	if ( suffix != NULL )
+	if ( base == NULL || baseSize == 0 )
+	{
+		if ( suffix != NULL && suffixSize > 0 )
+		{
+			suffix[0] = 0;
+		}
+		return 0;
+	}
+	if ( suffix != NULL && suffixSize > 0 )
 	{
 		suffix[0] = 0;
 	}
@@ -133,7 +142,7 @@ int getFileBaseName( const char *filepath, char *base, char *suffix )
 	i = j;
 
 	j=0;
-	while ( filepath[i] != 0 )
+	while ( (filepath[i] != 0) && ((size_t)(j + 1) < baseSize) )
 	{
 		base[j] = filepath[i]; i++; j++;
 	}
@@ -144,9 +153,9 @@ int getFileBaseName( const char *filepath, char *base, char *suffix )
 		j--;
 		if ( base[j] == '.' )
 		{
-			if ( suffix != NULL )
+			if ( suffix != NULL && suffixSize > 0 )
 			{
-				FCEU_strlcpy( suffix, sizeof(suffix), &base[j] );
+				FCEU_strlcpy( suffix, suffixSize, &base[j] );
 			}
 			end=j; base[j] = 0; break;
 		}

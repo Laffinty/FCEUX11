@@ -1770,7 +1770,7 @@ bool TasEditorWindow::saveProjectAs(bool save_compact)
 	if ( rom )
 	{
 		char baseName[512];
-		getFileBaseName( rom, baseName );
+		getFileBaseName( rom, baseName, sizeof(baseName) );
 
 		if ( baseName[0] != 0 )
 		{
@@ -1916,7 +1916,7 @@ void TasEditorWindow::openProject(void)
 	if ( rom )
 	{
 		char baseName[512];
-		getFileBaseName( rom, baseName );
+		getFileBaseName( rom, baseName, sizeof(baseName) );
 
 		if ( baseName[0] != 0 )
 		{
@@ -2198,7 +2198,7 @@ void TasEditorWindow::importMovieFile(void)
 	if ( rom )
 	{
 		char baseName[512];
-		getFileBaseName( rom, baseName );
+		getFileBaseName( rom, baseName, sizeof(baseName) );
 
 		if ( baseName[0] != 0 )
 		{
@@ -2317,7 +2317,7 @@ void TasEditorWindow::exportMovieFile(void)
 	if ( rom )
 	{
 		char baseName[512];
-		getFileBaseName( rom, baseName );
+		getFileBaseName( rom, baseName, sizeof(baseName) );
 
 		if ( baseName[0] != 0 )
 		{
@@ -2599,7 +2599,7 @@ bool TasEditorWindow::saveCompactGetFilename( QString &outputFilePath )
 	else if ( rom )
 	{
 		char baseName[512];
-		getFileBaseName( rom, baseName );
+		getFileBaseName( rom, baseName, sizeof(baseName) );
 
 		if ( baseName[0] != 0 )
 		{

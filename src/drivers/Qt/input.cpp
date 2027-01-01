@@ -2497,7 +2497,7 @@ int saveInputSettingsToFile(const char *filename)
 
 	if (filename != NULL)
 	{
-		getFileBaseName(filename, base, NULL);
+		getFileBaseName(filename, base, sizeof(base));
 
 		path += std::string(base) + ".pre";
 	}
@@ -2509,7 +2509,7 @@ int saveInputSettingsToFile(const char *filename)
 		{
 			return -1;
 		}
-		getFileBaseName(romFile, base, NULL);
+		getFileBaseName(romFile, base, sizeof(base));
 
 		path += std::string(base) + ".pre";
 	}
@@ -2547,7 +2547,7 @@ int loadInputSettingsFromFile(const char *filename)
 
 	if (filename != NULL)
 	{
-		getFileBaseName(filename, base, NULL);
+		getFileBaseName(filename, base, sizeof(base));
 
 		path += std::string(base) + ".pre";
 	}
@@ -2559,7 +2559,7 @@ int loadInputSettingsFromFile(const char *filename)
 		{
 			return -1;
 		}
-		getFileBaseName(romFile, base, NULL);
+		getFileBaseName(romFile, base, sizeof(base));
 
 		path += std::string(base) + ".pre";
 	}

@@ -182,7 +182,7 @@ void consoleWin_t::aviRecordAsStart(void)
 	if ( rom )
 	{
 		char baseName[512];
-		getFileBaseName( rom, baseName );
+		getFileBaseName( rom, baseName, sizeof(baseName) );
 
 		if ( baseName[0] != 0 )
 		{
@@ -297,7 +297,7 @@ void consoleWin_t::wavRecordStart(void)
 			const char *baseDir = fceu11::GetBaseDirectory();
 			std::string lastPath;
 
-			getFileBaseName( romFile, base );
+			getFileBaseName( romFile, base, sizeof(base) );
 
 			g_config->getOption ("SDL.WavFilePath", &lastPath);
 
@@ -384,7 +384,7 @@ void consoleWin_t::wavRecordAsStart(void)
 	if ( rom )
 	{
 		char baseName[512];
-		getFileBaseName( rom, baseName );
+		getFileBaseName( rom, baseName, sizeof(baseName) );
 
 		if ( baseName[0] != 0 )
 		{

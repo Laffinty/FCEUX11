@@ -253,29 +253,41 @@ static bool ReadStateChunk(EMUFILE* is, SFORMAT *sf, int size)
 }
 
 /// Buffer-based variant used by the Rust state-file loader.
-static bool ReadStateChunkFromBuffer(const uint8_t* data, int size, SFORMAT *sf)
+///
+/// Security P0 S-04: `pos`/`end` are unsigned (`size_t`) and every cursor
+/// advance checks `tsize <= end - pos` first, so a corrupt size field can no
+/// longer wrap the `int` cursor negative and turn the next `memcpy` into an
+/// out-of-bounds read. Non-static so the S-04 regression test can drive this
+/// layer directly (the Rust validator in front of it rejects the same streams
+/// first, which would otherwise mask a mutation of this bounds guard).
+bool ReadStateChunkFromBuffer(const uint8_t* data, int size, SFORMAT *sf)
 {
 	SFORMAT *tmp;
-	int pos = 0;
-	int end = size;
+	if (size < 0)
+		return false;
+	size_t pos = 0;
+	size_t end = static_cast<size_t>(size);
 
 	while(pos < end)
 	{
 		uint32 tsize;
 		char toa[4];
-		if(pos + 4 > end)
+		if(end - pos < 4)
 			return false;
 		memcpy(toa, data + pos, 4);
 		pos += 4;
 
-		if(pos + 4 > end)
+		if(end - pos < 4)
 			return false;
-		tsize = data[pos] | (data[pos+1] << 8) | (data[pos+2] << 16) | (data[pos+3] << 24);
+		tsize = static_cast<uint32>(data[pos])
+			| (static_cast<uint32>(data[pos+1]) << 8)
+			| (static_cast<uint32>(data[pos+2]) << 16)
+			| (static_cast<uint32>(data[pos+3]) << 24);
 		pos += 4;
 
 		if((tmp=CheckS(sf,tsize,toa)))
 		{
-			if(pos + static_cast<int>(tsize) > end)
+			if(static_cast<size_t>(tsize) > end - pos)
 				return false;
 			if(tmp->s&FCEUSTATE_INDIRECT)
 				memcpy(*static_cast<char**>(tmp->v), data + pos, tmp->s&(~FCEUSTATE_FLAGS));
@@ -284,10 +296,12 @@ static bool ReadStateChunkFromBuffer(const uint8_t* data, int size, SFORMAT *sf)
 
 #ifdef FCEU_BIG_ENDIAN
 			if(tmp->s&RLSB)
-		FlipByteOrder(static_cast<uint8*>(tmp->v),tmp->s&(~FCEUSTATE_FLAGS));
+			FlipByteOrder(static_cast<uint8*>(tmp->v),tmp->s&(~FCEUSTATE_FLAGS));
 #endif
-}
-pos += tsize;
+		}
+		if(static_cast<size_t>(tsize) > end - pos)
+			return false;
+		pos += static_cast<size_t>(tsize);
 	}
 	return true;
 }
@@ -634,7 +648,10 @@ bool FCEUSS_LoadFP(EMUFILE* is, ENUM_SSLOADPARAMS params)
 			break;
 		case 6:
 			if (FCEUMOV_Mode(MOVIEMODE_PLAY | MOVIEMODE_RECORD | MOVIEMODE_FINISHED)) {
-				if (!ReadStateChunkFromBuffer(data, size, FCEUMOV_STATEINFO)) ret = false;
+				// Security P0 S-04: go through the same sformat_validate
+				// front-gate as every other SFORMAT chunk (this branch used
+				// to call the raw reader and skip validation).
+				if (!deserializeSformatChunk(data, size, FCEUMOV_STATEINFO)) ret = false;
 			}
 			break;
 		case 7:
