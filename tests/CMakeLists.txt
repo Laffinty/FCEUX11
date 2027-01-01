@@ -1750,6 +1750,20 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_p3h_migration_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch-3 worker C migration gate for origH06 (UNIF-only KS7037 /
+    # LH10, 633 / 634), origH07 (iNES 257), origH08 (iNES 190), origH09
+    # (iNES 32) and origH10 (iNES 186): the Rust state machines and bridge
+    # wiring through the direct Rust mapper C ABI (create / cells / begin /
+    # power / write / reset / resync / snapshot).  The unchanged behavioural
+    # fingerprints live in mapper_b3c_anchor_test.
+    fceux11_add_test_executable(fceux11_mapper_p3g_migration_test
+        f11qa/boards/mapper_p3g_migration_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3g_migration_test
+             COMMAND fceux11_mapper_p3g_migration_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # v2.0.8 r9 -- apply the vcpkg runtime PATH to EVERY test in this
     # directory instead of to a hand-maintained name list.
     #

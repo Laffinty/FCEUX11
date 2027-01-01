@@ -215,6 +215,7 @@ mod tests {
                 "src/mapper_p3c_rust.cpp".to_string(),
                 "src/mapper_p3d_rust.cpp".to_string(),
                 "src/mapper_p3e_rust.cpp".to_string(),
+                "src/mapper_p3g_rust.cpp".to_string(),
                 "src/mapper_p3h_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
@@ -725,6 +726,7 @@ mod tests {
             "src/mapper_p3c_rust.cpp",
             "src/mapper_p3d_rust.cpp",
             "src/mapper_p3e_rust.cpp",
+            "src/mapper_p3g_rust.cpp",
             "src/mapper_p3h_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
@@ -2150,6 +2152,283 @@ mod tests {
         );
     }
 
+
+    /// P3 batch 3 worker C (origH06): UNIF-only KS7037 (633) / LH10 (634) are
+    /// Rust-backed.  ks7037.cpp keeps both public Init symbols as trampolines
+    /// (no MapperEntryRegister row exists for either UNIF-only name); the
+    /// bridge keeps the shared write thunk, the cell registration and the
+    /// FCEU_MemoryRand WRAM fill.
+    #[test]
+    fn orig_h06_boards_are_rust_backed() {
+        let text = read_code_lines("src/boards/ks7037.cpp");
+        let legacy = strip_cpp_comments(&text);
+        for (sig, call) in [
+            ("void UNLKS7037_Init(CartInfo *info)", "P3GRustInit(info, 633)"),
+            ("void LH10_Init(CartInfo *info)", "P3GRustInit(info, 634)"),
+        ] {
+            assert!(legacy.contains(sig), "ks7037.cpp must keep {sig}");
+            assert!(legacy.contains(call), "ks7037.cpp must forward to {call}");
+        }
+        for forbidden in [
+            "Sync", "AddExState", "StateRegs", "info->Power", "info->Reset",
+            "GameStateRestore", "SetReadHandler", "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "ks7037.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_p3g_rust.cpp");
+        for needle in [
+            "P3GRustInit",
+            "P3GRustPower",
+            "P3GRustClose",
+            "P3GRustStateRestore",
+            "kReads[]",
+            "kWrites[]",
+            "HANDLER_P3G_KS7037_WRITE",
+            "register_cells(init)",
+            "FCEU_MemoryRand",
+            "apply_begin",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3g_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker C (origH07): iNES 257 (pec-586.cpp) is Rust-backed.
+    /// The bridge keeps the two read thunks (including the 512K ReadHi), the
+    /// PEC586Hack update and the prg_kb spec field.
+    #[test]
+    fn orig_h07_boards_are_rust_backed() {
+        let text = read_code_lines("src/boards/pec-586.cpp");
+        let legacy = strip_cpp_comments(&text);
+        let sig = "void UNLPEC586Init(CartInfo *info)";
+        assert!(legacy.contains(sig), "pec-586.cpp must keep {sig}");
+        assert!(
+            legacy.contains("P3GRustInit(info, 257)"),
+            "pec-586.cpp must forward to P3GRustInit(info, 257)"
+        );
+        for forbidden in [
+            "Sync", "AddExState", "StateRegs", "info->Power", "info->Reset",
+            "GameStateRestore", "SetReadHandler", "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "pec-586.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_p3g_rust.cpp");
+        for needle in [
+            "HANDLER_P3G_PEC586_READ",
+            "HANDLER_P3G_PEC586_READ_HI",
+            "HANDLER_P3G_PEC586_WRITE",
+            "PEC586Hack",
+            "kPec586BrTbl",
+            "spec.prg_kb",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3g_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker C (origH08): iNES 190 (190.cpp) is Rust-backed.  The
+    /// MapperEntryRegister row and its cart class reference stay in the file;
+    /// the three write windows route through the bridge.
+    #[test]
+    fn orig_h08_boards_are_rust_backed() {
+        let text = read_code_lines("src/boards/190.cpp");
+        let legacy = strip_cpp_comments(&text);
+        let sig = "void Mapper190_Init(CartInfo *info)";
+        assert!(legacy.contains(sig), "190.cpp must keep {sig}");
+        assert!(
+            legacy.contains("P3GRustInit(info, 190)"),
+            "190.cpp must forward to P3GRustInit(info, 190)"
+        );
+        assert!(legacy.contains("MapperEntry{190, \"\", &Mapper190_Init"));
+        assert!(legacy.contains("Mapper190Cart"));
+        for forbidden in [
+            "Sync", "AddExState", "StateRegs", "info->Power", "info->Reset",
+            "GameStateRestore", "SetReadHandler", "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "190.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_p3g_rust.cpp");
+        for needle in [
+            "HANDLER_P3G_M190_WRITE89",
+            "HANDLER_P3G_M190_WRITEAB",
+            "HANDLER_P3G_M190_WRITECD",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3g_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker C (origH09): iNES 32 (32.cpp) is Rust-backed.  The
+    /// MapperEntryRegister row and its cart class reference stay in the file;
+    /// the four write windows route through the bridge.
+    #[test]
+    fn orig_h09_boards_are_rust_backed() {
+        let text = read_code_lines("src/boards/32.cpp");
+        let legacy = strip_cpp_comments(&text);
+        let sig = "void Mapper32_Init(CartInfo *info)";
+        assert!(legacy.contains(sig), "32.cpp must keep {sig}");
+        assert!(
+            legacy.contains("P3GRustInit(info, 32)"),
+            "32.cpp must forward to P3GRustInit(info, 32)"
+        );
+        assert!(legacy.contains("MapperEntry{32, \"IREM G-101\", &Mapper32_Init"));
+        assert!(legacy.contains("Mapper32Cart"));
+        for forbidden in [
+            "Sync", "AddExState", "StateRegs", "info->Power", "info->Reset",
+            "GameStateRestore", "SetReadHandler", "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "32.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_p3g_rust.cpp");
+        for needle in [
+            "HANDLER_P3G_M32_WRITE0",
+            "HANDLER_P3G_M32_WRITE1",
+            "HANDLER_P3G_M32_WRITE2",
+            "HANDLER_P3G_M32_WRITE3",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3g_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker C (origH10): iNES 186 (186.cpp) is Rust-backed.  The
+    /// MapperEntryRegister row and its cart class reference stay in the file;
+    /// the 186 read / SWRAM thunks live in the bridge.
+    #[test]
+    fn orig_h10_boards_are_rust_backed() {
+        let text = read_code_lines("src/boards/186.cpp");
+        let legacy = strip_cpp_comments(&text);
+        let sig = "void Mapper186_Init(CartInfo *info)";
+        assert!(legacy.contains(sig), "186.cpp must keep {sig}");
+        assert!(
+            legacy.contains("P3GRustInit(info, 186)"),
+            "186.cpp must forward to P3GRustInit(info, 186)"
+        );
+        assert!(legacy.contains("MapperEntry{186, \"\", &Mapper186_Init"));
+        assert!(legacy.contains("Mapper186Cart"));
+        for forbidden in [
+            "Sync", "AddExState", "StateRegs", "info->Power", "info->Reset",
+            "GameStateRestore", "SetReadHandler", "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "186.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_p3g_rust.cpp");
+        for needle in [
+            "HANDLER_P3G_M186_READ",
+            "HANDLER_P3G_M186_SWRAM_READ",
+            "HANDLER_P3G_M186_WRITE",
+            "HANDLER_P3G_M186_SWRAM_WRITE",
+            "P3GRustM186SwramRead",
+            "P3GRustM186SwramWrite",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3g_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker C: every handler-id constant is declared in the
+    /// bridge as a local constexpr alias AND in exactly one Rust family module
+    /// with the same name and value.  The pinned table is the frozen
+    /// allocation for this bridge (reads 232..=235, writes 236..=246).
+    #[test]
+    fn p3g_handler_ids_match_between_the_bridge_and_the_rust_boards() {
+        const EXPECTED: [(&str, u32); 15] = [
+            ("HANDLER_P3G_PEC586_READ", 232),
+            ("HANDLER_P3G_PEC586_READ_HI", 233),
+            ("HANDLER_P3G_M186_READ", 234),
+            ("HANDLER_P3G_M186_SWRAM_READ", 235),
+            ("HANDLER_P3G_KS7037_WRITE", 236),
+            ("HANDLER_P3G_PEC586_WRITE", 237),
+            ("HANDLER_P3G_M190_WRITE89", 238),
+            ("HANDLER_P3G_M190_WRITEAB", 239),
+            ("HANDLER_P3G_M190_WRITECD", 240),
+            ("HANDLER_P3G_M32_WRITE0", 241),
+            ("HANDLER_P3G_M32_WRITE1", 242),
+            ("HANDLER_P3G_M32_WRITE2", 243),
+            ("HANDLER_P3G_M32_WRITE3", 244),
+            ("HANDLER_P3G_M186_WRITE", 245),
+            ("HANDLER_P3G_M186_SWRAM_WRITE", 246),
+        ];
+        let bridge = read_code_lines("src/mapper_p3g_rust.cpp");
+        let cpp = local_constants(&bridge);
+        let mut rust: std::collections::HashMap<String, u32> =
+            std::collections::HashMap::new();
+        for module in ["h06", "h07", "h08", "h09", "h10"] {
+            let rel = format!("src/rust/crates/fceux11-mapper/src/boards/{module}.rs");
+            let text = std::fs::read_to_string(repo_root().join(&rel))
+                .unwrap_or_else(|e| panic!("{rel}: {e}"));
+            let mut found = 0usize;
+            for line in text.lines() {
+                let line = line.trim();
+                let rest = match line.strip_prefix("pub const HANDLER_P3G_") {
+                    Some(r) => r,
+                    None => continue,
+                };
+                let name = format!("HANDLER_P3G_{}", rest.split(':').next().unwrap().trim());
+                let value: u32 = rest
+                    .split('=')
+                    .nth(1)
+                    .unwrap_or_else(|| panic!("{rel}: {name} has no value"))
+                    .trim()
+                    .trim_end_matches(';')
+                    .trim()
+                    .parse()
+                    .unwrap_or_else(|e| panic!("{rel}: {name} value is not an integer: {e}"));
+                assert!(
+                    rust.insert(name.clone(), value).is_none(),
+                    "{name} is declared twice in the Rust boards"
+                );
+                found += 1;
+            }
+            assert!(found > 0, "{rel} declares no HANDLER_P3G_ constant");
+        }
+        assert_eq!(
+            rust.len(),
+            EXPECTED.len(),
+            "the Rust boards must declare exactly the {} frozen handler ids",
+            EXPECTED.len()
+        );
+        for (name, value) in EXPECTED {
+            assert_eq!(
+                rust.get(name),
+                Some(&value),
+                "{name} must be {value} in the Rust boards"
+            );
+            let cpp_value = cpp
+                .get(name)
+                .unwrap_or_else(|| panic!("mapper_p3g_rust.cpp lacks local constant {name}"));
+            assert_eq!(
+                cpp_value.parse::<u32>().unwrap_or_else(|_| panic!("{name} value {cpp_value:?} is not an integer")),
+                value,
+                "{name} in mapper_p3g_rust.cpp must be {value}"
+            );
+        }
+    }
 
     /// P3 batch 2 worker C (origF19): iNES 181 / 185 and UNIF 13in1JY110 are
     /// Rust-backed.
