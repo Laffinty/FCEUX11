@@ -872,16 +872,18 @@ def write_outputs(res, outdir):
 # unif_rust 67 -> 100, init_rust 155 -> 215, registered legacy Init 173 -> 113,
 # legacy files 118 -> 65, legacy lines 20318 -> 15506.  P2 history stays in the
 # P2 delivery note; this table tracks the current tree.
-# P3 batch 3 rebase (2027-01-01, worker A / origH01): iNES 34/82/99/125/156/
-# 177/246 + UNIF KS7012 moved to the Rust backend: ines_rust 151 -> 158,
-# unif_rust 100 -> 102, init_rust 215 -> 223, registered legacy Init 113 -> 105,
-# legacy files 65 -> 57, legacy lines 15506 -> 14716.
+# P3 batch 3 rebase (2027-01-01, all four workers merged): the 12 medium-risk
+# families origH01..origH12 (21 legacy board files) moved to the Rust backend:
+# ines_rust 151 -> 184, unif_rust 100 -> 125, init_rust 215 -> 253,
+# registered legacy Init 113 -> 75, legacy files 65 -> 44,
+# legacy lines 15506 -> 12646.  Families 43 -> 31 (medium risk cleared; the
+# remaining 6 medium-high and 25 high families are the next batches).
 PLAN_BASELINE = {
-    "ines_total": 235, "ines_rust": 158, "ines_legacy": 77,
-    "unif_total": 158, "unif_rust": 102, "unif_legacy": 56,
-    "init_total": 341, "init_rust": 223, "init_legacy": 118,
-    "registered_legacy_init": 105, "unregistered_legacy_init": 13,
-    "legacy_files_registered": 57, "legacy_lines_registered": 14716,
+    "ines_total": 235, "ines_rust": 184, "ines_legacy": 51,
+    "unif_total": 158, "unif_rust": 125, "unif_legacy": 33,
+    "init_total": 341, "init_rust": 253, "init_legacy": 88,
+    "registered_legacy_init": 75, "unregistered_legacy_init": 13,
+    "legacy_files_registered": 44, "legacy_lines_registered": 12646,
 }
 
 
