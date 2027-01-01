@@ -36,6 +36,8 @@ use crate::boards::f47::F47;
 use crate::boards::f48::F48;
 use crate::boards::f49::F49;
 use crate::boards::h01::H01;
+use crate::boards::h11::H11;
+use crate::boards::h12::H12;
 use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
@@ -1757,6 +1759,114 @@ impl MapperBoard for H01 {
         Some(H01::state_cells_mut(self))
     }
 }
+impl MapperBoard for H11 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H11::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H11::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        H11::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn read(&mut self, addr: u32, bus_value: u8, plan: &mut Plan) -> Result<(), MapperError> {
+        H11::read_into(self, addr, bus_value, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H11::reset_into(self, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H11::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        H11::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        H11::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(H11::state_cells_mut(self))
+    }
+}
+
+impl MapperBoard for H12 {
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H12::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        H12::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H12::reset_into(self, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H12::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        H12::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        H12::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(H12::state_cells_mut(self))
+    }
+}
+
 
 // ---------------------------------------------------------------------------
 // The registration table
@@ -1956,6 +2066,19 @@ fn create_f49(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
 fn create_h01(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(H01::new(*spec)?))
 }
+/// P3 batch 3 worker D (origH11): iNES 68 / UNIF NTBROM (Sunsoft mapper #4).
+fn create_h11(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(H11::new(*spec)?))
+}
+
+/// P3 batch 3 worker D (origH12): the 15 sachen iNES faces (136/149/148/160/
+/// 146/145/133/143/150/243/141/138/139/137/147).
+fn create_h12(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(H12::new(*spec)?))
+}
+
+/// The one registration table. Adding a family is one row here.
+
 
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
@@ -2109,6 +2232,16 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::h01::owns_board,
         create: create_h01,
     },
+    Family {
+        name: "h11",
+        owns: crate::boards::h11::owns_board,
+        create: create_h11,
+    },
+    Family {
+        name: "h12",
+        owns: crate::boards::h12::owns_board,
+        create: create_h12,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -2154,7 +2287,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11", "f12", "f14", "f02", "f06", "f07", "f03", "f04", "f19", "f20", "f21", "f43", "f44", "f45", "f46", "f49", "h01"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11", "f12", "f14", "f02", "f06", "f07", "f03", "f04", "f19", "f20", "f21", "f43", "f44", "f45", "f46", "f49", "h01", "h11", "h12"]
         );
         // P3 batch 3 worker A: h01 owns iNES 34 / 82 / 99 / 125 / 156 / 177 /
         // 246 and the UNIF KS7012 sentinel 630.  Looked up by name so the
@@ -2168,6 +2301,27 @@ mod tests {
         }
         for board in [0u32, 2, 26, 33, 58, 629, 631] {
             assert!(!(h01.owns)(board), "h01 must not own board {board}");
+        }
+        // P3 batch 3 worker D: h11 owns iNES 68 / UNIF NTBROM (Sunsoft #4) and
+        // h12 owns the 15 sachen iNES faces.  Looked up by name so the check
+        // does not depend on the table position.
+        let h11 = FAMILIES
+            .iter()
+            .find(|f| f.name == "h11")
+            .expect("the family table must register h11");
+        assert!((h11.owns)(68));
+        for board in [0u32, 67, 69] {
+            assert!(!(h11.owns)(board), "h11 must not own board {board}");
+        }
+        let h12 = FAMILIES
+            .iter()
+            .find(|f| f.name == "h12")
+            .expect("the family table must register h12");
+        for board in [133u32, 136, 137, 138, 139, 141, 143, 145, 146, 147, 148, 149, 150, 160, 243] {
+            assert!((h12.owns)(board), "h12 must own board {board}");
+        }
+        for board in [0u32, 68, 132, 144] {
+            assert!(!(h12.owns)(board), "h12 must not own board {board}");
         }
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));

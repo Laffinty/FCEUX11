@@ -215,6 +215,7 @@ mod tests {
                 "src/mapper_p3c_rust.cpp".to_string(),
                 "src/mapper_p3d_rust.cpp".to_string(),
                 "src/mapper_p3e_rust.cpp".to_string(),
+                "src/mapper_p3h_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
             ],
@@ -724,6 +725,7 @@ mod tests {
             "src/mapper_p3c_rust.cpp",
             "src/mapper_p3d_rust.cpp",
             "src/mapper_p3e_rust.cpp",
+            "src/mapper_p3h_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -1916,6 +1918,239 @@ mod tests {
             );
         }
     }
+    /// P3 batch 3 worker D (origH11): board 68 (iNES 68 / UNIF NTBROM,
+    /// Sunsoft mapper #4) is Rust-backed.  src/boards/68.cpp is a trampoline
+    /// only; the bridge keeps the handler tables, the cell registration, the
+    /// WRAM fill / save-buffer handoff and the Close install.
+    #[test]
+    fn orig_h11_boards_are_rust_backed() {
+        let rel = "src/boards/68.cpp";
+        let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+        let legacy = strip_cpp_comments(&text);
+        assert!(
+            legacy.contains("void Mapper68_Init(CartInfo *info)"),
+            "{rel} must keep the public Init signature"
+        );
+        assert!(
+            legacy.contains("P3HRustInit(info, 68)"),
+            "{rel} must forward to P3HRustInit(info, 68)"
+        );
+        for forbidden in [
+            "Sync",
+            "AddExState",
+            "StateRegs",
+            "info->Power",
+            "info->Reset",
+            "GameStateRestore",
+            "SetReadHandler",
+            "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "{rel} still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(
+            legacy.contains("kMapper68Register"),
+            "{rel} must keep the Mapper68 registration"
+        );
+        let bridge = read_code_lines("src/mapper_p3h_rust.cpp");
+        for needle in [
+            "P3HRustInit",
+            "P3HRustPower",
+            "P3HRustReset",
+            "P3HRustClose",
+            "P3HRustStateRestore",
+            "kP3H_M68_READ",
+            "kP3H_M68_WRITE_LO",
+            "kP3H_M68_WRITE_CHR",
+            "kP3H_M68_WRITE_NT1",
+            "kP3H_M68_WRITE_NT2",
+            "kP3H_M68_WRITE_MIR",
+            "kP3H_M68_WRITE_ROM",
+            "register_cells(init)",
+            "FCEU_MemoryRand",
+            "addSaveGameBuf",
+            "CartBR",
+            "CartBW",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3h_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker D (origH12): the 15 sachen iNES faces are
+    /// Rust-backed.  src/boards/sachen.cpp keeps all 15 public Init symbols
+    /// (plus the UNIF S74LS374NA face that maps to 243) as trampolines; the
+    /// legacy statics and handlers are gone; the 14 MapperEntryRegister rows
+    /// stay.
+    #[test]
+    fn orig_h12_boards_are_rust_backed() {
+        let rel = "src/boards/sachen.cpp";
+        let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+        let legacy = strip_cpp_comments(&text);
+        let cases = [
+            ("S74LS374N_Init", 150u32),
+            ("S74LS374NA_Init", 243u32),
+            ("S8259A_Init", 141u32),
+            ("S8259B_Init", 138u32),
+            ("S8259C_Init", 139u32),
+            ("S8259D_Init", 137u32),
+            ("SA0161M_Init", 146u32),
+            ("SA72007_Init", 145u32),
+            ("SA72008_Init", 133u32),
+            ("SA009_Init", 160u32),
+            ("SA0036_Init", 149u32),
+            ("SA0037_Init", 148u32),
+            ("TCU01_Init", 147u32),
+            ("TCU02_Init", 136u32),
+            ("TCA01_Init", 143u32),
+        ];
+        for (fname, board) in cases {
+            let needle = format!("void {fname}(CartInfo *info)");
+            let init = legacy
+                .find(&needle)
+                .unwrap_or_else(|| panic!("{fname} must still exist in sachen.cpp"));
+            let body_start = legacy[init..].find('{').map(|i| init + i).unwrap();
+            let body_end = legacy[body_start..]
+                .find("\n}")
+                .map(|i| body_start + i)
+                .unwrap();
+            let body = &legacy[body_start..body_end];
+            assert!(
+                body.contains(&format!("P3HRustInit(info, {board})")),
+                "{fname} must be a P3HRustInit(info, {board}) trampoline: {body}"
+            );
+        }
+        for forbidden in [
+            "Sync",
+            "AddExState",
+            "StateRegs",
+            "info->Power",
+            "info->Reset",
+            "GameStateRestore",
+            "SetReadHandler",
+            "SetWriteHandler",
+            "WSync",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "{rel} still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        for board in [
+            133u32, 136, 137, 138, 139, 141, 143, 145, 146, 147, 148, 149, 150, 160,
+        ] {
+            assert!(
+                legacy.contains(&format!("MapperEntry{{{board},")),
+                "{rel} must keep the MapperEntryRegister row for {board}"
+            );
+        }
+        let bridge = read_code_lines("src/mapper_p3h_rust.cpp");
+        for needle in [
+            "P3HRustInit",
+            "P3HRustPower",
+            "P3HRustReset",
+            "P3HRustClose",
+            "P3HRustStateRestore",
+            "kP3H_S74LS374N_READ",
+            "kP3H_TCU02_READ",
+            "kP3H_TCA01_READ",
+            "kP3H_S74LS374N_WRITE",
+            "kP3H_S74LS374NA_WRITE",
+            "kP3H_S8259_WRITE",
+            "kP3H_SA_WRITE",
+            "kP3H_SAD_WRITE",
+            "kP3H_TCU01_WRITE",
+            "kP3H_TCU02_WRITE",
+            "register_cells(init)",
+            "CartBR",
+            "board_has_reset",
+            "board_has_restore",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3h_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker D: the handler-id constants in src/mapper_p3h_rust.cpp
+    /// and in boards/h11.rs / boards/h12.rs are the same names and values.
+    /// The C++ side is parsed from its `constexpr` lines; the two sets must
+    /// match in both directions.
+    #[test]
+    fn the_p3h_handler_ids_match_across_languages() {
+        let cpp = read_code_lines("src/mapper_p3h_rust.cpp");
+        let mut cpp_ids: std::collections::BTreeMap<String, u32> =
+            std::collections::BTreeMap::new();
+        for line in cpp.lines() {
+            let line = line.trim();
+            if !line.starts_with("constexpr") {
+                continue;
+            }
+            let Some(eq) = line.find('=') else { continue };
+            let name = line[..eq]
+                .split_whitespace()
+                .nth(2)
+                .unwrap_or("")
+                .to_string();
+            if !name.starts_with("kP3H_") {
+                continue;
+            }
+            let tail = line[eq + 1..].trim().trim_end_matches(';').trim();
+            let val: u32 = tail.parse().unwrap_or_else(|_| {
+                panic!("bridge constant {name} value `{tail}` is not a number")
+            });
+            assert!(
+                cpp_ids.insert(name.clone(), val).is_none(),
+                "bridge declares {name} twice"
+            );
+        }
+        assert!(
+            cpp_ids.len() >= 17,
+            "the guard must actually see the bridge constants (saw {})",
+            cpp_ids.len()
+        );
+
+        let mut rust_ids: std::collections::BTreeMap<String, u32> =
+            std::collections::BTreeMap::new();
+        for rel in [
+            "src/rust/crates/fceux11-mapper/src/boards/h11.rs",
+            "src/rust/crates/fceux11-mapper/src/boards/h12.rs",
+        ] {
+            let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+            for line in text.lines() {
+                let line = line.trim();
+                if !line.starts_with("pub const kP3H_") {
+                    continue;
+                }
+                let Some(eq) = line.find('=') else { continue };
+                let name = line[..eq]
+                    .split_whitespace()
+                    .nth(2)
+                    .unwrap_or("")
+                    .trim_end_matches(':')
+                    .to_string();
+                let tail = line[eq + 1..].trim().trim_end_matches(';').trim();
+                let val: u32 = tail.parse().unwrap_or_else(|_| {
+                    panic!("{rel} constant {name} value `{tail}` is not a number")
+                });
+                assert!(
+                    rust_ids.insert(name.clone(), val).is_none(),
+                    "{rel} declares {name} twice"
+                );
+            }
+        }
+        assert_eq!(
+            rust_ids, cpp_ids,
+            "boards/h11.rs + h12.rs and mapper_p3h_rust.cpp must declare the same handler ids"
+        );
+    }
+
+
     /// P3 batch 2 worker C (origF19): iNES 181 / 185 and UNIF 13in1JY110 are
     /// Rust-backed.
     ///

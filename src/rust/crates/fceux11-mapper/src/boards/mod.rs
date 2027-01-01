@@ -29,6 +29,8 @@ pub mod f47;
 pub mod f48;
 pub mod f49;
 pub mod h01;
+pub mod h11;
+pub mod h12;
 pub mod latch;
 pub mod m90;
 pub mod mmc3;
