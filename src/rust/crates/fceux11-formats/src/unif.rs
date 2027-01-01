@@ -39,7 +39,7 @@ pub const UNIF_BOARD_LEGACY: i32 = -1;
 /// How many UNIF board names are served by a Rust-backed board (P1-5 frozen
 /// baseline: 158 names = 100 Rust + 58 legacy; the number may only grow as
 /// boards migrate and the C++ gate `mapper_unif_table_test` pins it).
-pub const UNIF_RUST_BOARD_COUNT: usize = 100;
+pub const UNIF_RUST_BOARD_COUNT: usize = 104;
 
 // ------------------------------------------------------------------
 // UnifBoardInfo — C-compatible layout
@@ -240,7 +240,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("EDU2000"),
         flags: 0,
-        board_code: -1,
+        board_code: 632,
     },
     UnifBoardInfo {
         name: cstr!("EKROM"),
@@ -275,7 +275,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("FS304"),
         flags: 0,
-        board_code: -1,
+        board_code: 162,
     },
     UnifBoardInfo {
         name: cstr!("G-146"),
@@ -525,7 +525,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("SC-127"),
         flags: 0,
-        board_code: -1,
+        board_code: 35,
     },
     UnifBoardInfo {
         name: cstr!("SCROM"),
@@ -590,7 +590,7 @@ static UNIF_BOARDS: &[UnifBoardInfo] = &[
     UnifBoardInfo {
         name: cstr!("SSS-NROM-256"),
         flags: 0,
-        board_code: -1,
+        board_code: 631,
     },
     UnifBoardInfo {
         name: cstr!("SUNSOFT_UNROM"),
@@ -1364,8 +1364,11 @@ mod tests {
             assert!(seen.insert(name.to_string()), "duplicate UNIF board name {name}");
             if b.board_code >= 0 {
                 covered += 1;
+                // P3 batch 3 worker B raises the bound: the UNIF-only
+                // sentinels 630 / 631 (SSS-NROM-256) and 632 (EDU2000) were
+                // taken by origH02 / origH03; 659 stays the §3.4 ceiling.
                 assert!(
-                    b.board_code <= 629,
+                    b.board_code <= 659,
                     "{name} carries an implausible board code {}",
                     b.board_code
                 );
@@ -1374,8 +1377,8 @@ mod tests {
             }
         }
         assert_eq!(covered, UNIF_RUST_BOARD_COUNT);
-        assert_eq!(covered, 100);
-        assert_eq!(UNIF_BOARDS.len() - covered, 58);
+        assert_eq!(covered, 104);
+        assert_eq!(UNIF_BOARDS.len() - covered, 54);
     }
 
     /// Spot checks of both kinds of board code: iNES numbers, UNIF-only
@@ -1421,6 +1424,13 @@ mod tests {
         assert_eq!(lookup_code("64in1NoRepeat"), 602);
         assert_eq!(lookup_code("KS7010"), 603);
         assert_eq!(lookup_code("KS7013B"), 604);
+        // P3 batch 3 worker B (origH02..origH05): SC-127 shares
+        // UNLSC127_Init with iNES 35; FS304 shares UNLFS304_Init with mapper
+        // 162; SSS-NROM-256 and EDU2000 are UNIF-only sentinels 631 / 632.
+        assert_eq!(lookup_code("SC-127"), 35);
+        assert_eq!(lookup_code("SSS-NROM-256"), 631);
+        assert_eq!(lookup_code("EDU2000"), 632);
+        assert_eq!(lookup_code("FS304"), 162);
     }
 
     /// Layout lock for the C++ struct (the generated header declares the

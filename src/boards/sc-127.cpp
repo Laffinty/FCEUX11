@@ -20,109 +20,18 @@
  * Wario Land II (Kirby hack)
  */
 
+// P3 batch 3 worker B (origH02): mapper 35 runs on the Rust backend
+// (src/mapper_p3f_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/h02.rs).
+// The legacy statics, StateRegs and handlers that used to live here are gone;
+// UNLSC127_Init is a trampoline kept for the loader table.
+
 #include "mapinc_bus.h"
 #include "../ppu.h"
 #include "simple_carts.h"          // v1.8 Phase F
-
-static uint8 reg[8], chr[8];
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE;
-static uint16 IRQCount, IRQa;
-
-static SFORMAT StateRegs[] =
-{
-	{ reg, 8, "REGS" },
-	{ chr, 8, "CHRS" },
-	{ &IRQCount, 2, "IRQc" },
-	{ &IRQa, 2, "IRQa" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	int i;
-	setprg8r(0x10, 0x6000, 0);
-	setprg8(0x8000, reg[0]);
-	setprg8(0xA000, reg[1]);
-	setprg8(0xC000, reg[2]);
-	setprg8(0xE000, ~0);
-	for (i = 0; i < 8; i++)
-		setchr1(i << 10, chr[i]);
-	setmirror(reg[3] ^ 1);
-}
-
-static DECLFW(UNLSC127Write) {
-	switch (A) {
-	case 0x8000: reg[0] = V; break;
-	case 0x8001: reg[1] = V; break;
-	case 0x8002: reg[2] = V; break;
-	case 0x9000: chr[0] = V; break;
-	case 0x9001: chr[1] = V; break;
-	case 0x9002: chr[2] = V; break;
-	case 0x9003: chr[3] = V; break;
-	case 0x9004: chr[4] = V; break;
-	case 0x9005: chr[5] = V; break;
-	case 0x9006: chr[6] = V; break;
-	case 0x9007: chr[7] = V; break;
-	case 0xC002: IRQa = 0; X6502_IRQEnd(FCEU_IQEXT); break;
-	case 0xC005: IRQCount = V; break;
-	case 0xC003: IRQa = 1; break;
-	case 0xD001: reg[3] = V; break;
-	}
-	Sync();
-}
-
-static DECLFR(UNLSC127ProtRead) {
-	return 0x20;
-}
-
-static void UNLSC127Power(void) {
-	IRQCount = IRQa = 0;
-	Sync();
-	SetReadHandler(0x5800, 0x5800, UNLSC127ProtRead);
-	SetReadHandler(0x6000, 0x7fff, CartBR);
-	SetWriteHandler(0x6000, 0x7fff, CartBW);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, UNLSC127Write);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void UNLSC127IRQ(void) {
-	if (IRQa) {
-		if(IRQCount > 0)
-			IRQCount--;
-		if (!IRQCount) {
-			X6502_IRQBegin(FCEU_IQEXT);
-			IRQa = 0;
-		}
-	}
-}
-
-static void UNLSC127Reset(void) {
-	IRQCount = IRQa = 0;
-}
-
-static void UNLSC127Close(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3f_rust.h"
 
 void UNLSC127_Init(CartInfo *info) {
-	info->Reset = UNLSC127Reset;
-	info->Power = UNLSC127Power;
-	info->Close = UNLSC127Close;
-	GameHBIRQHook = UNLSC127IRQ;
-	GameStateRestore = StateRestore;
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3FRustInit(info, 35);
 }
 
 // v1.8 Phase F incremental.

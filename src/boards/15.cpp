@@ -19,102 +19,17 @@
  *
  */
 
+// P3 batch 3 worker B (origH03): mapper 15 runs on the Rust backend
+// (src/mapper_p3f_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/h03.rs).
+// The legacy statics, StateRegs and handlers that used to live here are gone;
+// Mapper15_Init is a trampoline kept for the loader table.
+
 #include "mapinc_bus.h"
-
-static uint16 latchea;
-static uint8 latched;
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE=0;
-static SFORMAT StateRegs[] =
-{
-	{ &latchea, 2, "AREG" },
-	{ &latched, 1, "DREG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	int i;
-	setmirror(((latched >> 6) & 1) ^ 1);
-	switch (latchea & 3) {
-	case 0:
-		for (i = 0; i < 4; i++)
-			setprg8(0x8000 + (i << 13), ((latched & 0x3F) << 1) + i);
-		break;
-	case 2:
-		for (i = 0; i < 4; i++)
-			setprg8(0x8000 + (i << 13), ((latched & 0x3F) << 1) + (latched >> 7));
-		break;
-	case 1:
-	case 3:
-		for (i = 0; i < 4; i++) {
-			unsigned int b;
-			b = latched & 0x3F;
-			if (i >= 2 && !(latchea & 0x2))
-				b = b | 0x07;
-			setprg8(0x8000 + (i << 13), (i & 1) + (b << 1));
-		}
-		break;
-	}
-	setchr8(0);
-}
-
-static DECLFW(M15Write) {
-	latchea = A;
-	latched = V;
-	// cah4e3 02.10.19 once again, there may be either two similar mapper 15 exist. the one for 110in1 or 168in1 carts with complex multi game features.
-	// and another implified version for subor/waixing chinese originals and hacks with no different modes, working only in mode 0 and which does not
-	// expect there is any CHR write protection. protecting CHR writes only for mode 3 fixes the problem, all roms may be run on the same source again.
-	if((latchea & 3) == 3)
-		SetupCartCHRMapping(0, fceu11::g_bus.chr_ptr()[0], 0x2000, 0);
-	else
-		SetupCartCHRMapping(0, fceu11::g_bus.chr_ptr()[0], 0x2000, 1);
-	Sync();
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
-
-static void M15Power(void) {
-	latchea = 0x8000;
-	latched = 0;
-	setprg8r(0x10, 0x6000, 0);
-	SetReadHandler(0x6000, 0x7FFF, CartBR);
-	SetWriteHandler(0x6000, 0x7FFF, CartBW);
-	SetWriteHandler(0x8000, 0xFFFF, M15Write);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-	Sync();
-}
-
-static void M15Reset(void) {
-	latchea = 0x8000;
-	latched = 0;
-	Sync();
-}
-
-static void M15Close(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
+#include "mapper_p3f_rust.h"
 
 void Mapper15_Init(CartInfo *info) {
-	info->Power = M15Power;
-	info->Reset = M15Reset;
-	info->Close = M15Close;
-	GameStateRestore = StateRestore;
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	if (info->battery) {
-		info->addSaveGameBuf( WRAM, WRAMSIZE );
-	}
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3FRustInit(info, 15);
 }
-
 
 #include "simple_carts.h"
 namespace fceu11 {

@@ -19,60 +19,15 @@
  *
  */
 
+// P3 batch 3 worker B (origH03): the UNIF-only EDU2000 board (board code 632)
+// runs on the Rust backend (src/mapper_p3f_rust.cpp ->
+// src/rust/crates/fceux11-mapper/src/boards/h03.rs).  The legacy statics,
+// StateRegs and handlers that used to live here are gone; UNLEDU2000_Init is
+// a trampoline kept for src/unif_bmap.h.
+
 #include "mapinc_bus.h"
-
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint8 reg;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setchr8(0);
-	setprg8r(0x10, 0x6000, (reg & 0xC0) >> 6);
-	setprg32(0x8000, reg & 0x1F);
-//	setmirror(((reg&0x20)>>5));
-}
-
-static DECLFW(UNLEDU2000HiWrite) {
-//	FCEU_printf("%04x:%02x\n",A,V);
-	reg = V;
-	Sync();
-}
-
-static void UNLEDU2000Power(void) {
-	setmirror(MI_0);
-	SetReadHandler(0x6000, 0xFFFF, CartBR);
-	SetWriteHandler(0x6000, 0xFFFF, CartBW);
-	SetWriteHandler(0x8000, 0xFFFF, UNLEDU2000HiWrite);
-	FCEU_CheatAddRAM(32, 0x6000, WRAM);
-	reg = 0;
-	Sync();
-}
-
-static void UNLEDU2000Close(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void UNLEDU2000Restore(int version) {
-	Sync();
-}
+#include "mapper_p3f_rust.h"
 
 void UNLEDU2000_Init(CartInfo *info) {
-	info->Power = UNLEDU2000Power;
-	info->Close = UNLEDU2000Close;
-	GameStateRestore = UNLEDU2000Restore;
-	WRAM_owner = FCEU_gmalloc_unique(32768);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, 32768, 1);
-	if (info->battery) {
-		info->addSaveGameBuf( WRAM, 32768 );
-	}
-	AddExState(WRAM, 32768, 0, "WRAM");
-	AddExState(StateRegs, ~0, 0, 0);
+	fceu11::P3FRustInit(info, 632);
 }

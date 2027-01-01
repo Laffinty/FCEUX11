@@ -35,6 +35,10 @@ use crate::boards::f46::F46;
 use crate::boards::f47::F47;
 use crate::boards::f48::F48;
 use crate::boards::f49::F49;
+use crate::boards::h02::H02;
+use crate::boards::h03::H03;
+use crate::boards::h04::H04;
+use crate::boards::h05::H05;
 use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
@@ -1447,6 +1451,222 @@ impl MapperBoard for F21 {
     }
 }
 
+impl MapperBoard for H02 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H02::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H02::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        H02::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H02::resync_into(self, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H02::reset_into(self, plan)
+    }
+
+    fn event(&mut self, kind: u32, a: u32, b: u32, plan: &mut Plan) -> Result<(), MapperError> {
+        H02::event_into(self, kind, a, b, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        H02::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        H02::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(H02::state_cells_mut(self))
+    }
+}
+
+impl MapperBoard for H03 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H03::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H03::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        H03::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H03::resync_into(self, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H03::reset_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        H03::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        H03::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(H03::state_cells_mut(self))
+    }
+}
+
+impl MapperBoard for H04 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H04::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H04::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        H04::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H04::resync_into(self, plan)
+    }
+
+    fn event(&mut self, kind: u32, a: u32, b: u32, plan: &mut Plan) -> Result<(), MapperError> {
+        H04::event_into(self, kind, a, b, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        H04::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        H04::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(H04::state_cells_mut(self))
+    }
+}
+
+impl MapperBoard for H05 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H05::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H05::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        H05::write_into(self, addr, val, bus_value, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H05::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        H05::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        H05::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(H05::state_cells_mut(self))
+    }
+}
+
 impl MapperBoard for F43 {
     fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
         F43::begin(self, plan)
@@ -1894,6 +2114,28 @@ fn create_f49(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F49::new(*spec)?))
 }
 
+/// P3 batch 3 worker B (origH02): iNES 35 and UNIF SSS-NROM-256 (board code
+/// 631).
+fn create_h02(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(H02::new(*spec)?))
+}
+
+/// P3 batch 3 worker B (origH03): iNES 15 and UNIF EDU2000 (board code 632).
+fn create_h03(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(H03::new(*spec)?))
+}
+
+/// P3 batch 3 worker B (origH04): iNES 162 / 163 / 164 (UNIF FS304 shares
+/// UNLFS304_Init with 162).
+fn create_h04(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(H04::new(*spec)?))
+}
+
+/// P3 batch 3 worker B (origH05): iNES 112.
+fn create_h05(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(H05::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -2041,6 +2283,26 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::f49::owns_board,
         create: create_f49,
     },
+    Family {
+        name: "h02",
+        owns: crate::boards::h02::owns_board,
+        create: create_h02,
+    },
+    Family {
+        name: "h03",
+        owns: crate::boards::h03::owns_board,
+        create: create_h03,
+    },
+    Family {
+        name: "h04",
+        owns: crate::boards::h04::owns_board,
+        create: create_h04,
+    },
+    Family {
+        name: "h05",
+        owns: crate::boards::h05::owns_board,
+        create: create_h05,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -2086,7 +2348,7 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11", "f12", "f14", "f02", "f06", "f07", "f03", "f04", "f19", "f20", "f21", "f43", "f44", "f45", "f46", "f49"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11", "f12", "f14", "f02", "f06", "f07", "f03", "f04", "f19", "f20", "f21", "f43", "f44", "f45", "f46", "f49", "h02", "h03", "h04", "h05"]
         );
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
@@ -2252,6 +2514,31 @@ mod tests {
         assert!(!(FAMILIES[28].owns)(615));
         assert!(!(FAMILIES[28].owns)(617));
 
+        // P3 batch 3 worker B (origH02..origH05): looked up by name so that
+        // appending more rows never shifts these assertions.
+        let by_name = |n: &str| FAMILIES.iter().find(|f| f.name == n).unwrap();
+        for b in [35u32, 631] {
+            assert!((by_name("h02").owns)(b), "H02 must own board {b}");
+        }
+        for b in [0u32, 15, 36, 630, 632] {
+            assert!(!(by_name("h02").owns)(b), "H02 must not own board {b}");
+        }
+        for b in [15u32, 632] {
+            assert!((by_name("h03").owns)(b), "H03 must own board {b}");
+        }
+        for b in [0u32, 14, 16, 35, 631, 633] {
+            assert!(!(by_name("h03").owns)(b), "H03 must not own board {b}");
+        }
+        for b in [162u32, 163, 164] {
+            assert!((by_name("h04").owns)(b), "H04 must own board {b}");
+        }
+        for b in [0u32, 161, 165, 631, 632] {
+            assert!(!(by_name("h04").owns)(b), "H04 must not own board {b}");
+        }
+        assert!((by_name("h05").owns)(112));
+        for b in [0u32, 111, 113, 15, 35] {
+            assert!(!(by_name("h05").owns)(b), "H05 must not own board {b}");
+        }
     }
 
     #[test]
@@ -2392,6 +2679,25 @@ mod tests {
         assert_eq!(f49.state_len(), 16);
         let mut f49 = f49;
         assert!(f49.cells_mut().is_some());
+        // P3 batch 3 worker B (origH02..origH05).
+        for b in [35u32, 631] {
+            let mut h = create_board(&spec(b)).unwrap();
+            assert_eq!(h.state_len(), crate::boards::h02::STATE_LEN, "board {b}");
+            assert!(h.cells_mut().is_some(), "board {b} cells");
+        }
+        for b in [15u32, 632] {
+            let mut h = create_board(&spec(b)).unwrap();
+            assert_eq!(h.state_len(), crate::boards::h03::STATE_LEN, "board {b}");
+            assert!(h.cells_mut().is_some(), "board {b} cells");
+        }
+        for b in [162u32, 163, 164] {
+            let mut h = create_board(&spec(b)).unwrap();
+            assert_eq!(h.state_len(), crate::boards::h04::STATE_LEN, "board {b}");
+            assert!(h.cells_mut().is_some(), "board {b} cells");
+        }
+        let mut h112 = create_board(&spec(112)).unwrap();
+        assert_eq!(h112.state_len(), crate::boards::h05::STATE_LEN);
+        assert!(h112.cells_mut().is_some());
     }
 
     #[test]

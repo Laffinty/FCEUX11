@@ -18,100 +18,16 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// P3 batch 3 worker B (origH02): the UNIF-only SSS-NROM-256 board (board code
+// 631) runs on the Rust backend (src/mapper_p3f_rust.cpp ->
+// src/rust/crates/fceux11-mapper/src/boards/h02.rs).  The legacy statics,
+// StateRegs and handlers that used to live here are gone; SSSNROM_Init is a
+// trampoline kept for src/unif_bmap.h.
+
 #include "mapinc_bus.h"
 #include "../ppu.h"
-
-static uint8 regs[8];
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE;
-
-static SFORMAT StateRegs[] =
-{
-	{ regs, 8, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg2r(0x10, 0x0800, 0);
-	setprg2r(0x10, 0x1000, 1);
-	setprg2r(0x10, 0x1800, 2);
-	setprg8r(0x10, 0x6000, 1);
-	setprg16(0x8000, 0);
-	setprg16(0xC000, ~0);
-	setchr8(0);
-}
-
-//static DECLFW(SSSNROMWrite)
-//{
-//	CartBW(A,V);
-//}
-
-static DECLFW(SSSNROMWrite) {
-//	FCEU_printf("write %04x %02x\n",A,V);
-//	regs[A&7] = V;
-}
-
-static DECLFR(SSSNROMRead) {
-//	FCEU_printf("read %04x\n",A);
-	switch (A & 7) {
-	case 0: return regs[0] = 0xff; // clear all exceptions
-	case 2: return 0xc0;	// DIP selftest + freeplay
-	case 3: return 0x00;	// 0, 1 - attract
-							// 2
-							// 4    - menu
-							// 8    - self check and game casette check
-							// 10   - lock?
-							// 20   - game title & count display
-	case 7: return 0x22;	// TV type, key not turned, relay B
-	default: return 0;
-	}
-}
-
-static void SSSNROMPower(void) {
-	regs[0] = regs[1] = regs[2] = regs[3] = regs[4] = regs[5] = regs[6] = 0;
-	regs[7] = 0xff;
-	Sync();
-	FCEU_MemoryRand(WRAM, WRAMSIZE, true);
-//	SetWriteHandler(0x0000,0x1FFF,SSSNROMRamWrite);
-	SetReadHandler(0x0800, 0x1FFF, CartBR);
-	SetWriteHandler(0x0800, 0x1FFF, CartBW);
-	SetReadHandler(0x5000, 0x5FFF, SSSNROMRead);
-	SetWriteHandler(0x5000, 0x5FFF, SSSNROMWrite);
-	SetReadHandler(0x6000, 0x7FFF, CartBR);
-	SetWriteHandler(0x6000, 0x7FFF, CartBW);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void SSSNROMReset(void) {
-	regs[1] = regs[2] = regs[3] = regs[4] = regs[5] = regs[6] = 0;
-}
-
-static void SSSNROMClose(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void SSSNROMIRQHook(void) {
-//	X6502_IRQBegin(FCEU_IQEXT);
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3f_rust.h"
 
 void SSSNROM_Init(CartInfo *info) {
-	info->Reset = SSSNROMReset;
-	info->Power = SSSNROMPower;
-	info->Close = SSSNROMClose;
-	GameHBIRQHook = SSSNROMIRQHook;
-	GameStateRestore = StateRestore;
-
-	WRAMSIZE = 16384;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3FRustInit(info, 631);
 }

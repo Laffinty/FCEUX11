@@ -1720,6 +1720,19 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_b3d_anchor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 3 worker B migration gate -- direct Rust mapper C ABI leg for
+    # origH02 (35/631), origH03 (15/632), origH04 (162/163/164) and origH05
+    # (112): cells / begin / power / write / reset / resync / event /
+    # snapshot.  The unchanged behavioural fingerprints live in
+    # mapper_b3b_anchor_test.
+    fceux11_add_test_executable(fceux11_mapper_p3f_migration_test
+        f11qa/boards/mapper_p3f_migration_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3f_migration_test
+             COMMAND fceux11_mapper_p3f_migration_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # v2.0.8 r9 -- apply the vcpkg runtime PATH to EVERY test in this
     # directory instead of to a hand-maintained name list.
     #
