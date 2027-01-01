@@ -31,68 +31,15 @@
 #include "boards/irem_txc_bit_carts.h"
 #include "boards/registry.h"
 
-static uint8 regs[3];
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE;
+// P3 batch 3 worker A (origH01): mapper 34 runs on the Rust backend
+// (src/mapper_p3e_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/h01.rs).
+// The legacy statics, register table and write handler that used to live
+// here are gone; Mapper34_Init is a trampoline kept for the loader table.
 
-static SFORMAT StateRegs[] =
-{
-	{ regs, 3, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg8r(0x10, 0x6000, 0);
-	setprg32(0x8000, regs[0]);
-	setchr4(0x0000, regs[1]);
-	setchr4(0x1000, regs[2]);
-}
-
-static DECLFW(M34Write) {
-	if (A >= 0x8000)
-		regs[0] = V;
-	else
-		switch (A) {
-		case 0x7ffd: regs[0] = V; break;
-		case 0x7ffe: regs[1] = V; break;
-		case 0x7fff: regs[2] = V; break;
-		}
-	Sync();
-}
-
-static void M34Power(void) {
-	regs[0] = regs[1] = 0;
-	regs[2] = 1;
-	Sync();
-	SetReadHandler(0x6000, 0x7ffc, CartBR);
-	SetWriteHandler(0x6000, 0x7ffc, CartBW);
-	SetReadHandler(0x8000, 0xffff, CartBR);
-	SetWriteHandler(0x7ffd, 0xffff, M34Write);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void M34Close(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3e_rust.h"
 
 void Mapper34_Init(CartInfo *info) {
-	info->Power = M34Power;
-	info->Close = M34Close;
-	GameStateRestore = StateRestore;
-
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3ERustInit(info, 34);
 }
 
 namespace fceu11 {

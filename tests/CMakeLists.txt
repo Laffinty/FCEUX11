@@ -1720,6 +1720,23 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_mapper_b3d_anchor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+    # P3 batch 3 worker A migration gate for origH01 (iNES 34 / 82 / 99 /
+    # 125 (LH32) / 156 / 177 / 246 and UNIF KS7012, board code 630).  Leg 1
+    # re-runs every scenario of mapper_b3a_anchor_probe.h in its own child
+    # process and compares verbatim against the frozen legacy fixture
+    # tests/fixtures/golden_origH01_fingerprint.txt (read-only, no capture);
+    # leg 2 drives the direct Rust mapper C ABI (create / begin / power /
+    # write / reset / resync / snapshot).  The probe header is a listed
+    # dependency so a probe edit rebuilds the target.
+    fceux11_add_test_executable(fceux11_mapper_p3e_migration_test
+        f11qa/boards/mapper_p3e_migration_test.cpp
+        f11qa/boards/mapper_b3a_anchor_probe.h
+        git_info_stub.cpp
+    )
+    add_test(NAME mapper_p3e_migration_test
+             COMMAND fceux11_mapper_p3e_migration_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
     # v2.0.8 r9 -- apply the vcpkg runtime PATH to EVERY test in this
     # directory instead of to a hand-maintained name list.
     #

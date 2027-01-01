@@ -24,60 +24,15 @@
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
 
-static uint8 reg;
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE;
+// P3 batch 3 worker A (origH01): mapper 125 (FDS LH32) runs on the Rust backend
+// (src/mapper_p3e_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/h01.rs).
+// The legacy statics, register table and write handler that used to live
+// here are gone; LH32_Init is a trampoline kept for the loader table.
 
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg8(0x6000, reg);
-	setprg8(0x8000, ~3);
-	setprg8(0xa000, ~2);
-	setprg8r(0x10, 0xc000, 0);
-	setprg8(0xe000, ~0);
-	setchr8(0);
-}
-
-static DECLFW(LH32Write) {
-	reg = V;
-	Sync();
-}
-
-static void LH32Power(void) {
-	Sync();
-	SetReadHandler(0x6000, 0xFFFF, CartBR);
-	SetWriteHandler(0xC000, 0xDFFF, CartBW);
-	SetWriteHandler(0x6000, 0x6000, LH32Write);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void LH32Close(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3e_rust.h"
 
 void LH32_Init(CartInfo *info) {
-	info->Power = LH32Power;
-	info->Close = LH32Close;
-
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3ERustInit(info, 125);
 }
 
 // v1.8 Phase F incremental.

@@ -21,64 +21,15 @@
 #include "mapinc_bus.h"
 #include "simple_carts.h"          // v1.8 Phase F
 
-static uint8 reg;
+// P3 batch 3 worker A (origH01): mapper 177 runs on the Rust backend
+// (src/mapper_p3e_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/h01.rs).
+// The legacy statics, register table and write handler that used to live
+// here are gone; Mapper177_Init is a trampoline kept for the loader table.
 
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE=0;
-
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REG" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setchr8(0);
-	setprg8r(0x10, 0x6000, 0);
-	setprg32(0x8000, reg & 0x1f);
-	setmirror(((reg & 0x20) >> 5) ^ 1);
-}
-
-static DECLFW(M177Write) {
-	reg = V;
-	Sync();
-}
-
-static void M177Power(void) {
-	reg = 0;
-	Sync();
-	SetReadHandler(0x6000, 0x7fff, CartBR);
-	SetWriteHandler(0x6000, 0x7fff, CartBW);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, M177Write);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void M177Close(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3e_rust.h"
 
 void Mapper177_Init(CartInfo *info) {
-	info->Power = M177Power;
-	info->Close = M177Close;
-	GameStateRestore = StateRestore;
-
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-	if (info->battery) {
-		info->addSaveGameBuf( WRAM, WRAMSIZE );
-	}
-
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3ERustInit(info, 177);
 }
 
 // v1.8 Phase F: MapperEntryRegister.
