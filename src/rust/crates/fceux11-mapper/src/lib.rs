@@ -215,6 +215,7 @@ mod tests {
                 "src/mapper_p3c_rust.cpp".to_string(),
                 "src/mapper_p3d_rust.cpp".to_string(),
                 "src/mapper_p3e_rust.cpp".to_string(),
+                "src/mapper_p3f_rust.cpp".to_string(),
                 "src/mapper_p3g_rust.cpp".to_string(),
                 "src/mapper_p3h_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
@@ -726,6 +727,7 @@ mod tests {
             "src/mapper_p3c_rust.cpp",
             "src/mapper_p3d_rust.cpp",
             "src/mapper_p3e_rust.cpp",
+            "src/mapper_p3f_rust.cpp",
             "src/mapper_p3g_rust.cpp",
             "src/mapper_p3h_rust.cpp",
         ] {
@@ -2429,6 +2431,230 @@ mod tests {
             );
         }
     }
+
+    /// P3 batch 3 worker B (origH02): iNES 35 (sc-127.cpp) and UNIF
+    /// SSS-NROM-256 (famicombox.cpp, board code 631) are Rust-backed.  Each
+    /// legacy board file is a trampoline only, and the bridge keeps every
+    /// handler table entry, the cell registration, the read thunks and the
+    /// WRAM fill replay.
+    #[test]
+    fn orig_h02_boards_are_rust_backed() {
+        let cases = [
+            ("src/boards/sc-127.cpp", "void UNLSC127_Init(CartInfo *info)", "P3FRustInit(info, 35)"),
+            ("src/boards/famicombox.cpp", "void SSSNROM_Init(CartInfo *info)", "P3FRustInit(info, 631)"),
+        ];
+        for (rel, sig, call) in cases {
+            let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+            let legacy = strip_cpp_comments(&text);
+            assert!(
+                legacy.contains(sig),
+                "{rel} must keep the public Init signature {sig}"
+            );
+            assert!(
+                legacy.contains(call),
+                "{rel} must forward to {call}"
+            );
+            for forbidden in [
+                "Sync",
+                "AddExState",
+                "StateRegs",
+                "info->Power",
+                "info->Reset",
+                "GameStateRestore",
+                "SetReadHandler",
+                "SetWriteHandler",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        // The iNES entry keeps its registry row; the UNIF-only board never
+        // had one.
+        let sc127 = strip_cpp_comments(&read_code_lines("src/boards/sc-127.cpp"));
+        assert!(sc127.contains("MapperEntry{35, \"Wario Land 2\", &UNLSC127_Init"));
+        let famicombox = strip_cpp_comments(&read_code_lines("src/boards/famicombox.cpp"));
+        assert!(!famicombox.contains("MapperEntry"));
+
+        let bridge = read_code_lines("src/mapper_p3f_rust.cpp");
+        for needle in [
+            "P3FRustInit",
+            "P3FRustPower",
+            "P3FRustReset",
+            "P3FRustClose",
+            "P3FRustStateRestore",
+            "P3F_SC127_WRITE",
+            "P3F_SSSNROM_WRITE",
+            "P3F_SC127_PROT_READ",
+            "P3F_SSSNROM_READ",
+            "register_cells(init)",
+            "FCEU_MemoryRand",
+            "addSaveGameBuf",
+            "board_has_reset",
+            "board_has_hb",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3f_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker B (origH03): iNES 15 (15.cpp) and UNIF EDU2000
+    /// (edu2000.cpp, board code 632) are Rust-backed.
+    #[test]
+    fn orig_h03_boards_are_rust_backed() {
+        let cases = [
+            ("src/boards/15.cpp", "void Mapper15_Init(CartInfo *info)", "P3FRustInit(info, 15)"),
+            ("src/boards/edu2000.cpp", "void UNLEDU2000_Init(CartInfo *info)", "P3FRustInit(info, 632)"),
+        ];
+        for (rel, sig, call) in cases {
+            let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+            let legacy = strip_cpp_comments(&text);
+            assert!(
+                legacy.contains(sig),
+                "{rel} must keep the public Init signature {sig}"
+            );
+            assert!(
+                legacy.contains(call),
+                "{rel} must forward to {call}"
+            );
+            for forbidden in [
+                "Sync",
+                "AddExState",
+                "StateRegs",
+                "info->Power",
+                "info->Reset",
+                "GameStateRestore",
+                "SetReadHandler",
+                "SetWriteHandler",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        let m15 = strip_cpp_comments(&read_code_lines("src/boards/15.cpp"));
+        assert!(m15.contains("MapperEntry{15, \"100-in-1\", &Mapper15_Init"));
+        let edu = strip_cpp_comments(&read_code_lines("src/boards/edu2000.cpp"));
+        assert!(!edu.contains("MapperEntry"));
+
+        let bridge = read_code_lines("src/mapper_p3f_rust.cpp");
+        for needle in [
+            "P3F_M15_WRITE",
+            "P3F_EDU2000_WRITE",
+            "board_has_reset",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3f_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker B (origH04): iNES 162 / 163 / 164 (164.cpp) are
+    /// Rust-backed; UNIF FS304 shares UNLFS304_Init with mapper 162.
+    #[test]
+    fn orig_h04_boards_are_rust_backed() {
+        let text = std::fs::read_to_string(repo_root().join("src/boards/164.cpp")).unwrap();
+        let legacy = strip_cpp_comments(&text);
+        for (sig, call) in [
+            ("void UNLFS304_Init(CartInfo *info)", "P3FRustInit(info, 162)"),
+            ("void Mapper163_Init(CartInfo *info)", "P3FRustInit(info, 163)"),
+            ("void Mapper164_Init(CartInfo *info)", "P3FRustInit(info, 164)"),
+        ] {
+            assert!(
+                legacy.contains(sig),
+                "164.cpp must keep the public Init signature {sig}"
+            );
+            assert!(
+                legacy.contains(call),
+                "164.cpp must forward {sig} to {call}"
+            );
+        }
+        for forbidden in [
+            "Sync",
+            "WSync",
+            "AddExState",
+            "StateRegs",
+            "info->Power",
+            "info->Reset",
+            "GameStateRestore",
+            "SetReadHandler",
+            "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "164.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{162, \"\", &UNLFS304_Init"));
+        assert!(legacy.contains("MapperEntry{163, \"\", &Mapper163_Init"));
+        assert!(legacy.contains("MapperEntry{164, \"\", &Mapper164_Init"));
+
+        let bridge = read_code_lines("src/mapper_p3f_rust.cpp");
+        for needle in [
+            "P3F_FS304_WRITE",
+            "P3F_M163_WRITE",
+            "P3F_M164_WRITE",
+            "P3F_M163_READ",
+            "board_has_hb",
+            "scanline_ref",
+            "register_cells(init)",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3f_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
+    /// P3 batch 3 worker B (origH05): iNES 112 (112.cpp) is Rust-backed.
+    #[test]
+    fn orig_h05_boards_are_rust_backed() {
+        let text = std::fs::read_to_string(repo_root().join("src/boards/112.cpp")).unwrap();
+        let legacy = strip_cpp_comments(&text);
+        assert!(
+            legacy.contains("void Mapper112_Init(CartInfo *info)"),
+            "112.cpp must keep the public Init signature"
+        );
+        assert!(
+            legacy.contains("P3FRustInit(info, 112)"),
+            "112.cpp must forward to P3FRustInit(info, 112)"
+        );
+        for forbidden in [
+            "Sync",
+            "AddExState",
+            "StateRegs",
+            "info->Power",
+            "info->Reset",
+            "GameStateRestore",
+            "SetReadHandler",
+            "SetWriteHandler",
+        ] {
+            assert!(
+                !legacy.contains(forbidden),
+                "112.cpp still carries the legacy path (`{forbidden}`)"
+            );
+        }
+        assert!(legacy.contains("MapperEntry{112, \"ASDER/NTDEC BOARD\", &Mapper112_Init"));
+
+        let bridge = read_code_lines("src/mapper_p3f_rust.cpp");
+        for needle in [
+            "P3F_M112_WRITE",
+            "register_cells(init)",
+            "board_has_battery_save",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3f_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+
 
     /// P3 batch 2 worker C (origF19): iNES 181 / 185 and UNIF 13in1JY110 are
     /// Rust-backed.
