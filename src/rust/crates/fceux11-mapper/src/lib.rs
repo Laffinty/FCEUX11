@@ -214,6 +214,7 @@ mod tests {
                 "src/mapper_p3b_rust.cpp".to_string(),
                 "src/mapper_p3c_rust.cpp".to_string(),
                 "src/mapper_p3d_rust.cpp".to_string(),
+                "src/mapper_p3e_rust.cpp".to_string(),
                 "src/mapper_rust_bridge.cpp".to_string(),
                 "src/mapper_vrc6_rust.cpp".to_string(),
             ],
@@ -722,6 +723,7 @@ mod tests {
             "src/mapper_p3b_rust.cpp",
             "src/mapper_p3c_rust.cpp",
             "src/mapper_p3d_rust.cpp",
+            "src/mapper_p3e_rust.cpp",
         ] {
             let text = std::fs::read_to_string(root.join(rel)).unwrap();
             assert!(
@@ -1839,6 +1841,78 @@ mod tests {
             assert!(
                 bridge.contains(needle),
                 "mapper_p3d_rust.cpp must contain `{needle}`"
+            );
+        }
+    }
+    /// P3 batch 3 worker A (origH01): iNES 34 / 82 / 99 / 125 (LH32) / 156 /
+    /// 177 / 246 and UNIF KS7012 (board code 630) are Rust-backed.
+    ///
+    /// Every legacy board file is a trampoline only: the public Init symbol
+    /// keeps its name and forwards to P3ERustInit(info, board), and the
+    /// legacy Sync / handlers / state registration are gone.  The bridge
+    /// keeps the eight handler ids 232..=239, the WRAM cell setup, the
+    /// FCEU_MemoryRand replay and the legacy $4016 write capture.
+    #[test]
+    fn orig_h01_boards_are_rust_backed() {
+        let cases = [
+            ("src/boards/34.cpp", "void Mapper34_Init(CartInfo *info)", "P3ERustInit(info, 34)"),
+            ("src/boards/82.cpp", "void Mapper82_Init(CartInfo *info)", "P3ERustInit(info, 82)"),
+            ("src/boards/99.cpp", "void Mapper99_Init(CartInfo *info)", "P3ERustInit(info, 99)"),
+            ("src/boards/lh32.cpp", "void LH32_Init(CartInfo *info)", "P3ERustInit(info, 125)"),
+            ("src/boards/156.cpp", "void Mapper156_Init(CartInfo *info)", "P3ERustInit(info, 156)"),
+            ("src/boards/177.cpp", "void Mapper177_Init(CartInfo *info)", "P3ERustInit(info, 177)"),
+            ("src/boards/246.cpp", "void Mapper246_Init(CartInfo *info)", "P3ERustInit(info, 246)"),
+            ("src/boards/ks7012.cpp", "void UNLKS7012_Init(CartInfo *info)", "P3ERustInit(info, 630)"),
+        ];
+        for (rel, sig, call) in cases {
+            let text = std::fs::read_to_string(repo_root().join(rel)).unwrap();
+            let legacy = strip_cpp_comments(&text);
+            assert!(
+                legacy.contains(sig),
+                "{rel} must keep the public Init signature {sig}"
+            );
+            assert!(
+                legacy.contains(call),
+                "{rel} must forward to {call}"
+            );
+            for forbidden in [
+                "Sync",
+                "AddExState",
+                "StateRegs",
+                "info->Power",
+                "info->Reset",
+                "GameStateRestore",
+                "SetReadHandler",
+                "SetWriteHandler",
+            ] {
+                assert!(
+                    !legacy.contains(forbidden),
+                    "{rel} still carries the legacy path (`{forbidden}`)"
+                );
+            }
+        }
+        let bridge = read_code_lines("src/mapper_p3e_rust.cpp");
+        for needle in [
+            "P3ERustInit",
+            "P3ERustPower",
+            "P3ERustReset",
+            "P3ERustStateRestore",
+            "H01_M34_WRITE_ID",
+            "H01_M82_WRITE_ID",
+            "H01_M99_WRITE_ID",
+            "H01_M125_WRITE_ID",
+            "H01_M156_WRITE_ID",
+            "H01_M177_WRITE_ID",
+            "H01_M246_WRITE_ID",
+            "H01_KS7012_WRITE_ID",
+            "register_cells(init)",
+            "FCEU_MemoryRand",
+            "GetWriteHandler",
+            "kWrites[]",
+        ] {
+            assert!(
+                bridge.contains(needle),
+                "mapper_p3e_rust.cpp must contain `{needle}`"
             );
         }
     }

@@ -20,66 +20,13 @@
 
 #include "mapinc_bus.h"
 
-static uint8 reg;
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE;
+// P3 batch 3 worker A (origH01): UNIF KS7012 runs on the Rust backend
+// (src/mapper_p3e_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/h01.rs).
+// The legacy statics, register table and write handler that used to live
+// here are gone; UNLKS7012_Init is a trampoline kept for the loader table.
 
-static SFORMAT StateRegs[] =
-{
-	{ &reg, 1, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg8r(0x10, 0x6000, 0);
-	setprg32(0x8000, reg & 1);
-	setchr8(0);
-}
-
-static DECLFW(UNLKS7012Write) {
-//	FCEU_printf("bs %04x %02x\n",A,V);
-	switch (A) {
-	case 0xE0A0: reg = 0; Sync(); break;
-	case 0xEE36: reg = 1; Sync(); break;
-	}
-}
-
-static void UNLKS7012Power(void) {
-	reg = ~0;
-	Sync();
-	SetReadHandler(0x6000, 0x7FFF, CartBR);
-	SetWriteHandler(0x6000, 0x7FFF, CartBW);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	SetWriteHandler(0x8000, 0xFFFF, UNLKS7012Write);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void UNLKS7012Reset(void) {
-	reg = ~0;
-	Sync();
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
-
-static void UNLKS7012Close(void) {
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
+#include "mapper_p3e_rust.h"
 
 void UNLKS7012_Init(CartInfo *info) {
-	info->Power = UNLKS7012Power;
-	info->Reset = UNLKS7012Reset;
-	info->Close = UNLKS7012Close;
-
-	WRAMSIZE = 8192;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-
-	GameStateRestore = StateRestore;
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3ERustInit(info, 630);
 }

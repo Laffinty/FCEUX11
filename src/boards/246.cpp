@@ -20,68 +20,13 @@
 
 #include "mapinc_bus.h"
 
-static uint8 regs[8];
-static uint8 *WRAM = NULL;
-static FceuMallocPtr WRAM_owner;  // v0.3.6: RAII owner; FCEU_gfree on destruction
-static uint32 WRAMSIZE = 0;
+// P3 batch 3 worker A (origH01): mapper 246 runs on the Rust backend
+// (src/mapper_p3e_rust.cpp -> src/rust/crates/fceux11-mapper/src/boards/h01.rs).
+// The legacy statics, register table and write handler that used to live
+// here are gone; Mapper246_Init is a trampoline kept for the loader table.
 
-static SFORMAT StateRegs[] =
-{
-	{ regs, 8, "REGS" },
-	{ 0 }
-};
-
-static void Sync(void) {
-	setprg2r(0x10, 0x6800, 0);
-	setprg8(0x8000, regs[0]);
-	setprg8(0xA000, regs[1]);
-	setprg8(0xC000, regs[2]);
-	setprg8(0xE000, regs[3]);
-	setchr2(0x0000, regs[4]);
-	setchr2(0x0800, regs[5]);
-	setchr2(0x1000, regs[6]);
-	setchr2(0x1800, regs[7]);
-}
-
-static DECLFW(M246Write) {
-	regs[A & 7] = V;
-	Sync();
-}
-
-static void M246Power(void) {
-	regs[0] = regs[1] = regs[2] = regs[3] = ~0;
-	Sync();
-	SetWriteHandler(0x6000, 0x67FF, M246Write);
-	SetReadHandler(0x6800, 0x6FFF, CartBR);
-	SetWriteHandler(0x6800, 0x6FFF, CartBW);
-	SetReadHandler(0x8000, 0xFFFF, CartBR);
-	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
-}
-
-static void M246Close(void)
-{
-	WRAM_owner.reset();  // v0.3.6: RAII owner frees via FCEU_gfree
-	WRAM = nullptr;
-}
-
-static void StateRestore(int version) {
-	Sync();
-}
+#include "mapper_p3e_rust.h"
 
 void Mapper246_Init(CartInfo *info) {
-	info->Power = M246Power;
-	info->Close = M246Close;
-	GameStateRestore = StateRestore;
-
-	WRAMSIZE = 2048;
-	WRAM_owner = FCEU_gmalloc_unique(WRAMSIZE);  // v0.3.6: RAII-wrapped
-	WRAM = WRAM_owner.get();
-	SetupCartPRGMapping(0x10, WRAM, WRAMSIZE, 1);
-	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
-
-	if (info->battery) {
-		info->addSaveGameBuf( WRAM, WRAMSIZE );
-	}
-
-	AddExState(&StateRegs, ~0, 0, 0);
+	fceu11::P3ERustInit(info, 246);
 }

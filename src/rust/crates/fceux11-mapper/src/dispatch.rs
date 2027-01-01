@@ -35,6 +35,7 @@ use crate::boards::f46::F46;
 use crate::boards::f47::F47;
 use crate::boards::f48::F48;
 use crate::boards::f49::F49;
+use crate::boards::h01::H01;
 use crate::boards::latch::Latch;
 use crate::boards::m90::M90;
 use crate::boards::mmc3::Mmc3;
@@ -1701,6 +1702,62 @@ impl MapperBoard for F49 {
     }
 }
 
+// P3 batch 3 worker A (origH01): iNES 34 / 82 / 99 / 125 / 156 / 177 / 246 and
+// UNIF KS7012 (board code 630).
+impl MapperBoard for H01 {
+    fn begin(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H01::begin(self, plan)
+    }
+
+    fn power(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H01::power_into(self, plan)
+    }
+
+    fn write(
+        &mut self,
+        addr: u32,
+        val: u8,
+        _bus_value: u8,
+        plan: &mut Plan,
+    ) -> Result<(), MapperError> {
+        H01::write_into(self, addr, val, 0, plan)
+    }
+
+    fn reset(&mut self, plan: &mut Plan) -> Result<(), MapperError> {
+        H01::reset_into(self, plan)
+    }
+
+    fn resync(&self, plan: &mut Plan) -> Result<(), MapperError> {
+        H01::resync_into(self, plan)
+    }
+
+    fn state_len(&self) -> usize {
+        H01::state_len(self)
+    }
+
+    fn snapshot(&self, dst: &mut [u8]) -> Result<usize, MapperError> {
+        H01::snapshot_into(self, dst)
+    }
+
+    fn meta(&mut self) -> BoardMeta {
+        BoardMeta {
+            wram: core::ptr::null_mut(),
+            wram_len: 0,
+            wram_enabled: false,
+            battery: self.spec().battery != 0,
+            mapper_number: self.spec().mapper_number,
+            latche_ptr: core::ptr::null_mut(),
+            latche_len: 0,
+            dipswitch_ptr: core::ptr::null_mut(),
+            bus_conflict: false,
+        }
+    }
+
+    fn cells_mut(&mut self) -> Option<&mut StateCells> {
+        Some(H01::state_cells_mut(self))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registration table
 // ---------------------------------------------------------------------------
@@ -1894,6 +1951,12 @@ fn create_f49(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
     Ok(Box::new(F49::new(*spec)?))
 }
 
+/// P3 batch 3 worker A (origH01): iNES 34 / 82 / 99 / 125 / 156 / 177 / 246 and
+/// UNIF-only KS7012 (board code 630).
+fn create_h01(spec: &MapperSpec) -> Result<Box<dyn MapperBoard>, MapperError> {
+    Ok(Box::new(H01::new(*spec)?))
+}
+
 /// The one registration table. Adding a family is one row here.
 pub const FAMILIES: &[Family] = &[
     Family {
@@ -2041,6 +2104,11 @@ pub const FAMILIES: &[Family] = &[
         owns: crate::boards::f49::owns_board,
         create: create_f49,
     },
+    Family {
+        name: "h01",
+        owns: crate::boards::h01::owns_board,
+        create: create_h01,
+    },
 ];
 
 /// Resolve `spec.board` through the table and construct its state machine.
@@ -2086,8 +2154,21 @@ mod tests {
         let names: Vec<&str> = FAMILIES.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11", "f12", "f14", "f02", "f06", "f07", "f03", "f04", "f19", "f20", "f21", "f43", "f44", "f45", "f46", "f49"]
+            vec!["nrom", "datalatch", "addrlatch", "mmc3", "m90", "vrc6", "f01", "f05", "f15", "f47", "f48", "f40", "f41", "f11", "f12", "f14", "f02", "f06", "f07", "f03", "f04", "f19", "f20", "f21", "f43", "f44", "f45", "f46", "f49", "h01"]
         );
+        // P3 batch 3 worker A: h01 owns iNES 34 / 82 / 99 / 125 / 156 / 177 /
+        // 246 and the UNIF KS7012 sentinel 630.  Looked up by name so the
+        // check does not depend on the table position.
+        let h01 = FAMILIES
+            .iter()
+            .find(|f| f.name == "h01")
+            .expect("the family table must register h01");
+        for board in [34u32, 82, 99, 125, 156, 177, 246, 630] {
+            assert!((h01.owns)(board), "h01 must own board {board}");
+        }
+        for board in [0u32, 2, 26, 33, 58, 629, 631] {
+            assert!(!(h01.owns)(board), "h01 must not own board {board}");
+        }
         assert!((FAMILIES[0].owns)(0));
         assert!(!(FAMILIES[0].owns)(2));
         assert!((FAMILIES[1].owns)(2));
@@ -2396,7 +2477,10 @@ mod tests {
 
     #[test]
     fn an_unclaimed_board_is_a_bad_spec() {
-        assert_eq!(create_board(&spec(99)).err(), Some(MapperError::BadSpec));
+        // Mapper 26 is not claimed by any family (legacy keeps it; see the
+        // VRC6 split above).  Board 99 belongs to origH01 (h01) since the P3
+        // batch 3 migration, so it cannot serve as the unclaimed board here.
+        assert_eq!(create_board(&spec(26)).err(), Some(MapperError::BadSpec));
         // NROM still validates its own spec (zero PRG banks).
         let mut s = spec(0);
         s.prg_banks_16k = 0;
