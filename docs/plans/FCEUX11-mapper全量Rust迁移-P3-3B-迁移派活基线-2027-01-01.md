@@ -1,8 +1,8 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · P3-3B 迁移派活基线
 
 > **状态：r2 · 2027-01-01 · 集成者派活（4 个 detached worker，迁移 12 个中风险族）**
-> 主线：`docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md`（r22）
-> 协议：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分与并行执行协议-2026-12-27.md`（r9）
+> 主线：`docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md`（r23）
+> 协议：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分与并行执行协议-2026-12-27.md`（r10）
 > 上一步：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-第3批锚先行收口-2026-12-30.md`（P3-3A 已收口）
 > 基线：`main` @ `2e24cb1`（工作区干净 · 主树 `build/` 已统一为 Release）
 > r2 变更：按只读取证补齐 **lib.rs 三处名单 + 每族守卫测试**、**unif.rs 冻结计数**、**守卫只扫 `kReads[]`/`kWrites[]`**、**dispatch `spec(99)` 冲突归属**、**gen 脚本对 trampoline 形态的要求**。

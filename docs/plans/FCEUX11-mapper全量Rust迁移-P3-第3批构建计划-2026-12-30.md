@@ -1,8 +1,9 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · P3 第 3 批构建计划
 
 > **状态：r3 · 2027-01-01 · P3-3B 迁移已完成并收口；下一批 = 中高 6 族 / 高 25 族**
-> 主线：`docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md`（r21）
-> 协议：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分与并行执行协议-2026-12-27.md`（r8）
+> **收口后现状（2027-01-02）**：主树终门禁 ctest **105/105** · mapper **706/0**；剩余 **31 族**（中高 6 / 高 25）· 44 个 legacy 板文件 · 无锚 **17**；收口件 `docs/plans/FCEUX11-mapper全量Rust迁移-P3-第3批迁移收口-2027-01-01.md`。
+> 主线：`docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md`（r23）
+> 协议：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分与并行执行协议-2026-12-27.md`（r10）
 > 上一批收口：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-第2批收口-2026-12-29.md`
 
 ---

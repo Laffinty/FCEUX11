@@ -1,10 +1,10 @@
 # FCEUX11 — mapper 全量 Rust 迁移 · P3 族划分与并行执行协议
 
-> **状态：P3 第 1 批已完成（r3）· 第 2 批锚先行已完成（r5）· P3-2B pilot 已完成（r6）· 本协议 r6 为剩余 16 族迁移基线**
-> 计划主线：docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md（r20）
+> **状态：P3 第 1 / 2 / 3 批全部完成（r3 / r5+r7 / r9+r10）· 本协议 r10 · 剩余 **31 族**（中高 6 / 高 25）· 44 个 legacy 板文件 · 无锚 17**
+> 计划主线：docs/plans/FCEUX11-mapper全量Rust迁移-构建计划-2026-12-26.md（r23）
 > 事实底座：docs/plans/FCEUX11-mapper全量Rust迁移-P0-逐板矩阵.md + 当前生成器族表
 > 族划分生成器：scripts/mapper_audit/mapper_legacy_audit.py --families（可复跑，族表不是手搓的）
-> 记录日期：2026-12-29 · 基线：main @ d310223
+> 记录日期：2026-12-29（r6 起草）· 最近刷新：2027-01-02（r10）· 基线：main @ 992138a
 >
 > **本文件回答一个问题**：接下来的阶段能开**多少个 agent 同时干**而不打架。
 > 结论：**P1 必须串行（并行度 1）· P3 可并行 4–8（族为单位）· 红利最大的是「锚先行」阶段**。
@@ -17,7 +17,7 @@
 |---|---:|---|
 | **P1 框架五步** | **1（必须串行）** | 五步全部撞在同 5 个共享文件上：`ffi.rs` · `plan.rs` · `build.rs` · `mapper_rust_exec.cpp` · `mapper_rust_bridge.*` |
 | **P2 三板试点** | **1–2（建议串行）** | 90 / vrc6 / mmc5 分别是 C1 / C2 / C3+C4 的代表，**各自依赖 P1 的不同能力** ⇒ 天然有先后 |
-| **P3 板批次** | **4–8** | 当前 120 个 legacy 板文件切出 **61 族**（最大 8 板/族）⇒ 族是天然并行单元 |
+| **P3 板批次** | **4–8** | 当前 **44** 个 legacy 板文件切出 **31 族**（最大 8 板/族）⇒ 族是天然并行单元 |
 | **P3 的「锚先行」** | **4–8（红利最大）** | 纯读 legacy + 写各自 `golden_mapper/<name>.bin` ⇒ **几乎零共享面** |
 | **P-final 清零** | **1** | 删 legacy 内核 + 守卫收口 + 计数同步，全局一致 |
 
@@ -41,68 +41,53 @@
 
 | 项 | 读数 |
 |---|---:|
-| 族数 | **43**（最大 **8** 板/族） |
-| 风险分布 | 低 **0**（低风险族已全部迁完） · 中 **12** · 中高 **6** · 高 **25** |
-| 无锚板合计 | **23**（当前生成器口径；P0 历史基线为 64） |
+| 族数 | **31**（最大 **8** 板/族） |
+| 风险分布 | 低 **0** · 中 **0**（中风险族已全部迁完） · 中高 **6** · 高 **25** |
+| 无锚板合计 | **17**（当前生成器口径；P0 历史基线为 64） |
 | **UNIF-only 族**（成员无 iNES 号，只有 UNIF 板名） | **7** | ⚠️ 这 7 族**不能走 iNES 夹具路线**（全仓 0 个 `.unf` 夹具）⇒ 它们的锚**只能**是「Rust ↔ legacy 同进程对照」的族级冻结指纹（外部 MMC3 计划的 `golden_extmmc3_fingerprint.txt` 就是这条路） |
 
 **风险判据**：含 `C1-cpu-tick`（每指令热路径）⇒ **高**；含 `C2-audio` / `C4-periph` ⇒ **高**；
 纯 `C4-*` / `C3-*` ⇒ **中高**；纯 `B-*`（只需框架扩容）⇒ **中**；无能力成因 ⇒ **低**。
 
-### 1.3 族表（r7 当前树，生成器实跑）
+### 1.3 族表（r10 当前树，生成器实跑 · 2027-01-02 刷新）
+
+> ⚠️ **族号会随树变化**：生成器按当前剩余板文件每次重新编号（本次 r10）。**跨批次引用一律用稳定键 `origHxx`**，不要用 `Fxx`。
+> 第 3 批迁走的 12 个中风险族（稳定键 `origH01`..`origH12`，r7 旧编号 F03 / F07 / F08 / F26–F33）**已不在本表**：其板文件由 Rust 后端接管。
+> 表由 `scripts/mapper_audit/mapper_legacy_audit.py --families` 生成（`build/mapper_audit/families.md`）；机器可读副本 = `docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分.csv`。
 
 | 族 | 风险 | 板文件（成员） | iNES 号 | IRQ | 档 | 能力成因 | handler/cells/plan | 锚缺口 |
 |---|---|---|---|---|---|---|---|---:|
 | **F01** | 高 | 40.cpp, 42.cpp, 43.cpp, 50.cpp, tengen.cpp, 65.cpp, 67.cpp, ks7032.cpp | 40, 42, 43, 50, 64, 65, 67, 142 | cpu-tick | C | C1-cpu-tick | 2/2/0 | 0 |
 | **F02** | 高 | 3d-block.cpp, cityfighter.cpp, vrc7p.cpp | - | cpu-tick | C | C1-cpu-tick | 2/2/0 | 2 板无锚 |
-| **F03** | 中 | 34.cpp, 82.cpp, 99.cpp, lh32.cpp, 156.cpp, 177.cpp, 246.cpp, ks7012.cpp | 34, 82, 99, 125, 156, 177, 246 | none | B | B-cheat-cell | 3/3/0 | 2 板无锚 |
-| **F04** | 高 | ffe.cpp, yoko.cpp, 178.cpp | 6,17, 83, 178 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 7/3/0 | 0 |
-| **F05** | 高 | 252.cpp, 253.cpp | 252, 253 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/4/0 | 2 板无锚 |
-| **F06** | 高 | 18.cpp, lh53.cpp | 18 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 5/3/0 | 1 板无锚 |
-| **F07** | 中 | sc-127.cpp, famicombox.cpp | 35 | hblank | B | B-cheat-cell | 4/3/0 | 1 板无锚 |
-| **F08** | 中 | 15.cpp, edu2000.cpp | 15 | none | B | B-cheat-cell | 3/3/1 | 1 板无锚 |
-| **F09** | 高 | 106.cpp | 106 | cpu-tick | C | C1-cpu-tick | 3/3/0 | 0 |
-| **F10** | 高 | vrc3.cpp | 73 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/3/0 | 0 |
-| **F11** | 高 | vrc2and4.cpp | 21,22,23,25 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/3/1 | 0 |
-| **F12** | 高 | transformer.cpp | - | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/3/4 | 1 板无锚 |
-| **F13** | 高 | 09-034a.cpp | - | cpu-tick | C | C1-cpu-tick | 4/2/0 | 1 板无锚 |
-| **F14** | 高 | ks7017.cpp | - | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 4/3/2 | 1 板无锚 |
-| **F15** | 高 | vrc5.cpp | 220,547 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 4/4/0 | 1 板无锚 |
-| **F16** | 高 | mmc1.cpp | 1,105,155,171 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C4-ts-pending-ruling | 4/8/2 | 0 |
-| **F17** | 高 | onebus.cpp | 256 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 7/3/1 | 1 板无锚 |
-| **F18** | 高 | fns.cpp | - | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C4-ts-pending-ruling | 7/7/0 | 1 板无锚 |
-| **F19** | 高 | 90.cpp | 209,211 | cpu-tick | C | B-op10-ntamem, C1-cpu-tick, C3-hook2, C3-ppu-hook, C4-nt-map | 10/2/0 | 1 板无锚 |
-| **F20** | 高 | bandai.cpp | 16,153,157,159 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C4-periph:barcode,eeprom | 6/6/1 | 0 |
-| **F21** | 高 | coolgirl.cpp | 342 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C3-ppu-hook, C4-periph:cfi,flash, C4-ts-pending-ruling | 3/4/0 | 1 板无锚 |
-| **F22** | 高 | n106.cpp | 19,210 | cpu-tick | C | B-cheat-cell, B-op10-ntamem, C1-cpu-tick, C2-audio:N106, C4-nt-map | 8/5/0 | 0 |
-| **F23** | 高 | 69.cpp | 69 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:NSF | 7/3/0 | 0 |
-| **F24** | 高 | vrc6.cpp | 26 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:VRC6 | 4/3/0 | 0 |
-| **F25** | 高 | vrc7.cpp | 85 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:VRC7 | 3/3/0 | 0 |
-| **F26** | 中 | 164.cpp | 162,163,164 | hblank | B | B-cheat-cell | 6/5/0 | 0 |
-| **F27** | 中 | 112.cpp | 112 | none | B | B-cheat-cell | 3/3/2 | 0 |
-| **F28** | 中 | ks7037.cpp | - | none | B | B-cheat-cell, B-op9-mirrorw | 3/4/0 | 1 板无锚 |
-| **F29** | 中 | pec-586.cpp | 257 | none | B | B-cheat-cell | 5/3/0 | 1 板无锚 |
-| **F30** | 中 | 190.cpp | 190 | none | B | B-cheat-cell | 5/5/1 | 0 |
-| **F31** | 中 | 32.cpp | 32 | none | B | B-cheat-cell | 6/3/0 | 0 |
-| **F32** | 中 | 186.cpp | 186 | none | B | B-cheat-cell | 6/3/1 | 0 |
-| **F33** | 中 | 68.cpp | 68 | none | B | B-cheat-cell | 9/3/0 | 0 |
-| **F34** | 中 | sachen.cpp | 133,136,137,138,139,141,143,145,146,147,148,149,150,160,243 | none | B | B-op9-mirrorw | 11/23/4 | 0 |
-| **F35** | 中高 | datalatch.cpp | 218 | none | C | C4-mirroring, C4-nt-map | 1/2/1 | 1 板无锚 |
-| **F36** | 中高 | 96.cpp | 96 | none | C | C3-ppu-hook | 2/2/0 | 0 |
-| **F37** | 中高 | mmc2and4.cpp | 9,10 | none | C | B-cheat-cell, C3-ppu-hook | 3/3/0 | 1 板无锚 |
-| **F38** | 中高 | inx007t.cpp | 470 | none | C | C4-mirroring | 3/4/0 | 1 板无锚 |
-| **F39** | 中高 | 80.cpp | 80,95,207 | none | C | C3-ppu-hook | 5/2/0 | 0 |
-| **F40** | 中高 | dance2000.cpp | - | none | C | B-cheat-cell, C3-ppu-hook | 4/3/0 | 1 板无锚 |
-| **F41** | 高 | cheapocabra.cpp | 111 | none | C | B-op10-ntamem, C4-nt-map, C4-periph:flash | 4/4/0 | 0 |
-| **F42** | 高 | unrom512.cpp | 30 | none | C | C4-mirroring, C4-periph:cfi,flash | 3/10/0 | 0 |
-| **F43** | 高 | mmc5.cpp | 5 | none | C | B-cheat-cell, C2-audio:MMC5, C4-ppu-io | 7/8/0 | 0 |
-
-> 机器可读版：`docs/plans/FCEUX11-mapper全量Rust迁移-P3-族划分.csv`（逐板一行：族 / 风险 / 文件 / iNES 号 / UNIF 板名 / IRQ / 档 / 容量需求 / 能力成因）。
-> 重新生成：
-> ```powershell
-> python scripts\mapper_audit\mapper_legacy_audit.py --out build\mapper_audit --families
-> Copy-Item build\mapper_audit\families.csv docs\plans\FCEUX11-mapper全量Rust迁移-P3-族划分.csv -Force
-> ```
+| **F03** | 高 | ffe.cpp, yoko.cpp, 178.cpp | 6,17, 83, 178 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 7/3/0 | 0 |
+| **F04** | 高 | 252.cpp, 253.cpp | 252, 253 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/4/0 | 2 板无锚 |
+| **F05** | 高 | 18.cpp, lh53.cpp | 18 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 5/3/0 | 1 板无锚 |
+| **F06** | 高 | 106.cpp | 106 | cpu-tick | C | C1-cpu-tick | 3/3/0 | 0 |
+| **F07** | 高 | vrc3.cpp | 73 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/3/0 | 0 |
+| **F08** | 高 | vrc2and4.cpp | 21,22,23,25 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/3/1 | 0 |
+| **F09** | 高 | transformer.cpp | - | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 3/3/4 | 1 板无锚 |
+| **F10** | 高 | 09-034a.cpp | - | cpu-tick | C | C1-cpu-tick | 4/2/0 | 1 板无锚 |
+| **F11** | 高 | ks7017.cpp | - | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 4/3/2 | 1 板无锚 |
+| **F12** | 高 | vrc5.cpp | 220,547 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 4/4/0 | 1 板无锚 |
+| **F13** | 高 | mmc1.cpp | 1,105,155,171 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C4-ts-pending-ruling | 4/8/2 | 0 |
+| **F14** | 高 | onebus.cpp | 256 | cpu-tick | C | B-cheat-cell, C1-cpu-tick | 7/3/1 | 1 板无锚 |
+| **F15** | 高 | fns.cpp | - | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C4-ts-pending-ruling | 7/7/0 | 1 板无锚 |
+| **F16** | 高 | 90.cpp | 209,211 | cpu-tick | C | B-op10-ntamem, C1-cpu-tick, C3-hook2, C3-ppu-hook, C4-nt-map | 10/2/0 | 1 板无锚 |
+| **F17** | 高 | bandai.cpp | 16,153,157,159 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C4-periph:barcode,eeprom | 6/6/1 | 0 |
+| **F18** | 高 | coolgirl.cpp | 342 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C3-ppu-hook, C4-periph:cfi,flash, C4-ts-pending-ruling | 3/4/0 | 1 板无锚 |
+| **F19** | 高 | n106.cpp | 19,210 | cpu-tick | C | B-cheat-cell, B-op10-ntamem, C1-cpu-tick, C2-audio:N106, C4-nt-map | 8/5/0 | 0 |
+| **F20** | 高 | 69.cpp | 69 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:NSF | 7/3/0 | 0 |
+| **F21** | 高 | vrc6.cpp | 26 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:VRC6 | 4/3/0 | 0 |
+| **F22** | 高 | vrc7.cpp | 85 | cpu-tick | C | B-cheat-cell, C1-cpu-tick, C2-audio:VRC7 | 3/3/0 | 0 |
+| **F23** | 中高 | datalatch.cpp | 218 | none | C | C4-mirroring, C4-nt-map | 1/2/1 | 1 板无锚 |
+| **F24** | 中高 | 96.cpp | 96 | none | C | C3-ppu-hook | 2/2/0 | 0 |
+| **F25** | 中高 | mmc2and4.cpp | 9,10 | none | C | B-cheat-cell, C3-ppu-hook | 3/3/0 | 1 板无锚 |
+| **F26** | 中高 | inx007t.cpp | 470 | none | C | C4-mirroring | 3/4/0 | 1 板无锚 |
+| **F27** | 中高 | 80.cpp | 80,95,207 | none | C | C3-ppu-hook | 5/2/0 | 0 |
+| **F28** | 中高 | dance2000.cpp | - | none | C | B-cheat-cell, C3-ppu-hook | 4/3/0 | 1 板无锚 |
+| **F29** | 高 | cheapocabra.cpp | 111 | none | C | B-op10-ntamem, C4-nt-map, C4-periph:flash | 4/4/0 | 0 |
+| **F30** | 高 | unrom512.cpp | 30 | none | C | C4-mirroring, C4-periph:cfi,flash | 3/10/0 | 0 |
+| **F31** | 高 | mmc5.cpp | 5 | none | C | B-cheat-cell, C2-audio:MMC5, C4-ppu-io | 7/8/0 | 0 |
 
 ### 1.4 派活建议（谁先干）
 
@@ -113,8 +98,9 @@
 | **第 2 批·pilot** | ✅ 已完成（r6） | origF40/F41（222/471）已迁 Rust；主树 ctest 92/92 |
 | **第 2 批·剩余迁移** | ✅ 已完成（r7） | 16 族全部迁 Rust（origF02/F03/F04/F06/F07/F11/F12/F14/F19/F20/F21/F43/F44/F45/F46/F49）；主树 ctest 97/97 |
 | **第 3 批·锚先行** | ✅ 已完成（r9） | 12 个中风险族 / 21 文件的族级冻结锚已合入；主树 ctest 101/101 |
-| **第 3 批·迁移** | 风险「中」12 族（`origH01`..`origH12`） | 锚已齐；前置 = 为 `KS7012` / `SSS-NROM-256` / `EDU2000` / `KS7037` / `LH10` 申请新 UNIF sentinel 区间 |
-| **第 4 批** | 风险「高」 | C1 tick / C2 音频 / C4 外设 |
+| **第 3 批·迁移** | ✅ 已完成（r10） | 12 族（`origH01`..`origH12`）/ 21 文件 / 38 板面全部迁 Rust；sentinel 630..634 已落表（635..659 预留）；主树 ctest 105/105 · mapper 706/0 |
+| **第 4 批** | **未开工** · 中高 **6** 族（`datalatch` 218 / `96` / `mc2and4` / `inx007t` / `80` / `dance2000`） | 先补 **4 个无锚板**（218 / mmc2and4 / inx007t / dance2000）；能力面 C3 PPU hook / C4 镜像与 NT 映射 |
+| **第 5 批** | **未开工** · 高 **25** 族 | 先补 **13 个无锚板**；须过 **C1 tick ≤ +2%（阻塞项）** / **C2 音频 golden_wav parity** / **C4 外设建模**；`mmc5` 已登记不迁 |
 
 ### 1.5 第 2 批迁移基线（r7 · 已完成）
 
@@ -249,7 +235,7 @@ agent 提交（各自 detached HEAD 的两个 commit）
    └─► 下一批
 ```
 
-**一批 = 一轮集成 = 一次全量门禁 + 一条 CI** ⇒ 批次不宜太大；按 §1.4 的四批推进。
+**一批 = 一轮集成 = 一次全量门禁 + 一条 CI** ⇒ 批次不宜太大；按 §1.4 的批次表推进。
 
 ---
 
@@ -300,12 +286,12 @@ agent 提交（各自 detached HEAD 的两个 commit）
 | # | 动作 | 状态 |
 |---|---|---|
 | A9 | P3-2B pilot origF40/F41 迁移 | ✅ 已完成；handler 225/226，锚原样通过 |
-| A10 | pilot 后刷新族表/协议/迁移基线 | ✅ 本次完成（59 族 / 低 16） |
+| A10 | pilot 后刷新族表/协议/迁移基线 | ✅ r6 完成（59 族 / 低 16）；**r10 刷新为 31 族 / 低 0 / 中 0 / 中高 6 / 高 25 / 无锚 17** |
 
 ## 八、与主计划的关系
 
 - 主计划 §四 的**阶段编排与出口判据不变** —— 并行是**编排内部的执行方式**，不改变任何出口判据。
-- 本文件是 §四「P3..Pn · 按族分批」的**执行细则**；§1.4 的四批划分可直接作为 P3 的批次顺序。
+- 本文件是 §四「P3..Pn · 按族分批」的**执行细则**；§1.4 的批次划分可直接作为 P3 的批次顺序。
 - P0 的逐板矩阵（141 文件 × 13 维度）是本协议的**事实底座** —— 族划分、风险分级、共享文件预测
   全部从它推导，不必重新清点。
 
