@@ -72,8 +72,12 @@ void check(bool ok, const char* what) {
 }
 
 uint8_t g_wram[8192];
-uint8_t g_cell0[1024];
-uint8_t g_cell1[4096];
+// S-31: the executor now measures every buffer-taking op against the
+// region's length, so these two cell buffers must be large enough for the
+// ops this test asserts (a 4 KiB CHR chip over cell 0 and a 32 KiB PRG chip
+// over cell 1).  Their sizes are the minimum that keeps those ops legal.
+uint8_t g_cell0[4096];
+uint8_t g_cell1[32768];
 uint8_t g_chr0[8192];
 MapperCell g_cells[2] = {
     {g_cell0, sizeof(g_cell0), 0, "C0"},
@@ -306,8 +310,12 @@ int main() {
         check(benv.cells == init.cells && benv.cell_count == init.cell_count &&
                   benv.wram == st.wram,
               "make_env forwards the cell table and WRAM to the executor");
+        // S-31: the executor measures the op's size against the region's
+        // length, so the size here is the live cell 0's own length (the
+        // point of this leg is that the bridge forwards the cell table, not
+        // any particular size).
         apply_one(raw_op(FCEUX11_MAPPER_OP_SETUP_PRG_MAPPING, 0x10,
-                         1 /*mem_cell(0)*/, 0x2000u),
+                         1 /*mem_cell(0)*/, init.cells[0].len),
                   benv);
         check(clean() && init.cells != nullptr &&
                   fceu11::g_bus.prg_ptr()[0x10] == init.cells[0].ptr,

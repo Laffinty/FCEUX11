@@ -400,16 +400,91 @@ writefunc find_write(const Env& env, uint8_t id) noexcept {
     return nullptr;
 }
 
-// P1-4: resolve a memory-source id to a buffer pointer.  Null means the id is
-// unknown, names a cell the context does not own, or names an engine buffer
-// while `allow_engine` is false -- the caller turns that into a hard error.
+// ---------------------------------------------------------------------------
+// S-31: a memory region is the base pointer PLUS its length.
+//
+// `resolve_mem` used to hand back the base pointer alone, so the ops that
+// take a buffer (10 SetNtaMem, 13 CheatRam, 22 SetupPrgMapping,
+// 23 SetupChrMapping) addressed it without ever asking how long it was:
+//   * 10 pointed the PPU at `base + op.a` -- a whole 1 KiB nametable page --
+//     with no check that the page lies inside the region;
+//   * 13 handed `FCEU_CheatAddRAM` an offset that was never checked against
+//     the region's length;
+//   * 22 / 23 handed the engine a size of up to 2 GiB and let it map that
+//     many bytes out of a region that is usually a few KiB.
+//
+// Where each region's length comes from:
+//
+//   source 0 (WRAM)     the board's WRAM buffer.  `Env` is a frozen ABI
+//                        surface and carries only the pointer, so the exact
+//                        length is recovered from the cell table when the
+//                        board registered its WRAM as a state cell (the
+//                        h-family boards do -- see `wram_region_bytes`),
+//                        and the documented upper bound `kMapperWramBytes`
+//                        is used otherwise.
+//   sources 1..24       the state cell's own length (`MapperCell::len`).
+//   source 254 (CHR 0)  `g_bus.chr_size()[0]`: the engine keeps the chip's
+//                        byte count next to its pointer, and every loader
+//                        sets it to the buffer's real length
+//                        (src/ines_load.cpp:316, src/unif_load.cpp:147).
+//   source 255 (NTARAM) 0x800 -- `extern uint8_t (&NTARAM)[0x800]`
+//                        (src/ppu_class.h:386).
+// ---------------------------------------------------------------------------
+
+// The engine's cartridge WRAM window is $6000-$7FFF, i.e. 8 KiB.  Every Rust
+// board that hands the executor a WRAM buffer of its own allocates exactly
+// that much (nrom / latch / addrlatch `WRAM_SIZE = 8192`, f19
+// `DUMMY_CHR_LEN = 8192`); the boards that register their WRAM as a state
+// cell carry their real length there (h02 SSSNROM 16384, h03 EDU2000
+// 32768) and are measured exactly by `wram_region_bytes` below.  This is
+// the upper bound used when the board did NOT register its WRAM as a cell:
+// it is the largest WRAM any current board hands over, so no legal op is
+// refused by it.
+constexpr uint32_t kMapperWramBytes = 0x8000u;
+
+// The PPU's name-table RAM: `extern uint8_t (&NTARAM)[0x800]` (ppu_class.h).
+constexpr uint32_t kMapperNtaramBytes = 0x800u;
+
+// One nametable page is 1 KiB -- what op 10 points the PPU at.
+constexpr uint32_t kMapperNametableBytes = 0x400u;
+
+// `FCEU_CheatAddRAM(pages, addr, p)` registers `pages` slots of the cheat
+// translation array, and that array is indexed by `cpu_address >> 10`
+// (src/cheat.cpp:84), so one slot covers 1 KiB and `pages` slots make
+// `pages * 0x400` bytes of the buffer reachable.
+constexpr uint32_t kMapperCheatSlotBytes = 0x400u;
+
+// The exact length of the WRAM buffer the executor was handed, when the board
+// registered it as a state cell: the h-family boards allocate their WRAM
+// through `StateCells::add` and report the very same pointer as their WRAM
+// (h03: `let wram = add_cell(&mut cells, b"WRAM\0", WRAM_LEN_EDU2000)?;` and
+// `wram_ptr()` returns it), so the cell table knows its length.  `Env` itself
+// cannot carry it -- it is a frozen ABI surface.
+uint32_t wram_region_bytes(const Env& env) noexcept {
+    if (env.cells && env.wram) {
+        for (uint32_t i = 0; i < env.cell_count; ++i) {
+            const MapperCell& cell = env.cells[i];
+            if (cell.ptr == env.wram && cell.len != 0) return cell.len;
+        }
+    }
+    return kMapperWramBytes;
+}
+
+// P1-4: resolve a memory-source id to a buffer pointer AND the number of
+// bytes that buffer holds.  Null means the id is unknown, names a cell the
+// context does not own, or names an engine buffer while `allow_engine` is
+// false -- the caller turns that into a hard error.
 //
 //   0        the context WRAM
 //   1..=24   state cell `id - 1` (only ids the cell table actually covers)
 //   254      CHR chip 0's current buffer      (op 10 only)
 //   255      the engine's NTARAM              (op 10 only)
-uint8_t* resolve_mem(const Env& env, uint8_t source, bool allow_engine) noexcept {
+uint8_t* resolve_mem(const Env& env, uint8_t source, bool allow_engine,
+                     uint32_t* out_len) noexcept {
+    if (out_len) *out_len = 0;
     if (source == FCEUX11_MAPPER_MEM_WRAM) {
+        if (!env.wram) return nullptr;
+        if (out_len) *out_len = wram_region_bytes(env);
         return env.wram;
     }
     if (source >= FCEUX11_MAPPER_MEM_CELL_BASE &&
@@ -419,13 +494,18 @@ uint8_t* resolve_mem(const Env& env, uint8_t source, bool allow_engine) noexcept
         if (!env.cells || idx >= env.cell_count) return nullptr;
         const MapperCell& cell = env.cells[idx];
         if (!cell.ptr || cell.len == 0) return nullptr;
+        if (out_len) *out_len = cell.len;
         return cell.ptr;
     }
     if (allow_engine) {
         if (source == FCEUX11_MAPPER_MEM_CHR0) {
-            return fceu11::g_bus.chr_ptr()[0];
+            uint8_t* p = fceu11::g_bus.chr_ptr()[0];
+            if (!p) return nullptr;
+            if (out_len) *out_len = fceu11::g_bus.chr_size()[0];
+            return p;
         }
         if (source == FCEUX11_MAPPER_MEM_NTARAM) {
+            if (out_len) *out_len = kMapperNtaramBytes;
             return &NTARAM[0];
         }
     }
@@ -508,10 +588,23 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
                                 static_cast<unsigned>(op.b));
                 return false;
             }
-            uint8_t* base = resolve_mem(env, op.aux, true);
+            uint32_t region_len = 0;
+            uint8_t* base = resolve_mem(env, op.aux, true, &region_len);
             if (!base) {
                 FCEU_PrintError("%s: SETNTAMEM unknown or empty memory source %u",
                                 env.tag, static_cast<unsigned>(op.aux));
+                return false;
+            }
+            // S-31: the PPU reads a whole 1 KiB nametable page out of
+            // `base + op.a`, so the page must lie inside the region.
+            if (op.a > region_len ||
+                region_len - op.a < kMapperNametableBytes) {
+                FCEU_PrintError(
+                    "%s: SETNTAMEM offset %u + %u exceeds the %u-byte memory "
+                    "source %u",
+                    env.tag, static_cast<unsigned>(op.a),
+                    kMapperNametableBytes, region_len,
+                    static_cast<unsigned>(op.aux));
                 return false;
             }
             setntamem(base + op.a, static_cast<int>(ram), page);
@@ -553,7 +646,8 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
         // offset << 8, b = addr.  aux == 0 / offset == 0 is the pre-P1-4
         // encoding, so existing boards emit the same bytes.
         case FCEUX11_MAPPER_OP_CHEAT_RAM: {
-            uint8_t* base = resolve_mem(env, op.aux, false);
+            uint32_t region_len = 0;
+            uint8_t* base = resolve_mem(env, op.aux, false, &region_len);
             if (!base) {
                 FCEU_PrintError("%s: CHEAT_RAM unknown or empty memory source %u",
                                 env.tag, static_cast<unsigned>(op.aux));
@@ -561,6 +655,18 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
             }
             const uint32_t pages = op.a & 0xFFu;
             const uint32_t offset = op.a >> 8;
+            // S-31: `pages` slots of 1 KiB each make `pages * 0x400` bytes of
+            // the buffer reachable through the cheat translation array, so
+            // the whole span must lie inside the region.
+            const uint32_t span = pages * kMapperCheatSlotBytes;
+            if (offset > region_len || region_len - offset < span) {
+                FCEU_PrintError(
+                    "%s: CHEAT_RAM offset %u + %u exceeds the %u-byte memory "
+                    "source %u",
+                    env.tag, static_cast<unsigned>(offset), span, region_len,
+                    static_cast<unsigned>(op.aux));
+                return false;
+            }
             FCEU_CheatAddRAM(static_cast<int>(pages), op.b, base + offset);
             return true;
         }
@@ -618,13 +724,25 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
                                 static_cast<unsigned>(op.a));
                 return false;
             }
-            uint8_t* p = resolve_mem(env, static_cast<uint8_t>(op.a), false);
+            uint32_t region_len = 0;
+            uint8_t* p = resolve_mem(env, static_cast<uint8_t>(op.a), false,
+                                     &region_len);
             if (!p) {
                 FCEU_PrintError("%s: SETUP_PRG_MAPPING unknown or empty memory source %u",
                                 env.tag, static_cast<unsigned>(op.a));
                 return false;
             }
-            SetupCartPRGMapping(op.aux, p, op.b & 0x7FFFFFFFu,
+            // S-31: the engine maps `size` bytes of this region, so a size
+            // past the region's end is an out-of-bounds read.
+            const uint32_t size = op.b & 0x7FFFFFFFu;
+            if (size > region_len) {
+                FCEU_PrintError(
+                    "%s: SETUP_PRG_MAPPING size %u exceeds the %u-byte memory "
+                    "source %u",
+                    env.tag, size, region_len, static_cast<unsigned>(op.a));
+                return false;
+            }
+            SetupCartPRGMapping(op.aux, p, size,
                                 static_cast<int>((op.b >> 31) & 1u));
             return true;
         }
@@ -634,13 +752,25 @@ bool apply_op(const PlanOp& op, const Env& env) noexcept {
                                 static_cast<unsigned>(op.a));
                 return false;
             }
-            uint8_t* p = resolve_mem(env, static_cast<uint8_t>(op.a), false);
+            uint32_t region_len = 0;
+            uint8_t* p = resolve_mem(env, static_cast<uint8_t>(op.a), false,
+                                     &region_len);
             if (!p) {
                 FCEU_PrintError("%s: SETUP_CHR_MAPPING unknown or empty memory source %u",
                                 env.tag, static_cast<unsigned>(op.a));
                 return false;
             }
-            SetupCartCHRMapping(op.aux, p, op.b & 0x7FFFFFFFu,
+            // S-31: the engine maps `size` bytes of this region, so a size
+            // past the region's end is an out-of-bounds read.
+            const uint32_t size = op.b & 0x7FFFFFFFu;
+            if (size > region_len) {
+                FCEU_PrintError(
+                    "%s: SETUP_CHR_MAPPING size %u exceeds the %u-byte memory "
+                    "source %u",
+                    env.tag, size, region_len, static_cast<unsigned>(op.a));
+                return false;
+            }
+            SetupCartCHRMapping(op.aux, p, size,
                                 static_cast<int>((op.b >> 31) & 1u));
             return true;
         }
