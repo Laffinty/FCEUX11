@@ -131,13 +131,16 @@ pub trait MapperBoard {
     /// the synthesis and only writes into the caller's buffer (guard G14):
     /// no callback, no plan, no allocation.
     ///
-    /// The slice length is the frame's sample-end position (the legacy
-    /// (SOUNDTS << 16) / soundtsinc value).  An LQ board writes out[v >> 4]
-    /// for v in [its cursor, end); an HQ board writes out[v].
-    fn audio_fill(&mut self, _out: &mut [i32]) {}
+    /// The slice holds the output *slots* the caller owns; the frame's
+    /// sample end arrives separately as `end_v` because an LQ board writes
+    /// out[v >> 4] for v in [its cursor, end_v) and needs the v-domain end
+    /// (the legacy (SOUNDTS << 16) / soundtsinc value) to know where to stop,
+    /// not the slot count.  An HQ board writes out[v] and needs no end.
+    fn audio_fill(&mut self, _out: &mut [i32], _end_v: i32) {}
 
     /// VRC7-style LQ path (EXPSOUND::NeoFill / ExpansionAudio::neo_fill).
-    fn audio_neo_fill(&mut self, _out: &mut [i32]) {}
+    /// Same contract as audio_fill.
+    fn audio_neo_fill(&mut self, _out: &mut [i32], _end_v: i32) {}
 
     /// High-quality mix path (EXPSOUND::HiFill / ExpansionAudio::hi_fill).
     fn audio_hi_fill(&mut self, _out: &mut [i32]) {}
@@ -495,8 +498,8 @@ impl MapperBoard for Vrc6 {
         Vrc6::tick(self, cycles)
     }
 
-    fn audio_fill(&mut self, out: &mut [i32]) {
-        Vrc6::audio_fill(self, out)
+    fn audio_fill(&mut self, out: &mut [i32], end_v: i32) {
+        Vrc6::audio_fill(self, out, end_v)
     }
 
     fn audio_hi_fill(&mut self, out: &mut [i32]) {

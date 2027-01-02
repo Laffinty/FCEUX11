@@ -504,11 +504,16 @@ impl Vrc6 {
     /// legacy `count` residual) — unless the previous write was an audio
     /// register write, in which case this is the legacy `run_sfun` refresh
     /// and the cursor stays at `end` (set inside `do_sqv` / `do_sawv`).
-    pub fn audio_fill(&mut self, out: &mut [i32]) {
-        let end = out.len() as i32;
-        self.do_sqv(0, out);
-        self.do_sqv(1, out);
-        self.do_sawv(out);
+    pub fn audio_fill(&mut self, out: &mut [i32], end_v: i32) {
+        // `end_v` is the frame's sample end in the v domain (the legacy
+        // (SOUNDTS << 16) / soundtsinc value).  The slice holds output
+        // *slots*, so the caller passes ceil(end_v / 16) of them.  The clamp
+        // is a safety net for a caller that under-sized the buffer; it can
+        // never fire on the engine path, where the FFI builds the slice.
+        let end = end_v.min((out.len() as i32).saturating_mul(16));
+        self.do_sqv(0, out, end);
+        self.do_sqv(1, out, end);
+        self.do_sawv(out, end);
         if self.midframe_flush {
             self.midframe_flush = false;
         } else {
@@ -550,8 +555,7 @@ impl Vrc6 {
     }
 
     /// Legacy `Vrc6Audio::do_sqv(x)` — LQ pulse voice.
-    fn do_sqv(&mut self, x: usize, out: &mut [i32]) {
-        let end = out.len() as i32;
+    fn do_sqv(&mut self, x: usize, out: &mut [i32], end: i32) {
         let start = self.cvbc[x];
         if end <= start {
             return;
@@ -620,8 +624,7 @@ impl Vrc6 {
     }
 
     /// Legacy `Vrc6Audio::do_sawv()` — LQ saw voice.
-    fn do_sawv(&mut self, out: &mut [i32]) {
-        let end = out.len() as i32;
+    fn do_sawv(&mut self, out: &mut [i32], end: i32) {
         let start = self.cvbc[2];
         if end <= start {
             return;
@@ -928,7 +931,7 @@ mod tests {
         let mut v = Vrc6::new();
         assert_eq!(v.audio_set_clock(166_223, 264_000), ());
         let mut out = [7i32; 64];
-        v.audio_fill(&mut out);
+        v.audio_fill(&mut out, 64);
         assert_eq!(out, [7i32; 64], "disabled voices leave the buffer alone");
         // Cursor residual after a frame-end LQ fill is end & 0xF.
         assert_eq!(v.cvbc, [64 & 0xF; 3]);
@@ -951,6 +954,25 @@ mod tests {
     }
 
     #[test]
+    fn lq_fill_stays_inside_the_slot_buffer() {
+        // P0-b S-14: the slice holds output slots and the v-domain end
+        // arrives separately, so the board must never walk past the slot
+        // buffer -- the legacy code wrote Wave[V >> 4] for V < end.
+        let mut v = Vrc6::new();
+        let mut plan = Plan::new();
+        v.write(0x9000, 0x0F, &mut plan).unwrap();
+        v.write(0x9001, 0x40, &mut plan).unwrap();
+        v.write(0x9002, 0x84, &mut plan).unwrap();
+        v.audio_set_clock(166_223, 264_000);
+        let end: i32 = 20_000; // v domain
+        let slots = ((end + 15) / 16) as usize; // 1250 output slots
+        let mut out = vec![0i32; slots];
+        v.audio_fill(&mut out, end);
+        assert!(out.iter().any(|&s| s != 0), "the pulse must produce samples");
+        assert_eq!(v.cvbc, [end; 3], "midframe refresh leaves the cursor at end");
+    }
+
+    #[test]
     fn lq_pulse_produces_signal_and_honours_the_midframe_cursor() {
         let mut v = Vrc6::new();
         // Duty 0 (output when dcount > 0), vol 15, timer 0x441 (+1), enabled.
@@ -964,7 +986,7 @@ mod tests {
         v.audio_set_clock(166_223, 264_000);
         // Post-write refresh at end = 20000 (cursor stays at end, not end & 0xF).
         let mut out = vec![0i32; 20_000];
-        v.audio_fill(&mut out);
+        v.audio_fill(&mut out, 20_000);
         assert!(!v.midframe_flush);
         assert_eq!(v.cvbc, [20_000; 3], "midframe refresh leaves the cursor at end");
         assert!(out.iter().any(|&s| s != 0), "pulse 1 must produce samples");
@@ -975,7 +997,7 @@ mod tests {
         // Frame-end fill continues from 20000 to 30000; the cursor becomes
         // end & 0xF (30_000 & 0xF == 0).
         let mut out2 = vec![0i32; 30_000];
-        v.audio_fill(&mut out2);
+        v.audio_fill(&mut out2, 30_000);
         assert_eq!(v.cvbc, [30_000 & 0xF; 3]);
         assert!(out2[..1250].iter().all(|&s| s == 0), "nothing before the old cursor");
         assert!(out2[1250..].iter().any(|&s| s == 16 * 180));

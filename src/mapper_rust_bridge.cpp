@@ -325,6 +325,16 @@ void apply_tick_result(int rc) noexcept {
     }
 }
 
+// The Rust side caps the expansion-audio paths at the engine's own buffer
+// sizes: 2560 output slots (Wave) for LQ -- whose v-domain ceiling is
+// 2560 * 16 = 40960 -- and 40000 slots (WaveHi) for HQ.  If either engine
+// buffer changes, these assertions fail here instead of letting the Rust
+// side and the engine disagree about the capacity.
+static_assert(sizeof(Wave) / sizeof(int32_t) == 2560,
+              "Wave must hold 2560 i32 slots to match the Rust LQ cap");
+static_assert(sizeof(WaveHi) / sizeof(int32_t) == 40000,
+              "WaveHi must hold 40000 i32 slots to match the Rust HQ cap");
+
 // Rev 6 expansion-audio adapter (P1-2).  Rust decides and synthesises; C++
 // only hands it the engine's frame buffers and the numeric frame end.
 namespace {
@@ -347,7 +357,14 @@ void audio_fill_lq(BridgeState& s) noexcept {
     // bases before every fill (sound.cpp computes them AFTER RChange).
     (void)fceux11_mapper_audio_set_clock(s.ctx, soundtsinc,
                                          static_cast<int32_t>(nesincsize));
-    (void)fceux11_mapper_audio_fill(s.ctx, engine_audio_end(), Wave);
+    // The count is the frame's sample end in the v domain, exactly like the
+    // legacy `Vrc6Audio::do_sqv` (`end = (SOUNDTS << 16) / soundtsinc`); the
+    // Rust side turns it into the output-slot count it actually owns.
+    const uint32_t end = engine_audio_end();
+    if (fceux11_mapper_audio_fill(s.ctx, end, Wave) < 0) {
+        FCEU_PrintError("mapper: LQ expansion audio refused (end=%u exceeds the engine buffer)",
+                        static_cast<unsigned>(end));
+    }
 }
 
 void audio_fill_hq(BridgeState& s) noexcept {
@@ -356,8 +373,11 @@ void audio_fill_hq(BridgeState& s) noexcept {
     // HQ domain correction (P2-0 D1): WaveHi is indexed in cycles, so the
     // count is SOUNDTS (legacy do_sqv_hq / do_sawv_hq loop bound), not the
     // 16.16 end the LQ path uses.
-    (void)fceux11_mapper_audio_hi_fill(s.ctx, static_cast<uint32_t>(SOUNDTS),
-                                       WaveHi);
+    const uint32_t count = static_cast<uint32_t>(SOUNDTS);
+    if (fceux11_mapper_audio_hi_fill(s.ctx, count, WaveHi) < 0) {
+        FCEU_PrintError("mapper: HQ expansion audio refused (count=%u exceeds the engine buffer)",
+                        static_cast<unsigned>(count));
+    }
 }
 
 }  // namespace

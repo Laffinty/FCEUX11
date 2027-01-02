@@ -666,21 +666,59 @@ pub unsafe extern "C" fn fceux11_mapper_tick(ctx: *mut MapperCtx, cycles: u32) -
     }
 }
 
-/// Build the caller's output slice for the rev-6 audio entries.
+/// The engine's LQ expansion buffer is `Wave` (2048 + 512 i32 slots) and
+/// the HQ buffer is `WaveHi` (40000 slots) -- see `src/apu.h`.  The LQ
+/// path counts in the v domain (16 v-steps per output slot), so its ceiling
+/// in that domain is 2560 * 16 = 40960 -- exactly the bound the legacy
+/// `Vrc6Audio::do_sqv` relied on when it wrote `Wave[V >> 4]` for V < end.
+const LQ_SLOT_CAPACITY: u32 = 2048 + 512;
+const LQ_V_DOMAIN_CEILING: u32 = LQ_SLOT_CAPACITY * 16;
+const HQ_SLOT_CAPACITY: u32 = 40000;
+
+/// Build the caller's LQ output slice.
 ///
-/// A null out with a non-zero count is a hard error; count == 0 is a no-op
-/// even with a null buffer.
+/// `end` is the frame's sample end in the v domain (the legacy
+/// `(SOUNDTS << 16) / soundtsinc` value).  The engine's LQ buffer holds one
+/// i32 per output *slot*, so the caller owns ceil(end / 16) of them -- the
+/// legacy board wrote `Wave[V >> 4]` for V < end.  Building a slice of
+/// `end` elements (what this used to do) claimed 16x the memory the engine
+/// actually owns, which is undefined behaviour even when every write landed
+/// inside the buffer.
 ///
 /// # Safety
-/// When out is non-null it must point to count writable i32 slots.
-unsafe fn audio_out<'a>(count: u32, out: *mut i32) -> Option<&'a mut [i32]> {
+/// When out is non-null it must point to at least ceil(end / 16) writable
+/// i32 slots.
+unsafe fn audio_out_lq<'a>(end: u32, out: *mut i32) -> Option<&'a mut [i32]> {
+    if end == 0 {
+        return Some(&mut []);
+    }
+    if out.is_null() {
+        return None;
+    }
+    if end > LQ_V_DOMAIN_CEILING {
+        // Would run past the engine's Wave buffer.  A hard error, never a
+        // clamp: a silently truncated fill is a wrong mix, not an error.
+        return None;
+    }
+    let slots = ((end as usize) + 15) / 16;
+    // SAFETY: the caller guarantees at least `slots` writable slots behind out.
+    Some(unsafe { std::slice::from_raw_parts_mut(out, slots) })
+}
+
+/// Build the caller's HQ output slice (the HQ path already counts in slots).
+///
+/// # Safety
+/// When out is non-null it must point to at least count writable i32 slots.
+unsafe fn audio_out_hq<'a>(count: u32, out: *mut i32) -> Option<&'a mut [i32]> {
     if count == 0 {
         return Some(&mut []);
     }
     if out.is_null() {
         return None;
     }
-    // SAFETY: the caller guarantees count writable slots behind out.
+    if count > HQ_SLOT_CAPACITY {
+        return None;
+    }
     Some(unsafe { std::slice::from_raw_parts_mut(out, count as usize) })
 }
 
@@ -689,7 +727,10 @@ unsafe fn audio_out<'a>(count: u32, out: *mut i32) -> Option<&'a mut [i32]> {
 /// Wired in P1-2: the board decides (trait audio_fill), C++ executes.
 /// The count argument is the frame's sample-end position end (the legacy
 /// (SOUNDTS << 16) / soundtsinc value); out is the engine's Wave buffer,
-/// so an LQ board writes out[v >> 4] for v in [its cursor, end).
+/// so an LQ board writes out[v >> 4] for v in [its cursor, end).  The slice
+/// the board receives holds ceil(end / 16) output slots (the engine's Wave
+/// buffer has 2560 of them), and the v-domain end is passed separately so
+/// the board still stops exactly where the legacy code stopped.
 ///
 /// Mirrors EXPSOUND::Fill / ExpansionAudio::fill.
 ///
@@ -705,13 +746,16 @@ pub unsafe extern "C" fn fceux11_mapper_audio_fill(
     if ctx.is_null() {
         return MapperError::NullPointer.code();
     }
-    let Some(buf) = (unsafe { audio_out(count, out) }) else {
+    if count != 0 && out.is_null() {
         return MapperError::NullPointer.code();
+    }
+    let Some(buf) = (unsafe { audio_out_lq(count, out) }) else {
+        return MapperError::BadState.code();
     };
     let ctx = unsafe { &mut *ctx };
     match ctx.board_mut() {
         Ok(board) => {
-            board.audio_fill(buf);
+            board.audio_fill(buf, count as i32);
             0
         }
         Err(e) => e.code(),
@@ -733,13 +777,16 @@ pub unsafe extern "C" fn fceux11_mapper_audio_neo_fill(
     if ctx.is_null() {
         return MapperError::NullPointer.code();
     }
-    let Some(buf) = (unsafe { audio_out(count, out) }) else {
+    if count != 0 && out.is_null() {
         return MapperError::NullPointer.code();
+    }
+    let Some(buf) = (unsafe { audio_out_lq(count, out) }) else {
+        return MapperError::BadState.code();
     };
     let ctx = unsafe { &mut *ctx };
     match ctx.board_mut() {
         Ok(board) => {
-            board.audio_neo_fill(buf);
+            board.audio_neo_fill(buf, count as i32);
             0
         }
         Err(e) => e.code(),
@@ -763,8 +810,11 @@ pub unsafe extern "C" fn fceux11_mapper_audio_hi_fill(
     if ctx.is_null() {
         return MapperError::NullPointer.code();
     }
-    let Some(buf) = (unsafe { audio_out(count, out) }) else {
+    if count != 0 && out.is_null() {
         return MapperError::NullPointer.code();
+    }
+    let Some(buf) = (unsafe { audio_out_hq(count, out) }) else {
+        return MapperError::BadState.code();
     };
     let ctx = unsafe { &mut *ctx };
     match ctx.board_mut() {
@@ -960,6 +1010,31 @@ mod tests {
         assert!(unsafe { fceux11_mapper_audio_hi_sync(ctx, 0) } < 0);
         assert!(unsafe { fceux11_mapper_audio_region_changed(ctx) } < 0);
         assert!(unsafe { fceux11_mapper_audio_kill(ctx) } < 0);
+    }
+
+    #[test]
+    fn the_lq_slice_is_the_slot_count_and_the_engine_cap_is_enforced() {
+        // P0-b S-14 / N-05: the LQ path counts in the v domain (16 v-steps per
+        // output slot), so the slice the board gets must hold ceil(end / 16)
+        // slots -- the engine's Wave buffer only has 2560 of them.  The old
+        // code built a slice of `end` elements and claimed 16x the memory the
+        // engine owns (undefined behaviour even when every write was inside).
+        let mut wave = [0i32; 2560];
+        let out = wave.as_mut_ptr();
+        // 11_740 v-steps is 734 slots -- inside Wave.
+        let slice = unsafe { audio_out_lq(11_740, out) }.expect("734 slots fit");
+        assert_eq!(slice.len(), 734, "the LQ slice is the slot count, not the v-domain end");
+        // 40_960 v-steps is exactly 2560 slots: still allowed.
+        assert_eq!(unsafe { audio_out_lq(40_960, out) }.map(|s| s.len()), Some(2560));
+        // One v-step more needs slot 2561 -> refused, never clamped.
+        assert!(unsafe { audio_out_lq(40_961, out) }.is_none());
+        // count == 0 is a no-op even with a null buffer.
+        assert_eq!(unsafe { audio_out_lq(0, std::ptr::null_mut()) }.map(|s| s.len()), Some(0));
+        // The HQ path already counts in slots and is capped at WaveHi's 40_000.
+        let mut wavehi = vec![0i32; 40_000];
+        let hout = wavehi.as_mut_ptr();
+        assert_eq!(unsafe { audio_out_hq(40_000, hout) }.map(|s| s.len()), Some(40_000));
+        assert!(unsafe { audio_out_hq(40_001, hout) }.is_none());
     }
 
     #[test]
