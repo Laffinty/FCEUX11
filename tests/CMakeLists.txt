@@ -1821,6 +1821,14 @@ if(FCEUX11_BUILD_TESTS)
              COMMAND fceux11_security_p0_d_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(security_p0_d_test PROPERTIES TIMEOUT 180)
+    fceux11_add_test_executable(fceux11_security_p0_s31_test
+        f11qa/boards/security_p0_s31_test.cpp
+        git_info_stub.cpp
+    )
+    add_test(NAME security_p0_s31_test
+             COMMAND fceux11_security_p0_s31_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(security_p0_s31_test PROPERTIES TIMEOUT 180)
 
     # v2.0.8 r9 -- apply the vcpkg runtime PATH to EVERY test in this
     # directory instead of to a hand-maintained name list.
